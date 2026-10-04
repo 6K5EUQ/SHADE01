@@ -152,8 +152,6 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, brandGlint .45s 
 .main.mapmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
 #map .leaflet-tile-pane { filter: saturate(.75) brightness(1.04); }
 .ac svg { transition: transform .4s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
-.maplink { position: absolute; right: 18px; bottom: 18px; z-index: 3; display: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 9px 16px; font-weight: 600; color: var(--ink2); }
-.main.mapmode .maplink { display: block; }
 
 /* 정보 카드 — 탭 요약·칸 부품·점검 */
 /* 무대와 같은 그리드 칸에 겹쳐 둔다 (무대 안이 아니다 — 모바일에서 패널 뒤로 뺀다) */
@@ -228,7 +226,6 @@ body.replay .ident .replay { display: inline-block; }
 #pbName { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 #pbX { border: 0; background: none; font-size: 22px; color: var(--dim); cursor: pointer; padding: 0 4px; }
 .main.pbmode .tiles { bottom: 86px; }
-.main.pbmode .maplink { bottom: 86px; }
 .scr:has(.main.pbmode) #info { max-height: calc(100% - 300px); }
 /* 재생 목록이 열리면 정보 카드는 치운다 — 같은 자리에 겹친다 */
 .scr:has(#pbSheet:not([hidden])) #info { display: none; }
@@ -236,7 +233,7 @@ body.replay .ident .replay { display: inline-block; }
 /* 첫 화면 — 기체만 크게. 기체를 누르면 앞으로 날아가며 대시보드가 열린다 */
 body.intro .main { position: fixed; inset: 0; z-index: 10; padding-top: 0; }
 body.intro #view { height: 100% !important; }
-body.intro .bar, body.intro .tabs, body.intro .tiles, body.intro #calls, body.intro #info, body.intro .maplink { visibility: hidden; }
+body.intro .bar, body.intro .tabs, body.intro .tiles, body.intro #calls, body.intro #info { visibility: hidden; }
 body.opened .pane { animation: paneIn .7s cubic-bezier(.2,.8,.2,1) both; }
 body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s .3s both; }
 @keyframes paneIn { from { transform: translateX(-100%); opacity: 0; } }
@@ -395,7 +392,6 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
     <svg class="brand" id="brandIntro" role="img" aria-label="SHADE SIGNALS"><use href="#i-brand"/></svg>
     <canvas id="view"></canvas>
     <div id="map"></div>
-    <a class="maplink" href="/live">실시간</a>
     <div id="calls"></div>
     <div id="htag" hidden><i>H</i><b class="num"></b></div>
     <div class="tiles" id="tiles"></div>
