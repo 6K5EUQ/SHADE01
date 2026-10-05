@@ -1689,6 +1689,14 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         query = self.path.split('?')[1] if '?' in self.path else ''
 
+        # 콕핏(web/public/cockpit.html)을 이 PC 에서 바로 연다 — 웹은 rim3 → 인터넷 → 랩서버 →
+        # 다시 인터넷을 두 번 거쳐 실측 1~3초 늦는다. 여기서 열면 FC 에서 화면까지 이 PC 안에서 끝난다.
+        # 콕핏은 웹서버 이름(/api/live/state)으로 부르므로 같은 상태를 그 이름으로도 낸다.
+        if path in ('/cockpit', '/cockpit/'):
+            path = '/cockpit.html'
+            self.path = path
+        if path == '/api/live/state':
+            path = '/api/state'
         if path == '/api/state':
             since = 0
             # track=0 이면 항적을 아예 안 보낸다. 차트만 보는 화면(지금의
@@ -1892,7 +1900,8 @@ class Handler(BaseHTTPRequestHandler):
         ctype = {'.html': 'text/html; charset=utf-8',
                  '.js': 'text/javascript; charset=utf-8',
                  '.css': 'text/css; charset=utf-8',
-                 '.png': 'image/png', '.svg': 'image/svg+xml'}.get(ext, 'application/octet-stream')
+                 '.png': 'image/png', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary',
+                 '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg'}.get(ext, 'application/octet-stream')
         self._send(200, body, ctype)
 
     def log_message(self, *a):
