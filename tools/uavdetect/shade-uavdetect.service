@@ -1,0 +1,20 @@
+[Unit]
+# ELRS 2.4GHz 수동 탐지 — bladeRF 로 잡아 복조해 shade01.bewe.co.kr/uav-detect 로 올린다.
+# 🔴 rim3 (bladeRF 가 붙은 PC) 에서만 의미가 있다. 수신만 한다.
+Description=SHADE01 UAV detect (bladeRF -> elrs_demod -> shade01.bewe.co.kr, one way)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# LIVE_PUSH_KEY 를 라이브 중계와 같이 쓴다. 🔴 리포에 커밋하지 마라 (public 이다).
+EnvironmentFile=-%h/.config/shade-live.env
+ExecStart=/usr/bin/python3 %h/SHADE01/tools/uavdetect/uavdetect.py
+Restart=always
+RestartSec=5
+# 복조가 코어를 다 쓴다 — 같은 PC 의 라이브 중계·트래커가 밀리지 않게 양보한다.
+Nice=10
+
+[Install]
+WantedBy=default.target

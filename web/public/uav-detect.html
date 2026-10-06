@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<title>탐지 — SHADE01</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/app.css">
+
+<!--
+  ELRS 2.4GHz 수동 탐지. 탐지 버튼을 켜면 rim3 의 tools/uavdetect/uavdetect.py
+  가 bladeRF 로 1초씩 잡아 복조하고, 그 결과를 여기 그린다. 끄면 rim3 가 SDR 을
+  멈춘다 — 서버 상태를 rim3 가 1초 심박으로 가져가는 한 방향 구조다.
+
+  🔴 캡처/복조/식별은 rim3 에서 끝나 있다. 이 화면은 모아서 보여 주기만 한다.
+  🔴 홉 지도의 옅은 띠 = 실제로 들은 1초. 띠 사이 빈 곳은 복조하는 동안 안 들은 때다.
+-->
+
+<style>
+  .ud { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .ud-top { display: flex; align-items: center; gap: 14px; padding: 18px 20px;
+            background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  .ud-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; }
+  .ud-dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .ud-dot.warn { background: var(--warn); }
+  .ud-name { font-size: 22px; font-weight: 600; white-space: nowrap; }
+  .ud-top .grow { flex: 1; }
+  .ud-state { color: var(--dim); font-family: var(--mono); }
+  .ud-state.warn { color: var(--warn); }
+  /* 탐지 토글 — 켜면 빨강(수신 중), 꺼짐이 기본. */
+  .ud-power { font: 600 15px/1 inherit; padding: 10px 20px; border-radius: 8px;
+              border: 1px solid var(--border-2); background: var(--panel-2); color: var(--text);
+              cursor: pointer; white-space: nowrap; }
+  .ud-power:hover { border-color: var(--dim); }
+  .ud-power.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .ud-power:disabled { opacity: 0.5; cursor: default; }
+  .ud-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .ud-tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .ud-tile span { color: var(--dim); font-size: 13px; }
+  .ud-tile b { display: block; font: 600 28px/1.2 var(--mono); margin-top: 4px; }
+  .ud-tile small { color: var(--dim); font: 14px var(--mono); margin-left: 4px; }
+  .ud-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: start; }
+  .ud-map { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .ud-map canvas { width: 100%; height: 420px; display: block; }
+  .ud-id { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px; }
+  .ud-id h2 { margin: 0 0 12px; font-size: 14px; color: var(--dim); font-weight: 600; }
+  .ud-id dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; }
+  .ud-id dt { color: var(--dim); font-size: 13px; }
+  .ud-id dd { margin: 0; font-family: var(--mono); text-align: right; }
+  .ud-id dd.ok { color: var(--ok); }
+  .ud-id dd.warn { color: var(--warn); }
+  .ud-empty { padding: 40px 20px; text-align: center; color: var(--dim); }
+  aside { display: grid; gap: 16px; align-content: start; }
+  .ud-decode .ud-crc { color: var(--ok); }
+  .ud-mav { list-style: none; margin: 10px 0 0; padding: 0; font-family: var(--mono); font-size: 13px; }
+  .ud-mav li { display: flex; justify-content: space-between; padding: 3px 0; }
+  .ud-mav li span { color: var(--dim); }
+  @media (max-width: 900px) { .ud-cols { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 700px) {
+    .ud { padding: 12px; }
+    .ud-top { padding: 14px; gap: 10px; flex-wrap: wrap; }
+    .ud-name { font-size: 18px; }
+    .ud-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ud-map canvas { height: 300px; }
+  }
+</style>
+
+<header>
+  <h1><a href="/">SHADE01</a></h1>
+  <span class="sub">탐지</span>
+  <span class="grow"></span>
+  <a class="btn" href="/">비행 기록</a>
+  <a class="btn" href="/cockpit">콕핏</a>
+  <a class="btn" href="/live">실시간</a>
+</header>
+
+<main class="ud">
+  <section class="ud-top">
+    <span class="ud-dot" id="dot"></span>
+    <span class="ud-name">ExpressLRS 2.4GHz</span>
+    <span class="ud-state" id="state">—</span>
+    <span class="grow"></span>
+    <button class="ud-power" id="power" disabled>탐지</button>
+  </section>
+
+  <section class="ud-tiles">
+    <div class="ud-tile"><span>패킷</span><b id="vRate">—<small>/s</small></b></div>
+    <div class="ud-tile"><span>채널</span><b id="vCh">—<small>/ 80</small></b></div>
+    <div class="ud-tile"><span>UID 일치</span><b id="vUid">—<small>%</small></b></div>
+    <div class="ud-tile"><span>SNR</span><b id="vSnr">—<small>dB</small></b></div>
+  </section>
+
+  <section class="ud-cols">
+    <div class="ud-map"><canvas id="map"></canvas></div>
+    <aside>
+      <div class="ud-id">
+        <h2>식별</h2>
+        <dl id="idlist"></dl>
+      </div>
+      <div class="ud-id ud-decode" id="decode" hidden>
+        <h2>해독 — MAVLink</h2>
+        <dl id="telemlist"></dl>
+        <ul class="ud-mav" id="mavlist"></ul>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<script src="/uav-detect.js"></script>

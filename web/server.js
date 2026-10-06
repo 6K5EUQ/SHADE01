@@ -733,6 +733,85 @@ function handleLiveState(req, res, url) {
   return sendJson(req, res, 200, out);
 }
 
+// ── UAV 탐지 (ELRS 2.4GHz 수동 수신) ────────────────────────────────
+// rim3 의 tools/uavdetect/uavdetect.py 가 bladeRF 로 1초씩 잡아 elrs_demod 로
+// 복조한 묶음을 밀어 올린다. 라이브와 같은 키·같은 한 방향 구조다 — 여기서
+// rim3 나 SDR 로 가는 경로는 없다.
+//
+// 메모리에만 둔다 (라이브와 같은 이유). 묶음 하나 = 캡처 1회.
+const uav = { seq: 0, at: 0, pusher: null, sdr: null, batches: [], capturing: false };
+// 웹 탐지 버튼이 바라는 상태(on/off). rim3 가 다음 push 응답으로 가져가 캡처를
+// 시작/정지한다. 라이브 pin 과 같은 한 방향 구조 — 서버는 rim3 로 접속하지 않고
+// rim3 가 이미 걸어 오는 요청의 응답에 얹을 뿐이다.
+let uavRun = false;
+// 화면이 되감을 수 있는 폭. 묶음이 ~3초마다 오므로 60초면 20개 남짓이다.
+const UAV_KEEP_MS = 60000;
+// 캡처 1초 + 복조 ~2초 주기라 그 몇 배로 잡는다.
+const UAV_STALE_MS = 15000;
+
+async function handleUavPush(req, res) {
+  if (!livePushOk(req.headers['x-live-key'])) {
+    return sendJson(req, res, 403, { error: '키가 맞지 않는다' });
+  }
+  let b;
+  // 묶음 하나는 패킷 ~330개 × 4값이다. 1MB 면 넘친다.
+  try { b = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8')); }
+  catch { return sendJson(req, res, 400, { error: 'JSON 이 아니다' }); }
+  if (!b || typeof b !== 'object') return sendJson(req, res, 400, { error: '객체가 아니다' });
+  uav.at = Date.now();
+  uav.pusher = typeof b.pusher === 'string' ? b.pusher.slice(0, 40) : null;
+  uav.sdr = typeof b.sdr === 'string' ? b.sdr.slice(0, 80) : null;
+  uav.capturing = !!b.capturing;
+  if (Number.isFinite(b.t0) && Array.isArray(b.pkts)) {
+    // 복조·CR_LI 해독까지 rim3 가 끝낸 묶음. mav = {msgid: count}, telem =
+    // 물리범위를 통과한 최근 값(roll/배터리/위치 등), crc = CRC 통과 비율.
+    const mav = (b.mav && typeof b.mav === 'object') ? b.mav : {};
+    const telem = (b.telem && typeof b.telem === 'object') ? b.telem : {};
+    uav.batches.push({
+      seq: ++uav.seq, t0: b.t0, dur: Number(b.dur) || 0,
+      uid: Number.isFinite(b.uid) ? b.uid : null,
+      // [ms, ch, snr, cfo_kHz] — 숫자만 받는다.
+      pkts: b.pkts.filter(a => Array.isArray(a) && a.length === 4 && a.every(Number.isFinite)).slice(0, 4000),
+      crc_n: Number(b.crc_n) || 0, crc_ok: Number(b.crc_ok) || 0,
+      mav: Object.fromEntries(Object.entries(mav).slice(0, 40)
+        .filter(([k, v]) => /^\d+$/.test(k) && Number.isFinite(v))),
+      telem: Object.fromEntries(Object.entries(telem).slice(0, 20)
+        .filter(([, v]) => Number.isFinite(v))),
+    });
+  }
+  const cut = Date.now() - UAV_KEEP_MS;
+  while (uav.batches.length && uav.batches[0].t0 * 1000 < cut) uav.batches.shift();
+  return sendJson(req, res, 200, { ok: true, run: uavRun });
+}
+
+// 웹에서 탐지 버튼을 눌렀다. 값만 적어 두고 rim3 가 가져가기를 기다린다.
+// 조회가 공개라 켜고 끄는 것은 라이브 push 와 같은 키로 막는다 — 아무나
+// rim3 의 SDR 을 돌리지 못하게.
+function handleUavRun(req, res, url) {
+  if (!livePushOk(req.headers['x-live-key'])) {
+    return sendJson(req, res, 403, { error: '키가 맞지 않는다' });
+  }
+  const want = url.searchParams.get('run');
+  if (want !== '0' && want !== '1') {
+    return sendJson(req, res, 400, { error: 'run 은 0 / 1 이어야 한다' });
+  }
+  uavRun = want === '1';
+  if (!uavRun) { uav.batches = []; uav.capturing = false; }   // 끄면 화면도 비운다
+  return sendJson(req, res, 200, { run: uavRun });
+}
+
+function handleUavState(req, res, url) {
+  let since = parseInt(url.searchParams.get('since') || '0', 10);
+  if (!Number.isFinite(since) || since < 0) since = 0;
+  const age = uav.at ? (Date.now() - uav.at) / 1000 : null;
+  return sendJson(req, res, 200, {
+    live: !!uav.at && Date.now() - uav.at <= UAV_STALE_MS,
+    age, pusher: uav.pusher, sdr: uav.sdr, now: Date.now() / 1000,
+    run: uavRun, capturing: uav.capturing,
+    seq: uav.seq, batches: uav.batches.filter(x => x.seq > since),
+  });
+}
+
 // ── 비행 전 점검 ─────────────────────────────────────────────────────
 // 🔴 **이 서버는 FC 와 직접 말하지 않는다.** FC 가 꽂힌 PC(rim3)의 에이전트를
 //    HTTP 로 부르고 그 JSON 을 그대로 넘긴다. 그래야 FC 상행이 정비 PC 안에
@@ -977,6 +1056,9 @@ async function route(req, res) {
   // 로컬 트래커와 같은 경로 이름을 쓴다 — 같은 live.js 가 양쪽에서 돌기 때문에
   // 프론트가 어디에 붙었는지 몰라도 같은 요청을 보내면 된다.
   if (p === '/api/link' && req.method === 'GET') return handleLinkPin(req, res, url);
+  if (p === '/api/uav-detect/push' && req.method === 'POST') return handleUavPush(req, res);
+  if (p === '/api/uav-detect/state' && req.method === 'GET') return handleUavState(req, res, url);
+  if (p === '/api/uav-detect/run' && req.method === 'POST') return handleUavRun(req, res, url);
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return send(req, res, 405, '허용하지 않는 메서드', 'text/plain; charset=utf-8');
@@ -1008,6 +1090,7 @@ async function route(req, res) {
     return proxyLive(req, res);
   }
   if (/^\/compare\b/.test(p)) return serveStatic(req, res, '/compare.html');
+  if (p === '/uav-detect' || p === '/uav-detect/') return serveStatic(req, res, '/uav-detect.html');
   // /intro 는 체계 소개 페이지. 실제 파일은 intro.html 이다.
   if (p === '/intro' || p === '/intro/') return serveStatic(req, res, '/intro.html');
   // /preflight 는 비행 전 점검 페이지.
