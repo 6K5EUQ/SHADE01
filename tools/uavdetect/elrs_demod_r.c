@@ -32,11 +32,8 @@
 #include <string.h>
 #include <math.h>
 #include <complex.h>
-#include <fftw3.h>                         /* after complex.h: fftwf_complex = float complex */
 #include <pthread.h>
-#include <stdatomic.h>
-#include <time.h>
-#include <omp.h>
+#include <fftw3.h>                         /* after complex.h: fftwf_complex = float complex */
 
 /* ---- link parameters (333Hz Full = SF5/BW812.5k/CR_LI_4_8/OTA8) ---- */
 #ifndef SF
@@ -145,6 +142,20 @@ static void init_chirps(void){
     }
 }
 
+/* kth smallest of a[0..n) (0-indexed), Hoare-partition quickselect, O(n);
+ * returns exactly the value sort(a)[k] would, so snr is bit-identical to the
+ * old full-sort median. Destroys a's order. */
+static double quickselect(double *a, int n, int k){
+    int lo=0, hi=n-1;
+    while(lo<hi){
+        double p=a[(lo+hi)/2]; int i=lo, j=hi;
+        while(i<=j){ while(a[i]<p)i++; while(a[j]>p)j--;
+            if(i<=j){ double t=a[i]; a[i]=a[j]; a[j]=t; i++; j--; } }
+        if(k<=j) hi=j; else if(k>=i) lo=i; else break;
+    }
+    return a[k];
+}
+
 /* dechirp one symbol segment (NSYM baseband samples) with ref -> (bin,snr) */
 static int dechirp(const double complex *seg, const double complex *ref, double *snr_out){
     double complex buf[NSYM];
@@ -154,11 +165,12 @@ static int dechirp(const double complex *seg, const double complex *ref, double 
     double g[N]; for(int b=0;b<N;b++) g[b]=0;
     for(int o=0;o<OS;o++) for(int b=0;b<N;b++) g[b]+=cabs(buf[o*N+b]);
     int bb=0; double mx=0; for(int b=0;b<N;b++) if(g[b]>mx){mx=g[b];bb=b;}
-    /* median for snr */
-    double tmp[N]; memcpy(tmp,g,sizeof(g));
-    for(int i=0;i<N;i++) for(int j=i+1;j<N;j++) if(tmp[j]<tmp[i]){double t=tmp[i];tmp[i]=tmp[j];tmp[j]=t;}
-    double med=tmp[N/2];
-    if(snr_out) *snr_out = mx/(med+1e-12);
+    /* median for snr (quickselect = same value as sorting, O(N) not O(N^2)) */
+    if(snr_out){
+        double tmp[N]; memcpy(tmp,g,sizeof(g));
+        double med=quickselect(tmp,N,N/2);
+        *snr_out = mx/(med+1e-12);
+    }
     return bb;
 }
 
@@ -193,9 +205,43 @@ static int pkt_better(const pkt_t*a,const pkt_t*b){
 }
 static int cmp_pkt(const void*a,const void*b){ const pkt_t*x=a,*y=b; return (x->t>y->t)-(x->t<y->t); }
 
+/* overlap-save channelize one channel out of the wideband spectrum blocks
+ * `spec` (nblk blocks of L bins) -> baseband `bb` (nbb samples at FS_BB).
+ * tb (M), y (ny) are caller scratch. Identical maths for both run modes. */
+static void channelize(const fftwf_complex *spec, long nblk, long L, long M, long H, long Hm,
+                       double off, double sr, long ny, long nbb, double r,
+                       const float *mask, fftwf_plan pi, fftwf_complex *tb,
+                       fftwf_complex *y, double complex *bb){
+    long k0=lround(off*L/sr);
+    for(long j=0;j<nblk;j++){
+        const fftwf_complex *sp=spec+j*L;
+        for(long m=0;m<M;m++){ long mm=m<M/2?m:m-M, kk=((k0+mm)%L+L)%L; tb[m]=sp[kk]*mask[m]; }
+        fftwf_execute_dft(pi,tb,tb);
+        double ph=-2*M_PI*(double)k0*(double)(j*H-L/4)/L;
+        float complex rot=cos(ph)+I*sin(ph);
+        for(long n=0;n<Hm;n++) y[j*Hm+n]=tb[M/4+n]*rot;
+    }
+    for(long j=0;j<nbb;j++){ double sp=j*r/FS_BB; long i0=(long)sp; double fr=sp-i0;
+        bb[j]= (i0+1>=ny)?0 : y[i0]*(1-fr)+y[i0+1]*fr; }
+}
+
+/* per-symbol-block energy of one channel's baseband (same grid demod uses) */
+static void block_energy(const double complex *bb, long nbb, double *pw){
+    long nsym_blk=nbb/NSYM;
+    for(long b=0;b<nsym_blk;b++){ double e=0;
+        for(int k=0;k<NSYM;k++){ double complex v=bb[b*NSYM+k]; e+=creal(v)*creal(v)+cimag(v)*cimag(v); }
+        pw[b]=e; }
+}
+
 /* Demodulate every burst in one channel's baseband (FS_BB, centred on the
- * channel). t0 = absolute time of bb[0]. Packets go to out. */
-static void demod_channel(const double complex *bb, long nbb, int ch, double t0, pktv_t *out){
+ * channel). t0 = absolute time of bb[0]. Packets go to out.
+ * win (optional, same block grid): the max block energy across all channels.
+ * An ELRS single link transmits on one channel at a time, so a burst seen on
+ * a channel whose energy is well below the per-block max is in-band leak or an
+ * IQ image of the real channel -> reject it before the (expensive) sync
+ * instead of demodulating ~15 copies of every burst and dropping all but one
+ * in dedup. 0.5x margin keeps any genuine second signal (dedup still guards). */
+static void demod_channel(const double complex *bb, long nbb, int ch, double t0, pktv_t *out, const double *win){
     /* energy burst detect (per symbol) */
     long nsym_blk=nbb/NSYM;
     if(nsym_blk<NPRE+NPAY+10) return;
@@ -219,6 +265,7 @@ static void demod_channel(const double complex *bb, long nbb, int ch, double t0,
     long maxblk=nsym_blk-(NPRE+NPAY+10);
     for(long b=0;b<maxblk; ){
         if(pw[b]<thr){ b++; continue; }
+        if(win && pw[b]<win[b]*0.5){ b++; continue; }   /* leak/image of another channel */
         long base=b*NSYM-2*NSYM; if(base<0) base=0;
         long wlen=WLEN; if(base+wlen>nbb) wlen=nbb-base;
         /* 1) coarse: the preamble repeats, so any alignment gives one steady
@@ -233,12 +280,28 @@ static void demod_channel(const double complex *bb, long nbb, int ch, double t0,
         /* 2) fractional alignment: df within +-half bin, st at sample step,
          *    maximise summed preamble peak (needs 8 equal bins). Timing and
          *    CFO trade off along a ridge, so scan st alone at df=0 first, then
-         *    st +-2 x df +-12.5k around the best. */
+         *    st +-2 x df +-12.5k around the best.
+         *    Seed the st search with ONE dechirp per offset (the preamble peak
+         *    snr is sharpest at the clean sub-sample alignment) instead of the
+         *    old 8-symbol pre_q at every offset -> 8x fewer FFTs over the sweep.
+         *    The refine below still uses the 8-symbol pre_q, so the final
+         *    (found, df) and hence the data grid are unchanged. */
         double bestq=0,bestdf=0; long found=-1; int bup=0;
         derotate(dw,bb+base,wlen,0);
-        for(long st=st0; st<st0+NSYM && st+NSYM*8<wlen; st++){
-            int b0=0; double q=pre_q(dw,st,&b0);
-            if(q>bestq){ bestq=q; found=st; bup=b0; }
+        { double seedbest=0; long seedst=st0;
+          for(long st=st0; st<st0+NSYM && st+NSYM<wlen; st++){
+            double sn; dechirp(&dw[st],g_upchirp,&sn);
+            if(sn>seedbest){ seedbest=sn; seedst=st; }
+          }
+          /* confirm the seed with the real 8-symbol metric; fall back to a
+           * full pre_q sweep only if the seed window is not clean (rare,
+           * low-SNR) so no burst that the old code synced is dropped */
+          int b0=0; double q=pre_q(dw,seedst,&b0);
+          if(q>0){ bestq=q; found=seedst; bup=b0; }
+          else for(long st=st0; st<st0+NSYM && st+NSYM*8<wlen; st++){
+            int bq=0; double qq=pre_q(dw,st,&bq);
+            if(qq>bestq){ bestq=qq; found=st; bup=bq; }
+          }
         }
         if(found<0){ b++; continue; }
         { double df1=bestdf; long st1=found;
@@ -328,7 +391,60 @@ static int meta_str(const char*js,const char*key,char*v,int n){
 static int ends_with(const char*s,const char*suf){ size_t a=strlen(s),b=strlen(suf); return a>=b&&!strcmp(s+a-b,suf); }
 
 typedef struct { FILE*f; int cf32, invert, stream, eof; long nsamp;
-                 float complex*cache; long csz, cbase, got_last; } iqsrc_t;
+                 float complex*cache; long csz, cbase, got_last;
+                 /* live stream: a reader thread drains the pipe into this ring
+                  * so processing stalls never back the FIFO up (bladeRF overrun) */
+                 int threaded, rd_done; unsigned char*ring; long ring_cap, wpos, rpos;
+                 pthread_t thr; pthread_mutex_t mx; pthread_cond_t cv_data, cv_space; } iqsrc_t;
+
+/* reader thread: pull bps-aligned chunks from the pipe into the ring, blocking
+ * only when the ring is full (consumer caught up) */
+static void* reader_thread(void*arg){
+    iqsrc_t*s=arg; int bps=s->cf32?8:4;
+    for(;;){
+        pthread_mutex_lock(&s->mx);
+        while(s->wpos - s->rpos >= s->ring_cap) pthread_cond_wait(&s->cv_space,&s->mx);
+        long woff=s->wpos % s->ring_cap;
+        long freeS=(s->ring_cap-(s->wpos-s->rpos))/bps, to_endS=(s->ring_cap-woff)/bps;
+        pthread_mutex_unlock(&s->mx);
+        long chunkS=freeS; if(chunkS>to_endS)chunkS=to_endS; if(chunkS>65536)chunkS=65536;
+        size_t gotS=fread(s->ring+woff,bps,chunkS,s->f);
+        pthread_mutex_lock(&s->mx);
+        s->wpos += (long)gotS*bps; if(gotS==0) s->rd_done=1;
+        pthread_cond_signal(&s->cv_data); pthread_mutex_unlock(&s->mx);
+        if(gotS==0) break;
+    }
+    return NULL;
+}
+/* consumer: copy `count` samples from the ring into dst (converting), waiting
+ * for the reader. The byte->float copy runs outside the lock (the reader never
+ * writes into [rpos,wpos), so it is stable), keeping the pipe draining. */
+static long ring_pull(iqsrc_t*s, float complex*dst, long count){
+    int bps=s->cf32?8:4; long got=0;
+    while(got<count){
+        pthread_mutex_lock(&s->mx);
+        while(s->wpos-s->rpos < bps && !s->rd_done) pthread_cond_wait(&s->cv_data,&s->mx);
+        long navail=(s->wpos-s->rpos)/bps, roff=s->rpos%s->ring_cap, to_endS=(s->ring_cap-roff)/bps;
+        int done=s->rd_done;
+        pthread_mutex_unlock(&s->mx);
+        long take=count-got; if(take>navail)take=navail; if(take>to_endS)take=to_endS;
+        if(take<=0){ if(done) break; continue; }
+        const unsigned char*src=s->ring+roff;
+        for(long i=0;i<take;i++){
+            float re,im;
+            if(s->cf32){ re=((const float*)src)[2*i]; im=((const float*)src)[2*i+1]; }
+            else { re=((const int16_t*)src)[2*i]/2048.0f; im=((const int16_t*)src)[2*i+1]/2048.0f; }
+            if(s->invert) im=-im;
+            dst[got+i]=re+I*im;
+        }
+        pthread_mutex_lock(&s->mx);
+        s->rpos += take*bps; pthread_cond_signal(&s->cv_space); pthread_mutex_unlock(&s->mx);
+        got+=take;
+    }
+    for(long k=got;k<count;k++) dst[k]=0;    /* zero-fill past EOF */
+    if(got<count) s->eof=1;
+    return got;
+}
 
 /* pull one sample at file index j (>=0) from the stream; 0 past EOF */
 static inline float complex stream_pull(iqsrc_t*s){
@@ -349,16 +465,16 @@ static void iq_read(iqsrc_t*s,long i0,long n,fftwf_complex*out){
     if(s->stream){
         if(!s->cache){                     /* first window */
             s->csz=n; s->cache=calloc(n,sizeof(float complex)); s->cbase=i0;
-            s->got_last=0;
-            for(long k=0;k<n;k++){ long j=i0+k;
-                if(j<0){ s->cache[k]=0; continue; }
-                float complex v=stream_pull(s); s->cache[k]=v; if(!s->eof) s->got_last++; }
+            long nneg = i0<0 ? -i0 : 0; if(nneg>n) nneg=n;      /* look-back before data = 0 */
+            for(long k=0;k<nneg;k++) s->cache[k]=0;
+            if(s->threaded) s->got_last=ring_pull(s,s->cache+nneg,n-nneg);
+            else { s->got_last=0; for(long k=nneg;k<n;k++){ float complex v=stream_pull(s); s->cache[k]=v; if(!s->eof) s->got_last++; } }
         } else {
             long d=i0-s->cbase;            /* advance (==C); shift cache, pull tail */
             if(d<0) d=0; if(d>n) d=n;
             memmove(s->cache,s->cache+d,(n-d)*sizeof(float complex));
-            s->got_last=0;
-            for(long k=n-d;k<n;k++){ float complex v=stream_pull(s); s->cache[k]=v; if(!s->eof) s->got_last++; }
+            if(s->threaded) s->got_last=ring_pull(s,s->cache+(n-d),d);
+            else { s->got_last=0; for(long k=n-d;k<n;k++){ float complex v=stream_pull(s); s->cache[k]=v; if(!s->eof) s->got_last++; } }
             s->cbase=i0;
         }
         for(long k=0;k<n;k++) out[k]=s->cache[k];
@@ -408,41 +524,6 @@ static void flush_packets(pktv_t*all,double cutoff,long*nout,long*ndup){
     all->n=keep; free(drop);
 }
 
-/* ---- stream mode: prefetch ring + worker pool ---- */
-typedef struct {
-    FILE *f; int cf32, invert;
-    float complex *ring; long mask;   /* ring size - 1 (power of two) */
-    atomic_long write_pos;            /* total samples written = file index of next */
-    atomic_int  eof;
-} rdr_t;
-
-/* reader thread: drain stdin/FIFO into the ring at line rate (just convert +
- * optional IQ-invert), publishing write_pos. No demod here, so it never falls
- * behind the radio and the upstream FIFO does not overflow. */
-static void *reader_main(void *arg){
-    rdr_t *R=arg; int bps=R->cf32?8:4;
-    enum { CH=16384 };
-    unsigned char *raw=malloc((size_t)CH*bps);
-    long wp=0;
-    for(;;){
-        size_t got=fread(raw,bps,CH,R->f);
-        for(size_t k=0;k<got;k++){
-            float re,im;
-            if(R->cf32){ re=((float*)raw)[2*k]; im=((float*)raw)[2*k+1]; }
-            else { re=((int16_t*)raw)[2*k]/2048.0f; im=((int16_t*)raw)[2*k+1]/2048.0f; }
-            if(R->invert) im=-im;
-            R->ring[(wp+(long)k)&R->mask]=re+I*im;
-        }
-        wp+=(long)got;
-        atomic_store_explicit(&R->write_pos,wp,memory_order_release);
-        if(got<(size_t)CH) break;        /* fread on a pipe short-reads only at EOF */
-    }
-    atomic_store_explicit(&R->write_pos,wp,memory_order_release);
-    atomic_store_explicit(&R->eof,1,memory_order_release);
-    free(raw);
-    return NULL;
-}
-
 int main(int argc,char**argv){
     if(argc<2){ fprintf(stderr,"usage: %s <iq_file> [-s sr] [-f cf] [-a 0|1] [-u u0,..,u5]\n",argv[0]); return 1; }
     const char*fn=argv[1];
@@ -489,7 +570,12 @@ int main(int argc,char**argv){
     src.stream = !strcmp(datafn,"-");      /* "-" = read IQ from stdin, no recording */
     if(src.stream){
         src.f=stdin; src.nsamp=LONG_MAX;
-        fprintf(stderr,"stdin stream @ %.0f Hz, cf %.4f MHz, %s (live)\n",sr,cf/1e6,cf32?"cf32":"ci16");
+        int bps=cf32?8:4;
+        long rb=(long)(6.0*sr)*bps; if(rb>512L*1024*1024) rb=512L*1024*1024; rb-=rb%bps;
+        src.threaded=1; src.ring_cap=rb; src.ring=malloc(rb); src.wpos=src.rpos=0; src.rd_done=0;
+        pthread_mutex_init(&src.mx,NULL); pthread_cond_init(&src.cv_data,NULL); pthread_cond_init(&src.cv_space,NULL);
+        pthread_create(&src.thr,NULL,reader_thread,&src);
+        fprintf(stderr,"stdin stream @ %.0f Hz, cf %.4f MHz, %s (live, %ld MB ring reader)\n",sr,cf/1e6,cf32?"cf32":"ci16",rb>>20);
     } else {
         src.f=fopen(datafn,"rb");
         if(!src.f){ perror(datafn); return 1; }
@@ -547,6 +633,7 @@ int main(int argc,char**argv){
 
     pktv_t all={0}; long nout=0, ndup=0;
     long ny=nblk*Hm, nbb=(long)(ny*FS_BB/r);
+    long nsym_blk=nbb/NSYM;                  /* blocks per segment (energy grid) */
     if(!src.stream){
         /* FILE MODE: segments are independent (random-access read), so run them
          * across all cores. Each thread keeps its own file handle, FFT scratch
@@ -561,26 +648,24 @@ int main(int argc,char**argv){
             fftwf_complex *tb=fftwf_malloc(sizeof(fftwf_complex)*M);
             fftwf_complex *y=fftwf_malloc(sizeof(fftwf_complex)*ny);
             double complex *bb=malloc(sizeof(double complex)*nbb);
+            double *E=malloc(sizeof(double)*nch*nsym_blk), *win=malloc(sizeof(double)*nsym_blk);
             pktv_t loc={0};
             #pragma omp for schedule(dynamic)
             for(long seg=0;seg<nseg;seg++){
                 long s0=seg*C;
                 iq_read(&s2,s0-P-L/4,K+H,xin2);
                 for(long j=0;j<nblk;j++) fftwf_execute_dft(pf,xin2+j*H,spec2+j*L);
+                /* pass A: per-channel block energy -> per-block max (winner) */
                 for(int ci=0;ci<nch;ci++){
-                    long k0=lround(offs[ci]*L/sr);
-                    for(long j=0;j<nblk;j++){
-                        const fftwf_complex *sp=spec2+j*L;
-                        for(long m=0;m<M;m++){ long mm=m<M/2?m:m-M, kk=((k0+mm)%L+L)%L; tb[m]=sp[kk]*mask[m]; }
-                        fftwf_execute_dft(pi,tb,tb);
-                        double ph=-2*M_PI*(double)k0*(double)(j*H-L/4)/L;
-                        float complex rot=cos(ph)+I*sin(ph);
-                        for(long n=0;n<Hm;n++) y[j*Hm+n]=tb[M/4+n]*rot;
-                    }
-                    for(long j=0;j<nbb;j++){ double sp=j*r/FS_BB; long i0=(long)sp; double fr=sp-i0;
-                        bb[j]= (i0+1>=ny)?0 : y[i0]*(1-fr)+y[i0+1]*fr; }
+                    channelize(spec2,nblk,L,M,H,Hm,offs[ci],sr,ny,nbb,r,mask,pi,tb,y,bb);
+                    block_energy(bb,nbb,E+(long)ci*nsym_blk);
+                }
+                for(long b=0;b<nsym_blk;b++){ double mx=0; for(int ci=0;ci<nch;ci++){ double e=E[(long)ci*nsym_blk+b]; if(e>mx)mx=e; } win[b]=mx; }
+                /* pass B: demod only bursts on the strongest channel per block */
+                for(int ci=0;ci<nch;ci++){
+                    channelize(spec2,nblk,L,M,H,Hm,offs[ci],sr,ny,nbb,r,mask,pi,tb,y,bb);
                     pktv_t cp={0};
-                    demod_channel(bb,nbb,chs[ci],(double)(s0-P)/sr,&cp);
+                    demod_channel(bb,nbb,chs[ci],(double)(s0-P)/sr,&cp,win);
                     for(int k=0;k<cp.n;k++){ double ti=cp.v[k].t*sr; if(ti>=s0 && ti<s0+C) pkt_push(&loc,&cp.v[k]); }
                     free(cp.v);
                 }
@@ -590,141 +675,69 @@ int main(int argc,char**argv){
             }
             #pragma omp critical(merge)
             for(int k=0;k<loc.n;k++) pkt_push(&all,&loc.v[k]);
-            free(loc.v); free(bb); fftwf_free(y); fftwf_free(tb);
+            free(loc.v); free(bb); free(E); free(win); fftwf_free(y); fftwf_free(tb);
             fftwf_free(xin2); fftwf_free(spec2); if(s2.f) fclose(s2.f);
         }
     } else {
-        /* STREAM MODE (parallel): a reader thread drains stdin / the FIFO into a
-         * large RAM ring at line rate; worker threads each claim the next segment,
-         * wait for its window to land in the ring, then run the SAME per-segment
-         * channelize + demod as file mode (thread-local FFT scratch). Packets are
-         * merged, deduped and flushed incrementally, gated on the lowest segment
-         * not yet finished, so bits come out time-ordered a few segments behind
-         * the RF. Segment set and per-segment math are identical to the old
-         * sequential stream path, so the output bits are the same. */
-        long WINLEN=K+H;
-        int  nthr=omp_get_max_threads();
-        long want=(long)(nthr+3)*C + 2*WINLEN;   /* workers' windows in flight */
-        long twosec=(long)(2.0*sr);
-        if(want<twosec) want=twosec;             /* at least ~2 s of slack */
-        long RING=1; while(RING<want) RING<<=1;
-
-        rdr_t R; R.f=stdin; R.cf32=src.cf32; R.invert=src.invert;
-        R.ring=malloc(sizeof(float complex)*RING); R.mask=RING-1;
-        atomic_init(&R.write_pos,0); atomic_init(&R.eof,0);
-        fprintf(stderr,"stream ring %ld samples (%.2f s), %d workers\n",
-                RING,(double)RING/sr,nthr);
-        pthread_t rth; pthread_create(&rth,NULL,reader_main,&R);
-
-        pthread_mutex_t gmx; pthread_mutex_init(&gmx,NULL);
-        long seg_cursor=0;                 /* next s0 to hand out (guarded by gmx) */
-        long dropped=0;                    /* segments skipped (ring overrun) */
-        char *seg_done=NULL; long seg_cap=0, cdone=0;
-        #define ENSURE_DONE_CAP(n) do{ if((n)>=seg_cap){ long nc=seg_cap?seg_cap:1024; \
-                while(nc<=(n)) nc*=2; seg_done=realloc(seg_done,nc); \
-                memset(seg_done+seg_cap,0,nc-seg_cap); seg_cap=nc; } }while(0)
-
-        #pragma omp parallel
-        {
-            fftwf_complex *xin2=fftwf_malloc(sizeof(fftwf_complex)*(K+H));
-            fftwf_complex *spec2=fftwf_malloc(sizeof(fftwf_complex)*L*nblk);
-            fftwf_complex *tb=fftwf_malloc(sizeof(fftwf_complex)*M);
-            fftwf_complex *y=fftwf_malloc(sizeof(fftwf_complex)*ny);
-            double complex *bb=malloc(sizeof(double complex)*nbb);
-            struct timespec nap={0,1000000};       /* 1 ms */
-            for(;;){
-                /* --- claim the next segment (gmx) --- */
-                long s0;
-                pthread_mutex_lock(&gmx);
-                {   long wp=atomic_load_explicit(&R.write_pos,memory_order_acquire);
-                    /* skip segments whose data the reader already overwrote */
-                    while(seg_cursor-P-L/4 < wp-RING){
-                        long n=seg_cursor/C; ENSURE_DONE_CAP(n);
-                        if(!seg_done[n]){ seg_done[n]=1; dropped++; }
-                        seg_cursor+=C;
-                    }
-                    s0=seg_cursor;
-                    if(atomic_load_explicit(&R.eof,memory_order_acquire) && s0>=wp) s0=-1;
-                    else seg_cursor+=C;
-                }
-                pthread_mutex_unlock(&gmx);
-                if(s0<0) break;
-
-                /* --- wait for this segment's window to be in the ring --- */
-                long w_start=s0-P-L/4, w_end=w_start+(K+H);
-                for(;;){
-                    long wp=atomic_load_explicit(&R.write_pos,memory_order_acquire);
-                    if(wp>=w_end) break;
-                    if(atomic_load_explicit(&R.eof,memory_order_acquire)) break;
-                    nanosleep(&nap,NULL);
-                }
-                long wp=atomic_load_explicit(&R.write_pos,memory_order_acquire);
-                if(s0>=wp){                        /* no core samples (past EOF) */
-                    pthread_mutex_lock(&gmx);
-                    { long n=s0/C; ENSURE_DONE_CAP(n); seg_done[n]=1;
-                      while(cdone<seg_cap && seg_done[cdone]) cdone++; }
-                    pthread_mutex_unlock(&gmx);
-                    continue;
-                }
-                /* copy the window out of the ring (zero-fill before start 0 and
-                 * past the last sample, exactly like the file-mode iq_read) */
-                for(long k=0;k<K+H;k++){ long idx=w_start+k;
-                    xin2[k]=(idx<0||idx>=wp)?0:R.ring[idx & R.mask]; }
-                long wp2=atomic_load_explicit(&R.write_pos,memory_order_acquire);
-                if(wp2-RING>w_start){              /* overwritten mid-copy: drop */
-                    #pragma omp critical(warn)
-                    fprintf(stderr,"\n[warn] ring overrun at s0=%ld (workers behind), segment dropped\n",s0);
-                    pthread_mutex_lock(&gmx);
-                    { long n=s0/C; ENSURE_DONE_CAP(n); if(!seg_done[n]){seg_done[n]=1;dropped++;}
-                      while(cdone<seg_cap && seg_done[cdone]) cdone++; }
-                    pthread_mutex_unlock(&gmx);
-                    continue;
-                }
-
-                /* --- per-segment channelize + demod (identical to file mode) --- */
-                for(long j=0;j<nblk;j++) fftwf_execute_dft(pf,xin2+j*H,spec2+j*L);
+        /* STREAM MODE: the pipe is sequential, but for heavy SF (SF7/8) the
+         * per-segment demod does not keep up on the few channels a narrowband
+         * live capture holds (dedup leaves one busy channel -> one busy core).
+         * So read a batch of NBATCH segments at once (still one monotonic pass
+         * over the pipe, the look-back/ahead overlap carried in the cache) and
+         * run the segments across all cores exactly like file mode; each thread
+         * owns a whole segment (energy winner + demod), so no shared state.
+         * Bits appear ~one batch behind the RF. */
+        long NBATCH=(long)(1e9/(8.0*C)); if(NBATCH>16)NBATCH=16; if(NBATCH<2)NBATCH=2;
+        long span=(NBATCH-1)*C + K + H;
+        fftwf_complex *xbuf=fftwf_malloc(sizeof(fftwf_complex)*span);
+        for(long bs=0; ; bs+=NBATCH*C){
+            iq_read(&src,bs-P-L/4,span,xbuf);
+            if(src.eof && src.got_last==0) break;
+            #pragma omp parallel
+            {
+                fftwf_complex *spec2=fftwf_malloc(sizeof(fftwf_complex)*L*nblk);
+                fftwf_complex *tb=fftwf_malloc(sizeof(fftwf_complex)*M);
+                fftwf_complex *y=fftwf_malloc(sizeof(fftwf_complex)*ny);
+                double complex *bb=malloc(sizeof(double complex)*nbb);
+                double *E=malloc(sizeof(double)*nch*nsym_blk), *win=malloc(sizeof(double)*nsym_blk);
                 pktv_t loc={0};
-                for(int ci=0;ci<nch;ci++){
-                    long k0=lround(offs[ci]*L/sr);
-                    for(long j=0;j<nblk;j++){
-                        const fftwf_complex *sp=spec2+j*L;
-                        for(long m=0;m<M;m++){ long mm=m<M/2?m:m-M, kk=((k0+mm)%L+L)%L; tb[m]=sp[kk]*mask[m]; }
-                        fftwf_execute_dft(pi,tb,tb);
-                        double ph=-2*M_PI*(double)k0*(double)(j*H-L/4)/L;
-                        float complex rot=cos(ph)+I*sin(ph);
-                        for(long n=0;n<Hm;n++) y[j*Hm+n]=tb[M/4+n]*rot;
+                #pragma omp for schedule(dynamic)
+                for(long sg=0; sg<NBATCH; sg++){
+                    long s0=bs+sg*C;
+                    fftwf_complex *xw=xbuf+sg*C;      /* this segment's window */
+                    for(long j=0;j<nblk;j++) fftwf_execute_dft(pf,xw+j*H,spec2+j*L);
+                    /* pass A: per-channel block energy -> per-block winner */
+                    for(int ci=0;ci<nch;ci++){
+                        channelize(spec2,nblk,L,M,H,Hm,offs[ci],sr,ny,nbb,r,mask,pi,tb,y,bb);
+                        block_energy(bb,nbb,E+(long)ci*nsym_blk);
                     }
-                    for(long j=0;j<nbb;j++){ double sp=j*r/FS_BB; long i0=(long)sp; double fr=sp-i0;
-                        bb[j]= (i0+1>=ny)?0 : y[i0]*(1-fr)+y[i0+1]*fr; }
-                    pktv_t cp={0};
-                    demod_channel(bb,nbb,chs[ci],(double)(s0-P)/sr,&cp);
-                    for(int k=0;k<cp.n;k++){ double ti=cp.v[k].t*sr; if(ti>=s0 && ti<s0+C) pkt_push(&loc,&cp.v[k]); }
-                    free(cp.v);
+                    for(long b=0;b<nsym_blk;b++){ double mx=0; for(int ci=0;ci<nch;ci++){ double e=E[(long)ci*nsym_blk+b]; if(e>mx)mx=e; } win[b]=mx; }
+                    /* pass B: demod only the strongest channel per block */
+                    for(int ci=0;ci<nch;ci++){
+                        channelize(spec2,nblk,L,M,H,Hm,offs[ci],sr,ny,nbb,r,mask,pi,tb,y,bb);
+                        pktv_t cp={0};
+                        demod_channel(bb,nbb,chs[ci],(double)(s0-P)/sr,&cp,win);
+                        for(int k=0;k<cp.n;k++){ double ti=cp.v[k].t*sr; if(ti>=s0 && ti<s0+C) pkt_push(&loc,&cp.v[k]); }
+                        free(cp.v);
+                    }
                 }
-                /* --- merge, mark done, incremental flush (gmx) --- */
-                pthread_mutex_lock(&gmx);
-                {   for(int k=0;k<loc.n;k++) pkt_push(&all,&loc.v[k]);
-                    long n=s0/C; ENSURE_DONE_CAP(n); seg_done[n]=1;
-                    while(cdone<seg_cap && seg_done[cdone]) cdone++;
-                    flush_packets(&all,(double)cdone*C/sr-1e-3,&nout,&ndup);
-                    fprintf(stderr,"\r%.1f s done, %ld packets",(double)cdone*C/sr,nout);
-                }
-                pthread_mutex_unlock(&gmx);
-                free(loc.v);
+                #pragma omp critical(merge)
+                for(int k=0;k<loc.n;k++) pkt_push(&all,&loc.v[k]);
+                free(loc.v); free(bb); free(E); free(win); fftwf_free(y); fftwf_free(tb); fftwf_free(spec2);
             }
-            free(bb); fftwf_free(y); fftwf_free(tb); fftwf_free(spec2); fftwf_free(xin2);
+            flush_packets(&all,(double)(bs+NBATCH*C)/sr-1e-3,&nout,&ndup);
+            fprintf(stderr,"\r%.1f s in, %ld packets",(double)(bs+NBATCH*C)/sr,nout);
+            if(src.eof) break;
         }
-        pthread_join(rth,NULL);
-        pthread_mutex_destroy(&gmx);
-        if(dropped) fprintf(stderr,"\n[warn] %ld segments dropped (ring overrun / behind real time)\n",dropped);
-        free(seg_done); free(R.ring);
-        #undef ENSURE_DONE_CAP
+        fftwf_free(xbuf);
     }
     flush_packets(&all,HUGE_VAL,&nout,&ndup);          /* final: everything held */
     fprintf(stderr,"\n");
     fprintf(stderr,"demoded %ld packets (%d bits each, pre-CR_LI-map), %ld same-burst duplicates dropped\n",nout,NPAY*SF,ndup);
     fftwf_destroy_plan(pf); fftwf_destroy_plan(pi);
     fftwf_free(xin); fftwf_free(spec); free(mask); free(all.v);
+    if(src.threaded){ pthread_join(src.thr,NULL); free(src.ring);
+        pthread_mutex_destroy(&src.mx); pthread_cond_destroy(&src.cv_data); pthread_cond_destroy(&src.cv_space); }
     if(!src.stream) fclose(src.f); free(src.cache);
     return 0;
 }

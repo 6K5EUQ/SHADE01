@@ -49,3 +49,10 @@ print3d/out/
 tools/uavdetect/elrs_demod_r
 tools/uavdetect/__pycache__/
 tools/uavdetect/*.sc16
+
+tools/uavdetect/elrs_demod_500Hz
+tools/uavdetect/elrs_demod_333Full
+tools/uavdetect/elrs_demod_250Hz
+tools/uavdetect/elrs_demod_150Hz
+tools/uavdetect/elrs_demod_100Full
+tools/uavdetect/elrs_demod_50Hz

@@ -6,17 +6,21 @@ that the standalone demodulator (elrs_demod.c) produces: O is the stream of
 gray-decoded symbol bits, p is the OTA payload bits (little-endian per byte,
 CRC included), c is the all-zero-payload output, G is nO x nb.
 
-Verified exact (G, H, P bit-for-bit; c via p0) against three measured rates:
+Verified exact (G, H, P bit-for-bit; c via p0) against four measured rates:
   build(5,4,8,13) == cr_li_G.npz       (SF5 / CR_LI_4_8 / OTA8, 13 B, 333Hz Full)
   build(7,4,8,13) == cr_li_G_100hz.npz (SF7 / CR_LI_4_8 / OTA8, 13 B, 100Hz Full)
   build(8,4,8, 8) == cr_li_G_50hz.npz  (SF8 / CR_LI_4_8 / OTA4,  8 B, 50Hz)
+  build(5,4,6, 8) == cr_li_G_500hz.npz (SF5 / CR_LI_4_6 / OTA4,  8 B, 500Hz WMEAS)
 
 PIPELINE (payload p -> demod bits O), with the SF dependence that was resolved
 by inverting both measured G matrices:
 
-  1. Hamming(8,4) per nibble d0..d3 (SF-INDEPENDENT):
+  1. Hamming per nibble d0..d3 (SF-INDEPENDENT); cr_den-4 leave-one-out parities:
         pA = d0^d1^d2   pC = d1^d2^d3   pB = d0^d1^d3   pD = d0^d2^d3
-     giving 8 bit-planes per nibble in the order [d0,d1,d2,d3,pA,pC,pB,pD].
+     CR_LI_4_8 uses all four, planes [d0,d1,d2,d3,pA,pC,pB,pD] (8 planes/nibble).
+     CR_LI_4_6 uses the first two of the SAME list, planes [d0,d1,d2,d3,pA,pC]
+     (6 planes/nibble) -- recovered bit-exact from cr_li_G_500hz.npz; 4/6 is a
+     truncation of the 4/8 parity set, not a distinct code.
 
   2. Plane-major serialize (SF-INDEPENDENT): the whole packet's planes are
      written contiguously (plane-major / "Long Interleaving"), producing a
@@ -55,9 +59,13 @@ RESOLVED by the SF7 third point (step 3, reserved-slot arrangement):
   SX1280 low-SF arrangement (first 2 whole symbols), so the law is two regimes
   split at SF7; SF6 (unmeasured) is predicted to share SF5's low-SF form.
 
+RESOLVED by the 4/6 point (cr_li_G_500hz.npz, SF5/CR_LI_4_6/OTA4):
+  CR_LI_4_6 shares the whole 4/8 pipeline (plane-major serialize, SF5 first-2-
+  symbols reserved, stride-2 D^2 gray, c = G.p0 same truncated _P0_SEQ). Only the
+  parity count differs: 2 planes = [pA,pC], the first two 4/8 leave-one-out
+  parities, so cr_den-4 parity planes with excl list _PARITY_EXCL[:cr_den-4].
+
 UNRESOLVED:
-  * CR_LI_4_6 (2-parity Hamming) is a separate map, not reverse-engineered
-    (no 4/6 measurement; 500Hz CR_4/6 remains open).
   * The _P0_SEQ generating formula is unknown; stored as measured bytes.
 """
 import numpy as np
@@ -65,17 +73,22 @@ import numpy as np
 # universal additive-constant payload, truncated to payload_bytes (c = G.p0).
 _P0_SEQ = bytes.fromhex("fffefcf8f0e1c2850b172f5ebc")
 
-# parity plane order after the 4 data planes, and which data bit each excludes
+# parity plane order after the 4 data planes, and which data bit each excludes.
+# CR_LI_4_8 uses all four leave-one-out parities [pA,pC,pB,pD]; CR_LI_4_6 uses
+# the first two of the SAME list, [pA,pC] (recovered from cr_li_G_500hz.npz --
+# the 4/6 planes are bit-for-bit the first two 4/8 parity planes, not a distinct
+# 2-sum/3-sum set). The number of parity planes is cr_den - 4.
 _PARITY_EXCL = [3, 0, 2, 1]   # planes pA,pC,pB,pD  (exclude d3,d0,d2,d1)
 
 
-def _plane_major_stream(payload_bytes):
-    """Plane-major Hamming(8,4) stream: list of payload-bit-index lists.
+def _plane_major_stream(payload_bytes, cr_den):
+    """Plane-major Hamming stream: list of payload-bit-index lists.
 
-    Order [d0,d1,d2,d3,pA,pC,pB,pD] x nnib nibbles (SF-independent)."""
+    Order [d0,d1,d2,d3] + (cr_den-4) parity planes, x nnib nibbles
+    (SF-independent). 4/8 -> [d0,d1,d2,d3,pA,pC,pB,pD]; 4/6 -> [d0..d3,pA,pC]."""
     nnib = payload_bytes * 2
     stream = []
-    for plane in range(8):
+    for plane in range(cr_den):
         for n in range(nnib):
             dbits = [4 * n + i for i in range(4)]
             if plane < 4:
@@ -121,15 +134,15 @@ def _reserved(sf, nsym):
 def build(sf, cr_num, cr_den, payload_bytes):
     """Return (c, G, H, P) for the given rate, generated algorithmically.
 
-    Exact for the two measured rates (5,4,8,13) and (8,4,8,8)."""
-    if (cr_num, cr_den) != (4, 8):
+    Exact for the measured rates (5,4,8,13), (7,4,8,13), (8,4,8,8) and the 4/6
+    point (5,4,6,8)."""
+    if cr_num != 4 or cr_den not in (6, 8):
         raise NotImplementedError(
-            "only CR_LI_4_8 Hamming parity is reverse-engineered (need a 4/6 "
-            "measurement for the 2-parity variant)")
+            "only CR_LI_4_8 and CR_LI_4_6 Hamming parity are reverse-engineered")
 
     nb = payload_bytes * 8
-    stream = _plane_major_stream(payload_bytes)
-    coded = len(stream)                         # 8 * nnib
+    stream = _plane_major_stream(payload_bytes, cr_den)
+    coded = len(stream)                         # cr_den * nnib
     nsym = 2 + -(-coded // sf)                  # 2 pad-equivalent + ceil(coded/sf)
     nO = nsym * sf
 
@@ -234,7 +247,8 @@ if __name__ == '__main__':
     all_ok = True
     for (sf, cn, cd, pb), fn in [((5, 4, 8, 13), 'cr_li_G.npz'),
                                  ((7, 4, 8, 13), 'cr_li_G_100hz.npz'),
-                                 ((8, 4, 8, 8), 'cr_li_G_50hz.npz')]:
+                                 ((8, 4, 8, 8), 'cr_li_G_50hz.npz'),
+                                 ((5, 4, 6, 8), 'cr_li_G_500hz.npz')]:
         c, G, H, P = build(sf, cn, cd, pb)
         d = np.load(fn)
         print(f'== build({sf},{cn},{cd},{pb}) vs {fn} ==')
@@ -246,7 +260,8 @@ if __name__ == '__main__':
             all_ok &= ok
             print(f'  {name}: shape {got.shape} vs {exp.shape}  '
                   f'exact={ok}  match={rate:.4%}')
-    print(f'\nALL THREE MEASURED POINTS: {"100% OK" if all_ok else "FAILED"}')
+    print(f'\nALL MEASURED POINTS (3x4/8 + 1x4/6): '
+          f'{"100% OK" if all_ok else "FAILED"}')
 
     # SF6 (250Hz) -- no measured G; must generate without NotImplementedError.
     c6, G6, H6, P6 = build(6, 4, 8, 8)

@@ -10,7 +10,7 @@ StartLimitIntervalSec=0
 Type=simple
 # LIVE_PUSH_KEY 를 라이브 중계와 같이 쓴다. 🔴 리포에 커밋하지 마라 (public 이다).
 EnvironmentFile=-%h/.config/shade-live.env
-ExecStart=/usr/bin/python3 %h/SHADE01/tools/uavdetect/uavdetect.py
+ExecStart=%h/SHADE01/.venv/bin/python %h/SHADE01/tools/uavdetect/uavdetect.py
 Restart=always
 RestartSec=5
 # 복조가 코어를 다 쓴다 — 같은 PC 의 라이브 중계·트래커가 밀리지 않게 양보한다.

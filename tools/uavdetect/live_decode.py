@@ -52,18 +52,23 @@ def main():
     # demodulator prints a blank line between files is not used; instead the
     # caller sends one capture's PKT lines then EOF, and we flush on EOF.
     ap.add_argument("--batch", action="store_true")
+    ap.add_argument("--gmap", help="measured CR_LI npz (c,H,P) when build() has no formula, e.g. CR_4/6")
     args = ap.parse_args()
 
     uid = [int(v) for v in args.uid.split(",")]
 
     # --- CR_LI map, generated once (algorithmic, no measurement) -------------
-    try:
-        c, G, H, P = cr_li_model.build(args.sf, 4, args.cr, args.plen)
-    except NotImplementedError as e:
-        sys.stderr.write(
-            f"live_decode: cr_li_model.build(sf={args.sf},4,{args.cr},"
-            f"{args.plen}) not available: {e}\n")
-        sys.exit(2)
+    if args.gmap:
+        z = np.load(args.gmap)
+        c, G, H, P = z["c"], z["G"], z["H"], z["P"]
+    else:
+        try:
+            c, G, H, P = cr_li_model.build(args.sf, 4, args.cr, args.plen)
+        except NotImplementedError as e:
+            sys.stderr.write(
+                f"live_decode: cr_li_model.build(sf={args.sf},4,{args.cr},"
+                f"{args.plen}) not available: {e}\n")
+            sys.exit(2)
     H = H.astype(np.int64)
     P = P.astype(np.int64)
 
@@ -152,7 +157,8 @@ def main():
 
     # --- line-by-line stdin stream ------------------------------------------
     import json
-    bpkts = []            # batch: [ms, ch, snr, cfo, type, crc01]
+    bpkts = []            # batch: [ms, ch, snr, cfo]
+    bsyncs = []           # batch: [UID4, UID5, fhssIndex, nonce, rfRate] (CRC-ok SYNCs)
     bstat = {'n': 0, 'crc': 0}
     for line in sys.stdin:
         if not line.startswith("PKT"):
@@ -175,8 +181,12 @@ def main():
 
         rx = buf[crc_lo] | (buf[crc_hi] << 8)
         typ = buf[0] & 3
-        if typ == 2:                               # SYNC: nonce = 0
-            nonce = 0 if crc16(buf[:crc_lo], INIT) == rx else None
+        if typ == 2:                               # SYNC: nonce = 0, init from
+            # the packet's OWN UID4,5 (buf[5],buf[6]) so SYNC validates even
+            # when --uid is unknown/wrong (blind mode). Known-uid behaviour is
+            # unchanged because then buf[5],buf[6] == uid[4],uid[5].
+            isync = ((buf[5] << 8) | buf[6]) ^ (OTA_VER << 8)
+            nonce = 0 if crc16(buf[:crc_lo], isync) == rx else None
         else:                                      # RC/DATA/LINK: brute nonce
             hits = [n for n in range(256)
                     if crc16(buf[:crc_lo], INIT ^ n) == rx]
@@ -195,6 +205,8 @@ def main():
             bstat['crc'] += crc_ok
             if abs(cfo) < 50:     # 채널을 믿을 수 있는 것만 (FHSS 대조 실측)
                 bpkts.append([round(ts * 1000, 1), chn, round(snr, 1), round(cfo, 1)])
+            if typ == 2 and crc_ok:   # SYNC: UID4,5 + fhssIndex/nonce/rfRate
+                bsyncs.append([buf[5], buf[6], buf[1], buf[2], buf[3]])
             if (typ == 1 or typ == 0) and crc_ok:
                 feed_mav(buf) if typ == 1 else None
             continue
@@ -209,7 +221,7 @@ def main():
 
     if args.batch:
         print(json.dumps({
-            'pkts': bpkts, 'crc_n': bstat['n'], 'crc_ok': bstat['crc'],
+            'pkts': bpkts, 'syncs': bsyncs, 'crc_n': bstat['n'], 'crc_ok': bstat['crc'],
             'mav': {str(k): v for k, v in mav_msgs.items()}, 'telem': telem,
         }, separators=(',', ':')), flush=True)
 
