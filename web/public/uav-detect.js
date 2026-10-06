@@ -8,6 +8,8 @@ const F0 = 2400.4, NCH = 80;
 
 const $ = id => document.getElementById(id);
 let batches = [], seq = 0, st = null, skew = 0, busy = false;
+// 측정값 유지: 다음 묶음이 올 때까지 마지막 telem/해독을 계속 보여준다.
+let heldTelem = {}, heldSeq = 0, heldDecode = null;
 
 // 켜고 끄기는 라이브 push 와 같은 키로 막는다. 처음 누를 때 한 번 묻고
 // sessionStorage 에 둔다 (라이브 화면의 pin 과 같은 방식).
@@ -137,13 +139,17 @@ const TELEM_FIELDS = {
 function decode(now) {
   const box = $('decode'), tl = $('telemlist'), ml = $('mavlist');
   const rec = batches.filter(b => b.t0 > now - TILE_S);
-  const crcN = rec.reduce((a, b) => a + (b.crc_n || 0), 0);
-  const crcOk = rec.reduce((a, b) => a + (b.crc_ok || 0), 0);
-  const mav = {};
+  let crcN = rec.reduce((a, b) => a + (b.crc_n || 0), 0);
+  let crcOk = rec.reduce((a, b) => a + (b.crc_ok || 0), 0);
+  let mav = {};
   for (const b of rec) for (const [k, v] of Object.entries(b.mav || {})) mav[k] = (mav[k] || 0) + v;
-  // 최근(마지막) 묶음의 telem 값을 쓴다 — 가장 최신.
-  const telem = {};
-  for (const b of rec) Object.assign(telem, b.telem || {});
+  // telem 은 필드별 마지막값을 유지한다 — 다음 값이 올 때까지 계속 보여준다.
+  if (!batches.length) { heldTelem = {}; heldDecode = null; heldSeq = 0; }
+  for (const b of batches) if (b.seq > heldSeq) Object.assign(heldTelem, b.telem || {});
+  if (batches.length) heldSeq = batches[batches.length - 1].seq;
+  if (crcN) heldDecode = { crcN, crcOk, mav };          // 새 묶음이 오면 갱신
+  else if (heldDecode) ({ crcN, crcOk, mav } = heldDecode);  // 공백이면 마지막값 유지
+  const telem = heldTelem;
 
   if (!crcN) { box.hidden = true; return; }
   box.hidden = false;
