@@ -1,7 +1,7 @@
 # web/live — 실시간 비행 트래킹
 
 지금 나는 기체를 브라우저로 본다. 화면을 네 칸으로 4등분한다 —
-[shade01.shade-signals.com](https://shade01.shade-signals.com) 의 로그 뷰어가 **끝난 비행**을
+[shade01.shade-signals.com/analysis/log](https://shade01.shade-signals.com/analysis/log) 의 로그 뷰어가 **끝난 비행**을
 보는 것이라면, 이쪽은 **지금 이 순간**이다.
 
 **그리고 같은 화면으로 지난 비행도 돌려 볼 수 있다** (2026-09-05) — 하단
@@ -485,10 +485,9 @@ http://localhost:4400/?demo=1&auto=1              # AUTO 일 때만 뜨는 WP �
 갈렸다. 지금은 분기가 `on-web` 클래스 한 줄뿐이다.
 
 ```
-브라우저 → /live            → server.js → web/live/public/  (로컬과 같은 파일)
-         → /api/playback/*  → server.js → 127.0.0.1:4401 → mav_live.py
+콕핏(/)  → /api/playback/*  → server.js → 127.0.0.1:4401 → mav_live.py
          → /api/live        → server.js 자신 (rim3 가 밀어 올린 텔레메트리)
-         → /api/link        → server.js 자신 → 다음 push 응답에 얹어 rim3 로
+(2026-10-07 웹 /live 화면·/api/link 제거 — 이 화면은 로컬에만 있다)
 ```
 
 🔴 **기능을 하나 더할 때마다 양쪽을 같이 맞춰라.** 프론트는 한 벌이므로
@@ -564,11 +563,10 @@ sync 는 다시 판정하지 않는다 (`uploadable.py` 는 ULog 파서라 `.tlo
 **커밋만으로는 아무 화면도 안 바뀐다.** 뷰어를 띄우는 곳이 네 군데이고 각자
 자기 리포의 파일을 읽는다. 한 곳만 고치면 나머지는 옛 화면을 계속 보여준다.
 
-### 화면 파일을 읽는 주체 — 넷이다
+### 화면 파일을 읽는 주체 — 로컬 트래커 셋 (웹 /live 는 2026-10-07 제거)
 
 | 보는 곳 | 프로세스 | 읽는 파일 | 갱신 방법 |
 |---|---|---|---|
-| `shade01.shade-signals.com/live` | 랩서버 `lab-shade01` (node, **4300**) | 랩서버 `~/SHADE01/web/live/public/` | `git pull` + **서비스 재시작** |
 | `localhost:4400` (rim3) | rim3 `mav_live.py` | rim3 `~/SHADE01/web/live/public/` | `git pull` — **`mav_live.py` 자체를 고쳤으면 `systemctl --user restart shade-live`** |
 | `localhost:4400` (ku) | ku `mav_live.py` (`--bind 0.0.0.0`) | ku `~/SHADE01/web/live/public/` | 위와 같다 |
 | `localhost:4400` (gram) | gram `mav_live.py` | gram `~/SHADE01/web/live/public/` | 위와 같다 — ku 에서 `ssh dsa@100.66.204.25` 로 들어간다 (2026-09-06) |
@@ -612,7 +610,7 @@ ssh dsa@100.66.204.25    'cd ~/SHADE01 && git pull --ff-only'   # gram
 ssh rim@100.107.83.47    'cd ~/SHADE01 && git pull --ff-only'   # ⚠️ ku 에서는 안 된다, 아래
 
 # 3. 검증 — **캐시버스터를 붙이지 마라** (아래)
-curl -s https://shade01.shade-signals.com/live | grep -o 'id="sc-[a-z]*"' | head -6
+curl -s http://localhost:4400/ | grep -o 'id="sc-[a-z]*"' | head -6
 ```
 
 🔴 **`rim` 만 예외다.** `rim` 은 **다른 tailnet(`yyrrm@`)** 에 있어 ku·gram 에서
@@ -640,8 +638,8 @@ curl -s https://shade01.shade-signals.com/live | grep -o 'id="sc-[a-z]*"' | head
 (`index.html`)은 옛것인데 자세 차트(`live.js`)만 새것인 상태가 나왔다. 배포가
 반만 된 것처럼 보이지만 원본은 멀쩡하다.
 
-`server.js` 의 `serveLiveAsset()` 이 HTML 을 내보낼 때 `/live.js` →
-`/live.js?v=<본문해시>` 로 치환한다. 내용이 바뀌면 URL 이 바뀌므로 CDN 도
+웹 `/live` 시절에는 `server.js` 의 `serveLiveAsset()` 이 HTML 을 내보낼 때 `/live.js` →
+`/live.js?v=<본문해시>` 로 치환했다 (2026-10-07 화면과 함께 제거, 같은 방식이 `serveStatic` 에 남아 있다). 내용이 바뀌면 URL 이 바뀌므로 CDN 도
 브라우저도 옛것을 줄 수 없다. 로컬호스트는 CDN 이 없어 원래 문제가 없다.
 
 ## PC 별 구축 상태 (2026-09-05)

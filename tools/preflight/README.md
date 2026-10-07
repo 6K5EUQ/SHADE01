@@ -6,7 +6,7 @@
 ./shade01 test                              터미널 (사람용)
 ./shade01 test --json                       JSON 한 벌 (기계용)
 ./shade01 test --stream                     NDJSON — 끝나는 대로 한 줄씩
-https://shade01.shade-signals.com/preflight         웹 화면 (암호 필요)
+https://shade01.shade-signals.com  콕핏 점검 탭 (암호 필요)
 ```
 
 ## 🔴 점검은 병렬이다 — 끝나는 순서가 없다
@@ -50,7 +50,7 @@ https://shade01.shade-signals.com/preflight         웹 화면 (암호 필요)
 
 ## 🔴 판정은 `preflight.py` 한 곳에서만 한다
 
-웹 화면(`web/public/preflight.js`)은 서버가 준 `level`·`verdict` 를 **그리기만**
+웹 화면(콕핏 점검 탭, `web/public/cockpit.js`)은 서버가 준 `level`·`verdict` 를 **그리기만**
 한다. 값을 JS 에서 다시 해석하면 그 순간부터 두 벌이 따로 늙어, 터미널은 GO
 인데 웹은 NO-GO 인 날이 온다. 임계값을 고칠 곳은 `preflight.py` 의 `EXPECT`
 뿐이고, 바꿀 때는 `FC_CHANGELOG.md` 의 근거를 같이 남긴다.

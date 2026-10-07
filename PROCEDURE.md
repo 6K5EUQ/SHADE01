@@ -185,7 +185,7 @@ done
 sync 와 규칙이 달라 서로 지우고 올리기를 반복할 수 있어 **2026-09-07 에 지웠다.**)
 
 특정 순간을 남에게 보낼 때는 `?t=` 를 붙인다:
-`https://shade01.shade-signals.com/log/<id>?t=155`
+`https://shade01.shade-signals.com/analysis/log/<id>?t=155`
 
 절차·장애 대응은 [web/README.md](web/README.md).
 

@@ -2,7 +2,7 @@
 
 수직이착륙무인기를 제작해 비행 데이터 수집·분석·시각화 운용 체계 저장소입니다.
 
-**[SHADE01](https://shade01.shade-signals.com/cockpit)** · **[체계 소개](https://shade01.shade-signals.com/intro)**
+**[콕핏](https://shade01.shade-signals.com)** · **[비행 기록](https://shade01.shade-signals.com/analysis/log)** · **[체계 소개](https://shade01.shade-signals.com/intro)**
 
 ![비행 중](docs/images/00-flight.jpg)
 
@@ -18,9 +18,9 @@ flowchart LR
 
 ---
 
-## 1. 3D 모니터링
+## 1. 콕핏 — 3D 모니터링
 
-**→ [shade01.shade-signals.com/cockpit](https://shade01.shade-signals.com/cockpit)**
+**→ [shade01.shade-signals.com](https://shade01.shade-signals.com)**
 
 ![콕핏 시작 화면](docs/images/06-cockpit-start.jpg)
 
@@ -36,6 +36,8 @@ flowchart LR
 
 ## 2. 비행 기록 분석
 
+**→ [shade01.shade-signals.com/analysis/log](https://shade01.shade-signals.com/analysis/log)**
+
 로그를 올리면 자동으로 파싱해 비행별 최고 고도 · 최대 속도 · 비행 시간 · 최대 전류를 표시합니다.
 위험 수준의 전류는 붉게 표시됩니다.
 
@@ -48,23 +50,13 @@ flowchart LR
 
 ---
 
-## 3. 실시간 텔레메트리
+## 3. 비행 전 점검
 
-비행 중인 기체 상태를 계기판 · 지도 · 그래프로 봅니다.
-
-![실시간 화면](docs/images/01-live.png)
+콕핏의 점검 탭에서 FC 를 읽어 failsafe · 지오펜스 · GPS · 배터리 · 센서 상태를 확인하고 비행 가능 여부를 판정합니다.
 
 ---
 
-## 4. 비행 전 점검
-
-FC 를 읽어 failsafe · 지오펜스 · GPS · 배터리 · 센서 상태를 확인하고 비행 가능 여부를 판정합니다.
-
-![비행 전 점검](docs/images/04-preflight.png)
-
----
-
-## 5. 응용 체계 — 신호정보 무인 정찰기
+## 4. 응용 체계 — 신호정보 무인 정찰기
 
 **→ [shade01.shade-signals.com/intro](https://shade01.shade-signals.com/intro)**
 

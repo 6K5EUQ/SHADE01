@@ -294,9 +294,9 @@ CLI 는 시간축을 못 보여준다. 지도 위 궤적과 시계열이 **동�
 웹에 있다. **조회는 공개**라 링크만 주면 누구나 본다.
 
 ```
-목록   https://shade01.shade-signals.com/
-분석   https://shade01.shade-signals.com/log/<id>
-비교   https://shade01.shade-signals.com/compare?a=<id>&b=<id>
+목록   https://shade01.shade-signals.com/analysis/log
+분석   https://shade01.shade-signals.com/analysis/log/<id>
+비교   https://shade01.shade-signals.com/analysis/compare?a=<id>&b=<id>
 ```
 
 조종자에게 특정 순간을 짚어 줄 때 **`?t=` 를 붙여라** — 그 시각으로 바로 열린다:
