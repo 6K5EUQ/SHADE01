@@ -734,7 +734,7 @@ function handleLiveState(req, res, url) {
 }
 
 // ── UAV 탐지 (ELRS 2.4GHz 수동 수신) ────────────────────────────────
-// rim3 의 tools/uavdetect/uavdetect.py 가 bladeRF 로 1초씩 잡아 elrs_demod 로
+// rim3 의 ~/ELRS_UAV/decoder/uavdetect.py 가 bladeRF 로 1초씩 잡아 elrs_demod 로
 // 복조한 묶음을 밀어 올린다. 라이브와 같은 키·같은 한 방향 구조다 — 여기서
 // rim3 나 SDR 로 가는 경로는 없다.
 //
