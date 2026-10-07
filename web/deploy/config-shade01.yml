@@ -9,6 +9,4 @@ ingress:
   # (lab-calendar 만 예외적으로 tailnet IP 가 필요했다 — 그건 다른 기계가 접속해서다.)
   - hostname: shade01.shade-signals.com
     service: http://localhost:4300
-  - hostname: shade01.bewe.co.kr
-    service: http://localhost:4300
   - service: http_status:404
