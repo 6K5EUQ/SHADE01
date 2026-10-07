@@ -61,16 +61,6 @@ const TAB_INFO = {
   sum: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps'], rows: [
     ['익폭', '2,100 mm'], ['동체', '1,200 mm'], ['최대 이륙', '6.98 kg'], ['순항', '18–21 m/s'] ] },
   fly: null,
-  pwr: { name: '동력', bays: ['head'], rows: [
-    ['VTOL 모터', 'MFE M4112 KV460 × 4'], ['VTOL ESC', 'MFE ESC 650 · 6S 50 A × 4'],
-    ['크루즈 모터', 'MFE X4120 KV430'], ['크루즈 ESC', 'MFE ESC 6100 · 6S 100 A'],
-    ['조종면 서보', 'MFE S3054 × 5'] ] },
-  nav: { name: '항법', bays: ['fc', 'gps'], rows: [
-    ['비행제어기', 'Pixhawk 6C Mini · STM32H743'], ['IMU', 'ICM-42688-P · BMI088'],
-    ['기압계', 'MS5611'], ['GPS', 'Holybro M10N · u-blox M10'], ['대기속도', 'Holybro DroneCAN'] ] },
-  bat: { name: '전원', bays: ['battery', 'power'], rows: [
-    ['배터리', 'Fullymax 6S 16,000 mAh · 2,150 g'], ['전원 모듈', 'Holybro PM08-CAN · 200 A'],
-    ['배전판', 'Holybro PDB 300A'], ['서보 전원', 'MFE UBEC · 10 A'] ] },
   aero: { name: '공력', rows: [
     ['날개 면적', '0.591 m² · 가로세로비 7.4'], ['정적 여유', '14.4% MAC · 세로 안정'], ['실속 속도', '12.4~13.6 m/s'],
     ['최대 양항비', '약 18.5'], ['순항 19 m/s', '받음각 4.4° · 승강타 −4.8°'], ['해석', 'VLM · 제조사 평면도 실측 · 6.8 kg'] ] },
@@ -454,8 +444,6 @@ const VIEWS = {
   fly: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
   aero: { yaw: 4.35, tilt: 0.42, dist: 6.4 },
   pwr: { yaw: -2.75, tilt: 0.78, dist: 4.9 },
-  nav: { yaw: 0.65, tilt: 0.45, dist: 4.0 },
-  bat: { yaw: -1.9, tilt: 0.5, dist: 4.0 },
   rec: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
   pf: { yaw: -2.1, tilt: 0.75, dist: 4.1 },
   bay: { yaw: -1.25, tilt: 0.62, dist: 2.3 },
@@ -563,18 +551,17 @@ function bayLook(k) {
 // ── 부위 표시 ────────────────────────────────────────────────────────
 const ROT_DIR = { LF: 'CW', RF: 'CCW', LB: 'CCW', RB: 'CW' };
 const CALLS = {
-  sum: () => [],
   // 비행 — 모터마다 부하만. 한쪽으로 쏠리면 바로 보이게 색은 thr 그대로.
   fly: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}%` : '—';
     return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
             ...(d.cruise ? [['nose', '크루즈', `${Math.round(d.cruise)}%`, thr(d.cruise)]] : [])]; },
   // 회전 방향은 OPERATIONS.md 「모터 지오메트리」 기준
-  pwr: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}% · ${ROT_DIR[k]}` : ROT_DIR[k];
+  // 부품 — 모터 부하와 회전 방향, 크루즈, GPS, 배터리
+  sum: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}% · ${ROT_DIR[k]}` : ROT_DIR[k];
     return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
-            ['nose', '크루즈', d.cruise != null ? `${Math.round(d.cruise)}%` : '—', thr(d.cruise)]]; },
-  nav: (d) => [['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
-               ['nose', '헤딩', d.hdg != null ? `${Math.round(d.hdg)}°` : '—']],
-  bat: (d) => [['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]],
+            ['nose', '크루즈', d.cruise != null ? `${Math.round(d.cruise)}%` : '—', thr(d.cruise)],
+            ['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
+            ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]]; },
   aero: () => [['cg', '무게중심 · 중립점', '정적 여유 14.4%']],   // 두 점이 5 cm 떨어져 라벨 하나로
   rec: () => [],
   pf: () => [],
@@ -589,7 +576,7 @@ const MOTOR_OUT = new Set(['LF', 'RF', 'LB', 'RB']), CALL_OUT = 26;   // 원판 
 const ROTOR_R = 0.215, tmpW = new THREE.Vector3(), tmpC = new THREE.Vector3(), tmpS = new THREE.Vector3();
 function renderCalls() {
   let want = sel || mode !== '3d' || !tab ? [] : CALLS[tab](D());
-  if (!sel && mode === '3d' && tab !== 'pwr' && tab !== 'fly') {
+  if (!sel && mode === '3d' && tab !== 'sum' && tab !== 'fly') {
     const m = D().motors || {};
     for (const k of ['LF', 'RF', 'LB', 'RB']) if (thr(m[k])) want.push([k, '', `${Math.round(m[k])}%`, thr(m[k])]);
     const cr = D().cruise;
@@ -1091,12 +1078,15 @@ function travelled(d) {
 }
 const dist = (m) => m == null ? ['—', ''] : m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [m.toFixed(0), 'm'];
 const TILES = {
+  // 부품 — 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
   sum: (d) => [
-    ['alt', '고도', num(d.alt, 1), 'm'],
-    ['spd', '대지속도', num(d.groundspeed, 1), 'm/s'],
-    ['air', '대기속도', num(d.airspeed, 1), 'm/s'],
-    ['climb', '상승률', num(d.climb, 1), 'm/s'],
+    ['sat', '위성', num(d.sats), '기', lvl(d.sats, 8, 5)],
+    ['pin', '위치 오차', num(d.eph, 1), 'm', lvl(d.eph, 3, 6, false)],
     ['hdg', '헤딩', num(d.hdg), '°'],
+    ['bat', '잔량', num(d.batt_pct), '%', lvl(d.batt_pct, 35, 20)],
+    ['volt', '전압', num(d.volt, 2), 'V'],
+    ['cur', '전류', num(d.cur, 1), 'A'],
+    ['temp', '온도', num(d.batt_temp, 1), '°C'],
   ],
   // 비행 중에 볼 것만 — 높이·속도·오르내림·홈까지·남은 배터리
   fly: (d) => [
@@ -1107,18 +1097,6 @@ const TILES = {
     ['trip', '이동 거리', ...dist(trav.now)],
     ['volt', '전압', num(d.volt, 1), 'V'],
     ['bat', '배터리', num(d.batt_pct), '%', lvl(d.batt_pct, 35, 20)],
-  ],
-  pwr: () => [],
-  nav: (d) => [
-    ['sat', '위성', num(d.sats), '기', lvl(d.sats, 8, 5)],
-    ['pin', '위치 오차', num(d.eph, 1), 'm', lvl(d.eph, 3, 6, false)],
-    ['hdg', '헤딩', num(d.hdg), '°'],
-  ],
-  bat: (d) => [
-    ['bat', '잔량', num(d.batt_pct), '%', lvl(d.batt_pct, 35, 20)],
-    ['volt', '전압', num(d.volt, 2), 'V'],
-    ['cur', '전류', num(d.cur, 1), 'A'],
-    ['temp', '온도', num(d.batt_temp, 1), '°C'],
   ],
   aero: (d) => { const a = aeroNow(d), fw = d.vtol === 'FW';
     return [
