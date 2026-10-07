@@ -1,6 +1,6 @@
 ---
 name: shade01-sync
-description: 비행이 끝난 뒤 한 줄로 FC 로그를 웹에 올린다. "qgc sync" 로 그날 실제로 뜬 비행만 FC 에서 받아 shade01.bewe.co.kr 에 등록한다. 지상 시험·즉시 disarm·실내·읽기 실패는 받지도 올리지도 않는다. 비행 후 정리, "로그 올려줘", "오늘 비행 웹에 등록" 에 쓴다. 지나간 .ulg 분석은 shade01-log, 실시간 화면은 shade01-live, 비행 전 점검은 shade01-test 쪽이다.
+description: 비행이 끝난 뒤 한 줄로 FC 로그를 웹에 올린다. "qgc sync" 로 그날 실제로 뜬 비행만 FC 에서 받아 shade01.shade-signals.com 에 등록한다. 지상 시험·즉시 disarm·실내·읽기 실패는 받지도 올리지도 않는다. 비행 후 정리, "로그 올려줘", "오늘 비행 웹에 등록" 에 쓴다. 지나간 .ulg 분석은 shade01-log, 실시간 화면은 shade01-live, 비행 전 점검은 shade01-test 쪽이다.
 ---
 
 # shade01-sync — 비행 로그를 랩서버에 올린다

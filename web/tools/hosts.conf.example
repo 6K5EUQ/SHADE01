@@ -13,7 +13,7 @@ SOURCES=(
 # 정본 보관소 (웹 서버)
 SERVER="ku@ku-labserver"
 SERVER_LOGS="/home/ku/shade01-data/logs"
-PUBLIC_URL="https://shade01.bewe.co.kr"
+PUBLIC_URL="https://shade01.shade-signals.com"
 
 # FC 가 USB 로 붙어 있는 PC — ./qgc sync 가 여기서 MAVFTP 로 받는다.
 # FC 를 다른 PC 로 옮기면 이 줄만 바꾼다 (2026-09-04 에 raspb1 → rim3 로 옮겼다).

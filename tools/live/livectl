@@ -168,7 +168,7 @@ cmd_on() {
   if grep -q '^LIVE_PUSH_KEY=.' "$ENV_FILE" 2>/dev/null; then
     systemctl --user reset-failed "$PUSH_UNIT" 2>/dev/null || true
     systemctl --user restart "$PUSH_UNIT" 2>/dev/null || true
-    echo "   웹 중계: shade01.bewe.co.kr/live 로 올린다"
+    echo "   웹 중계: shade01.shade-signals.com/live 로 올린다"
   else
     systemctl --user stop "$PUSH_UNIT" 2>/dev/null || true
   fi

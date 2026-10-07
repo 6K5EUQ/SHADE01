@@ -14,7 +14,7 @@
 > 원본이 랩서버에 그대로 있다:
 >
 > ```bash
-> curl -s -A 'Mozilla/5.0' 'https://shade01.bewe.co.kr/api/logs?all=1' | python3 -m json.tool | head -40
+> curl -s -A 'Mozilla/5.0' 'https://shade01.shade-signals.com/api/logs?all=1' | python3 -m json.tool | head -40
 > scp 'ku@100.86.239.31:~/shade01-data/logs/*2026-9-11*.ulg' logs/
 > ```
 >
@@ -170,7 +170,7 @@ done
 
 ## 4. 공유 — 웹에 올린다
 
-분석 결과를 [shade01.bewe.co.kr](https://shade01.bewe.co.kr) 에서 지도·시간축으로 본다.
+분석 결과를 [shade01.shade-signals.com](https://shade01.shade-signals.com) 에서 지도·시간축으로 본다.
 **조회는 공개, 업로드만 공유 암호.** 서버가 로그 정본 보관소이기도 하다.
 
 ```bash
@@ -185,7 +185,7 @@ done
 sync 와 규칙이 달라 서로 지우고 올리기를 반복할 수 있어 **2026-09-07 에 지웠다.**)
 
 특정 순간을 남에게 보낼 때는 `?t=` 를 붙인다:
-`https://shade01.bewe.co.kr/log/<id>?t=155`
+`https://shade01.shade-signals.com/log/<id>?t=155`
 
 절차·장애 대응은 [web/README.md](web/README.md).
 

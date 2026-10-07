@@ -31,7 +31,7 @@ systemctl --user is-active shade-playback 2>/dev/null || true
 #    붙을 곳이 없어 502 다 — 실패가 아니라 아직 준비 중인 것이다.
 echo -n "healthcheck "
 for i in $(seq 1 20); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "https://shade01.bewe.co.kr/api/health" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' "https://shade01.shade-signals.com/api/health" || true)
   [ "$code" = "200" ] && break
   echo -n "."
   sleep 3
@@ -43,5 +43,5 @@ echo " $code"
   tail -20 /home/ku/shade01-data/server.log || true
   exit 1
 }
-curl -s https://shade01.bewe.co.kr/api/health
+curl -s https://shade01.shade-signals.com/api/health
 echo

@@ -64,7 +64,7 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
 
 **절차:**
 
-1. 웹 카탈로그에서 그날 로그를 찾는다 — `curl -s -A 'Mozilla/5.0' 'https://shade01.bewe.co.kr/api/logs?all=1'`
+1. 웹 카탈로그에서 그날 로그를 찾는다 — `curl -s -A 'Mozilla/5.0' 'https://shade01.shade-signals.com/api/logs?all=1'`
 2. **랩서버에서 받는다** — `scp 'ku@100.86.239.31:~/shade01-data/logs/*<날짜>*.ulg' logs/`
    ([FC 를 만지지 마라](tools/qgclog/FETCHING.md#-먼저-웹에-이미-올라간-로그면-랩서버에서-받아라-2026-09-11))
 3. **공중 구간만 쓴다** — `vehicle_land_detected.landed == 0`. 지상 구간이 섞이면
@@ -80,7 +80,7 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
   첫 하트비트가 PX4(12)·VTOL(22) 가 아니면 멈춘다 — `/dev/ttyACM0` 을 그대로 열지 마라.
   펌웨어를 새로 올려 `MAV_TYPE` 이 초기화되면 전부 거부되므로 QGC 직결로 먼저 복원한다.
 - **`.ulg` 는 git 에 안 들어간다** (`.gitignore`). 수치를 문서로 남기는 것이 유일한
-  영구 기록이다. 정본 보관소는 [shade01.bewe.co.kr](https://shade01.bewe.co.kr).
+  영구 기록이다. 정본 보관소는 [shade01.shade-signals.com](https://shade01.shade-signals.com).
 - **로그는 `logs/` 에 평면으로 쌓는다.** 날짜 하위폴더를 만들지 마라 —
   `_repair()` 가 같은 디렉토리의 형제 로그만 기증자로 쓴다.
 - 🔴 **로그를 읽는 작업 전에 [`PARSING.md`](PARSING.md) 를 읽어라.** 분석·목록·웹

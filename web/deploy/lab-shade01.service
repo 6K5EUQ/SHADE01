@@ -2,7 +2,7 @@
 # 실제로 도는 것은 /etc/systemd/system 쪽이므로, 손대기 전에
 # `systemctl cat lab-shade01` 로 현물을 확인할 것.
 [Unit]
-Description=SHADE01 flight-log viewer (shade01.bewe.co.kr)
+Description=SHADE01 flight-log viewer (shade01.shade-signals.com)
 After=network-online.target
 Wants=network-online.target
 

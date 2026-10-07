@@ -1,4 +1,4 @@
-# web — shade01.bewe.co.kr 비행로그 뷰어
+# web — shade01.shade-signals.com 비행로그 뷰어
 
 로그를 올리면 목록이 뜨고, 클릭하면 **지도 위 궤적과 시간축 그래프가 동기화되어 재생되는**
 분석 페이지가 나온다. 파싱은 리포의 [`tools/qgclog`](../tools/qgclog/) 를 그대로 쓴다.
@@ -6,14 +6,14 @@
 **조회는 공개, 업로드만 공유 암호.**
 
 ```
-목록      https://shade01.bewe.co.kr/
-분석      https://shade01.bewe.co.kr/log/<id>          ?t=113.5 로 그 순간부터
-비교      https://shade01.bewe.co.kr/compare?a=<id>&b=<id>
-실시간    https://shade01.bewe.co.kr/live              지금 뜬 기체 (아래)
-소개      https://shade01.bewe.co.kr/intro             체계 소개 — 기체·페이로드·LOB→FIX (anime.js, 2026-09-10)
-점검      https://shade01.bewe.co.kr/preflight         비행 전 점검 — FC 를 읽어 GO/NO-GO (암호, 2026-09-20)
-콕핏      https://shade01.bewe.co.kr/cockpit           차량 센터 디스플레이 형식 — 3D 기체 + 실시간·기록 (2026-09-26)
-상태      https://shade01.bewe.co.kr/api/health
+목록      https://shade01.shade-signals.com/
+분석      https://shade01.shade-signals.com/log/<id>          ?t=113.5 로 그 순간부터
+비교      https://shade01.shade-signals.com/compare?a=<id>&b=<id>
+실시간    https://shade01.shade-signals.com/live              지금 뜬 기체 (아래)
+소개      https://shade01.shade-signals.com/intro             체계 소개 — 기체·페이로드·LOB→FIX (anime.js, 2026-09-10)
+점검      https://shade01.shade-signals.com/preflight         비행 전 점검 — FC 를 읽어 GO/NO-GO (암호, 2026-09-20)
+콕핏      https://shade01.shade-signals.com/cockpit           차량 센터 디스플레이 형식 — 3D 기체 + 실시간·기록 (2026-09-26)
+상태      https://shade01.shade-signals.com/api/health
 ```
 
 ## 콕핏 `/cockpit` (2026-09-26)
@@ -313,8 +313,10 @@ ssh ku@<서버> '
   ~/.local/bin/cloudflared tunnel create shade01
   # 출력된 UUID 로 config 를 채운다
   sed "s/REPLACE_WITH_TUNNEL_UUID/<UUID>/g" ~/SHADE01/web/deploy/config-shade01.yml \
-    > ~/.cloudflared/config-shade01.yml
-  ~/.local/bin/cloudflared tunnel route dns shade01 shade01.bewe.co.kr'
+    > ~/.cloudflared/config-shade01.yml'
+# DNS 는 `cloudflared tunnel route dns` 로 만들지 마라 — 서버 cert.pem 이 bewe.co.kr 존이라
+# shade01.shade-signals.com.bewe.co.kr 로 잘못 만든다. Cloudflare API 로 CNAME
+# shade01 → <UUID>.cfargotunnel.com (proxied) 를 만든다. 절차: 랩서버 ~/shade-signals/DEPLOY.md §4.4
 
 # 6. systemd
 ssh ku@<서버> '

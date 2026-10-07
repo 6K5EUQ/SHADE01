@@ -40,7 +40,7 @@ FC_LOGDIR="${FC_LOGDIR:-~/SHADE01/logs}"        # 그 PC 가 받아 둘 곳
 SERVER_LOGS="${SERVER_LOGS:-/home/ku/shade01-data/logs}"
 SERVER_VENV="${SERVER_VENV:-~/shade01-venv/bin/python}"   # 랩서버의 pyulog
 SERVER_REPO="${SERVER_REPO:-~/SHADE01}"
-PUBLIC_URL="${PUBLIC_URL:-https://shade01.bewe.co.kr}"
+PUBLIC_URL="${PUBLIC_URL:-https://shade01.shade-signals.com}"
 SERVER_UNIT="${SERVER_UNIT:-lab-shade01}"
 
 # 판정에서 지운 로그를 적어 두는 곳. **이게 없으면 무한 반복이 된다** —

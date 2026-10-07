@@ -327,7 +327,7 @@ done
 .venv/bin/python web/live/_selftest.py         # FAIL 0
 
 # 3) 배포 후 실제 웹에서 error 필드가 비었는지
-curl -s https://shade01.bewe.co.kr/api/logs | python3 -c "
+curl -s https://shade01.shade-signals.com/api/logs | python3 -c "
 import sys,json
 d=json.load(sys.stdin); rows = d if isinstance(d,list) else d.get('logs',d)
 bad=[r['name'] for r in rows if isinstance(r,dict) and r.get('error')]

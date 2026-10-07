@@ -1,7 +1,7 @@
 # web/live — 실시간 비행 트래킹
 
 지금 나는 기체를 브라우저로 본다. 화면을 네 칸으로 4등분한다 —
-[shade01.bewe.co.kr](https://shade01.bewe.co.kr) 의 로그 뷰어가 **끝난 비행**을
+[shade01.shade-signals.com](https://shade01.shade-signals.com) 의 로그 뷰어가 **끝난 비행**을
 보는 것이라면, 이쪽은 **지금 이 순간**이다.
 
 **그리고 같은 화면으로 지난 비행도 돌려 볼 수 있다** (2026-09-05) — 하단
@@ -477,7 +477,7 @@ http://localhost:4400/?demo=1&auto=1              # AUTO 일 때만 뜨는 WP �
 
 ## 웹과 로컬은 한 벌이다 (2026-09-06)
 
-**`shade01.bewe.co.kr/live` 와 `localhost:4400` 은 UI·조작이 완전히 같다.**
+**`shade01.shade-signals.com/live` 와 `localhost:4400` 은 UI·조작이 완전히 같다.**
 같은 `index.html`·`live.js`·`live.css` 를 쓰고, **재생도 같은 `mav_live.py` 가
 한다.**
 
@@ -568,7 +568,7 @@ sync 는 다시 판정하지 않는다 (`uploadable.py` 는 ULog 파서라 `.tlo
 
 | 보는 곳 | 프로세스 | 읽는 파일 | 갱신 방법 |
 |---|---|---|---|
-| `shade01.bewe.co.kr/live` | 랩서버 `lab-shade01` (node, **4300**) | 랩서버 `~/SHADE01/web/live/public/` | `git pull` + **서비스 재시작** |
+| `shade01.shade-signals.com/live` | 랩서버 `lab-shade01` (node, **4300**) | 랩서버 `~/SHADE01/web/live/public/` | `git pull` + **서비스 재시작** |
 | `localhost:4400` (rim3) | rim3 `mav_live.py` | rim3 `~/SHADE01/web/live/public/` | `git pull` — **`mav_live.py` 자체를 고쳤으면 `systemctl --user restart shade-live`** |
 | `localhost:4400` (ku) | ku `mav_live.py` (`--bind 0.0.0.0`) | ku `~/SHADE01/web/live/public/` | 위와 같다 |
 | `localhost:4400` (gram) | gram `mav_live.py` | gram `~/SHADE01/web/live/public/` | 위와 같다 — ku 에서 `ssh dsa@100.66.204.25` 로 들어간다 (2026-09-06) |
@@ -612,7 +612,7 @@ ssh dsa@100.66.204.25    'cd ~/SHADE01 && git pull --ff-only'   # gram
 ssh rim@100.107.83.47    'cd ~/SHADE01 && git pull --ff-only'   # ⚠️ ku 에서는 안 된다, 아래
 
 # 3. 검증 — **캐시버스터를 붙이지 마라** (아래)
-curl -s https://shade01.bewe.co.kr/live | grep -o 'id="sc-[a-z]*"' | head -6
+curl -s https://shade01.shade-signals.com/live | grep -o 'id="sc-[a-z]*"' | head -6
 ```
 
 🔴 **`rim` 만 예외다.** `rim` 은 **다른 tailnet(`yyrrm@`)** 에 있어 ku·gram 에서

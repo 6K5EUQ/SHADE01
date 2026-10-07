@@ -2,7 +2,7 @@
 
 수직이착륙무인기를 제작해 비행 데이터 수집·분석·시각화 운용 체계 저장소입니다.
 
-**[SHADE01](https://shade01.bewe.co.kr/cockpit)** · **[체계 소개](https://shade01.bewe.co.kr/intro)**
+**[SHADE01](https://shade01.shade-signals.com/cockpit)** · **[체계 소개](https://shade01.shade-signals.com/intro)**
 
 ![비행 중](docs/images/00-flight.jpg)
 
@@ -13,14 +13,14 @@ flowchart LR
   FC["FC · PX4"] -- "USB / ELRS" --> PC["지상 PC<br/>MAVLink 수신"]
   PC -- 중계 --> SV["자체 서버"]
   LOG["비행 로그 .ulg"] -- 업로드 --> SV
-  SV -- "Cloudflare Tunnel" --> WEB["shade01.bewe.co.kr"]
+  SV -- "Cloudflare Tunnel" --> WEB["shade01.shade-signals.com"]
 ```
 
 ---
 
 ## 1. 3D 모니터링
 
-**→ [shade01.bewe.co.kr/cockpit](https://shade01.bewe.co.kr/cockpit)**
+**→ [shade01.shade-signals.com/cockpit](https://shade01.shade-signals.com/cockpit)**
 
 ![콕핏 시작 화면](docs/images/06-cockpit-start.jpg)
 
@@ -66,7 +66,7 @@ FC 를 읽어 failsafe · 지오펜스 · GPS · 배터리 · 센서 상태를 �
 
 ## 5. 응용 체계 — 신호정보 무인 정찰기
 
-**→ [shade01.bewe.co.kr/intro](https://shade01.bewe.co.kr/intro)**
+**→ [shade01.shade-signals.com/intro](https://shade01.shade-signals.com/intro)**
 
 ![체계 소개](docs/images/05-intro.png)
 

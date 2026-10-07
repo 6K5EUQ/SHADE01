@@ -2,12 +2,12 @@
 
 ## 🔴 먼저: 웹에 이미 올라간 로그면 **랩서버에서 받아라** (2026-09-11)
 
-[shade01.bewe.co.kr](https://shade01.bewe.co.kr) 에 보이는 로그는 **랩서버에 원본이
+[shade01.shade-signals.com](https://shade01.shade-signals.com) 에 보이는 로그는 **랩서버에 원본이
 그대로 있다.** FC 에 붙을 이유가 없다.
 
 ```bash
 # 1. 웹 카탈로그로 무엇이 있는지 본다 (UA 를 바꿔야 한다 — Cloudflare 가 기본 UA 를 막는다)
-curl -s -A 'Mozilla/5.0' 'https://shade01.bewe.co.kr/api/logs?all=1' | python3 -m json.tool | head -40
+curl -s -A 'Mozilla/5.0' 'https://shade01.shade-signals.com/api/logs?all=1' | python3 -m json.tool | head -40
 
 # 2. 랩서버에서 바로 받는다
 scp 'ku@100.86.239.31:~/shade01-data/logs/*2026-9-11*.ulg' /tmp/analyze/

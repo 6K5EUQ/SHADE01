@@ -684,7 +684,7 @@ body.playback { padding-bottom: 38px; }
 #pbList .msg.warn { color: var(--warn); }
 
 /* ── 분류 배지 — 제목 **오른쪽**에 (2026-09-15) ────────────────────
-   목록 페이지(shade01.bewe.co.kr)와 같은 것을 여기서도 본다. 어느 비행이
+   목록 페이지(shade01.shade-signals.com)와 같은 것을 여기서도 본다. 어느 비행이
    미션이었는지 RTL 이었는지 모르고 고르면, 틀어 놓고서야 알게 된다.
 
    🔴 왼쪽 `.kind` 와 다른 자리를 쓴다. 왼쪽은 **파일의 성격**(어느 링크로
@@ -706,7 +706,7 @@ body.playback { padding-bottom: 38px; }
 #pbList .t-rtl    { background: #4a1216; color: #ff6b6b; border-color: #7a1f26; }
 
 
-/* ── 웹(shade01.bewe.co.kr/live)에서만 ─────────────────────────────
+/* ── 웹(shade01.shade-signals.com/live)에서만 ─────────────────────────────
    같은 화면을 웹에서도 쓴다. 로컬 전용 조작은 JS 가 숨기고, 여기서는
    목록으로 돌아가는 링크만 자리를 잡는다. */
 .weblink {

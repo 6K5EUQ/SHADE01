@@ -4,7 +4,7 @@
 #   ./qgc log 1         1번 로그 분석
 #   ./qgc log <path>    경로 직접 지정
 #   ./qgc live on|off   실시간 트래킹 페이지 (localhost:4400, 읽기 전용)
-#   ./qgc sync          비행 끝나고 한 줄 — FC → 이 PC → shade01.bewe.co.kr
+#   ./qgc sync          비행 끝나고 한 줄 — FC → 이 PC → shade01.shade-signals.com
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

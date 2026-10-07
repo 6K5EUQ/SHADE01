@@ -12,7 +12,7 @@ description: 비행 전 마지막 점검. "./shade01 test" 로 FC 에 한 번 �
 ./shade01 test --json   # 같은 판정을 JSON 으로 (웹 화면·에이전트가 쓴다)
 ```
 
-**같은 점검이 웹에도 있다** — <https://shade01.bewe.co.kr/preflight> (암호 필요).
+**같은 점검이 웹에도 있다** — <https://shade01.shade-signals.com/preflight> (암호 필요).
 버튼 하나로 FC 가 꽂힌 PC 의 에이전트를 통해 읽는다. **판정은 양쪽이 같은
 코드**(`preflight.py`)를 쓴다 — 화면이 값을 다시 해석하지 않는다.
 구조·배포는 [`tools/preflight/README.md`](../../tools/preflight/README.md).

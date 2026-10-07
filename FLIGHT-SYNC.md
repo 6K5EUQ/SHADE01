@@ -23,7 +23,7 @@ FC 에 있는데 랩서버에 없는 로그를 받아 **번호를 붙여** 올�
         2 목록 ↔ 랩서버 대조                 7 번호 부여
         3 없는 것만 받기                       (둘 다 서버 안에서 돈다)
         4 회수                                        │
-        5 업로드                        shade01.bewe.co.kr · localhost:4400
+        5 업로드                        shade01.shade-signals.com · localhost:4400
 ```
 
 | # | 단계 | 하는 일 |

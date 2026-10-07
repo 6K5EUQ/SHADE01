@@ -6,7 +6,7 @@
 ./shade01 test                              터미널 (사람용)
 ./shade01 test --json                       JSON 한 벌 (기계용)
 ./shade01 test --stream                     NDJSON — 끝나는 대로 한 줄씩
-https://shade01.bewe.co.kr/preflight         웹 화면 (암호 필요)
+https://shade01.shade-signals.com/preflight         웹 화면 (암호 필요)
 ```
 
 ## 🔴 점검은 병렬이다 — 끝나는 순서가 없다

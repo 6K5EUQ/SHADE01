@@ -219,7 +219,7 @@ REC_MIN_KEEP_DEFAULT = 1_000_000      # 모르는 경로는 보수적으로
 
 # 오래된 기록은 지운다. 몇 달을 켜 두면 ARM 마다 파일이 생기는데 아무도 안
 # 지운다 — git 에도 안 올라가니(.gitignore) 조용히 디스크만 먹는다.
-# 정본은 shade01.bewe.co.kr 이고 이것은 이 PC 의 사본이므로 넉넉히 잡아도 된다.
+# 정본은 shade01.shade-signals.com 이고 이것은 이 PC 의 사본이므로 넉넉히 잡아도 된다.
 REC_KEEP_DAYS = 90
 
 

@@ -26,7 +26,7 @@ description: 지금 날고 있는 기체를 브라우저로 본다. "qgc live on
 <SHADE01>/qgc                     진입점 — ./qgc live ...
 <SHADE01>/tools/live/livectl      본체 (bash) — systemd --user 를 몬다
 <SHADE01>/web/live/mav_live.py    UDP MAVLink 수신 → 로컬 HTTP
-<SHADE01>/web/live/livepush.py    웹 중계 (rim3 → shade01.bewe.co.kr, 한 방향)
+<SHADE01>/web/live/livepush.py    웹 중계 (rim3 → shade01.shade-signals.com, 한 방향)
 <SHADE01>/web/live/_selftest.py   서버쪽 자체검사 (FAIL 0 이어야 배포)
 <SHADE01>/web/live/README.md      설계·함정 전문
 ```
@@ -189,7 +189,7 @@ ss -ulnp | grep 1455                   # 5. 누가 포트를 쥐었나
 있는데 아직 야외를 못 봤다 = 이대로 끝나면 버려진다"** 는 뜻이다.
 
 🔴 **90일 지난 기록은 저절로 지워진다.** 몇 달 켜 두는 것이 전제라 안 지우면
-계속 쌓인다 (git 에 안 올라가서 티도 안 난다). 정본은 shade01.bewe.co.kr 이다.
+계속 쌓인다 (git 에 안 올라가서 티도 안 난다). 정본은 shade01.shade-signals.com 이다.
 
 🔴 **한 비행에 파일이 둘 나올 수 있다.** 수신 경로마다 따로 적는다 —
 `_ELRS`(조종기 백팩)와 `_FC`(USB 브리지). 섞으면 어느 링크가 무엇을 놓쳤는지
@@ -214,7 +214,7 @@ ss -ulnp | grep 1455                   # 5. 누가 포트를 쥐었나
 **기록은 재생 중에도 계속된다** — 지난 비행을 보는 사이 실제 비행이 벌어질 수
 있다.
 
-## 웹으로도 본다 — shade01.bewe.co.kr/live (2026-09-06)
+## 웹으로도 본다 — shade01.shade-signals.com/live (2026-09-06)
 
 목록 화면 상단 **실시간** 버튼. 로컬 화면과 **같은 HUD·같은 차트**다.
 
@@ -228,7 +228,7 @@ ss -ulnp | grep 1455                   # 5. 누가 포트를 쥐었나
 ./qgc live status                      # 1. 로컬은 받고 있나 ('웹 중계 중' 이 있나)
 systemctl --user status shade-livepush # 2. 중계가 떠 있나
 journalctl --user -u shade-livepush -n 20   # 3. 왜 안 되나
-curl -s https://shade01.bewe.co.kr/api/live/state?track=0 | head -c 200
+curl -s https://shade01.shade-signals.com/api/live/state?track=0 | head -c 200
 ```
 
 | 증상 | 원인 |
