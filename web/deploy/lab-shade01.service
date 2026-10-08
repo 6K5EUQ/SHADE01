@@ -15,7 +15,7 @@ EnvironmentFile=/home/ku/SHADE01/web/.env
 ExecStart=/home/ku/.local/bin/node20 server.js
 # venv 가 없으면 서버가 스스로 exit 1 한다. 여기서도 한 번 막는다.
 ExecStartPre=/usr/bin/test -x /home/ku/shade01-venv/bin/python
-Restart=on-failure
+Restart=always
 RestartSec=5
 StandardOutput=append:/home/ku/shade01-data/server.log
 StandardError=append:/home/ku/shade01-data/server.log

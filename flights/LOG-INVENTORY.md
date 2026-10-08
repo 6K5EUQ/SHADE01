@@ -2,7 +2,7 @@
 
 ## ✅ 이제 정본 보관소가 있다 (2026-09-03)
 
-**[shade01.bewe.co.kr](https://shade01.bewe.co.kr) 이 고유 로그 117개 전부(306MB)를 갖고 있다.**
+**[shade01.shade-signals.com](https://shade01.shade-signals.com) 이 고유 로그 117개 전부(306MB)를 갖고 있다.** (2026-10-07 전 주소 `shade01.bewe.co.kr`)
 
 > 2026-09-06 부터 `./shade01 sync` 가 **야외 비행(`flight`·`hover`)만 남기고 지운다** —
 > 지금 서버는 **56개**다 (2026-09-10 `/api/health` 확인). 117 은 판정 전 개수이고,
