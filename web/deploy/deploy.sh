@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 서버에서 실행한다:  ssh ku@<서버> 'cd ~/SHADE01 && ./web/deploy/deploy.sh'
 #
-# 🔴 kill / fuser -k 를 쓰지 마라. 유닛이 Restart=always 라 kill 해도 곧 되살아나고, systemd 상태만 꼬인다.
+# 🔴 kill / fuser -k 를 쓰지 마라. 유닛이 Restart=always 라 kill 해도 곧 되살아난다.
 #    반드시 systemctl 로만 다룬다.
 set -euo pipefail
 
