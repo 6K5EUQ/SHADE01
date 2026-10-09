@@ -139,7 +139,7 @@ QGC 대신(또는 같이) **브라우저로 볼 수 있다** — 지도 한쪽, 
 | 전원 | [PM08 DroneCAN](components/power/holybro-pm08-can/README.md) — `UAVCAN_ENABLE=2`, `BAT1_SOURCE=1` |
 | 배터리 | [Fullymax 6S 16000mAh](components/batteries/fullymax-6s-16000mah/README.md) |
 | 지상국 | **QGroundControl v5.1.4** (직접 빌드, VTOL 패치) — [빌드](gcs/qgroundcontrol/BUILD.md) · [설치 절차](gcs/qgroundcontrol/README.md#설치-ubuntu--실기-기준) |
-| 저장소 | `github.com/6K5EUQ/SHADE01` — 클론: `ku`, `rim3` |
+| 저장소 | `github.com/6K5EUQ/SHADE01` (**private**, 2026-10-09 전환) — 클론: `ku`, `rim3`, 랩서버(`git@gh-shade01:` 배포 키, 읽기 전용) |
 | 파라미터 백업 | [`params/`](params/) 최신 스냅샷 (1342개, 펌웨어 교체 후) · 미션은 [`missions/`](missions/README.md) · TELEM1 스트림은 [`config/extras.txt`](config/extras.txt) · 9/2 구조 정리본 [`config/SETTINGS.md`](config/SETTINGS.md) (값 인용 금지) |
 
 ### ELRS
