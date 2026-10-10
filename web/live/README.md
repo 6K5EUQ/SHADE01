@@ -569,7 +569,7 @@ sync 는 다시 판정하지 않는다 (`uploadable.py` 는 ULog 파서라 `.tlo
 |---|---|---|---|
 | `localhost:4400` (rim3) | rim3 `mav_live.py` | rim3 `~/SHADE01/web/live/public/` | `git pull` — **`mav_live.py` 자체를 고쳤으면 `systemctl --user restart shade-live`** |
 | `localhost:4400` (ku) | ku `mav_live.py` (`--bind 0.0.0.0`) | ku `~/SHADE01/web/live/public/` | 위와 같다 |
-| `localhost:4400` (gram) | gram `mav_live.py` | gram `~/SHADE01/web/live/public/` | 위와 같다 — ku 에서 `ssh dsa@100.66.204.25` 로 들어간다 (2026-09-06) |
+| `localhost:4400` (gram) | gram `mav_live.py` | gram `~/SHADE01/web/live/public/` | 위와 같다 — ku 에서 `ssh dsa@100.99.245.29` 로 들어간다 (2026-09-06) |
 
 🔴 **`mav_live.py` 는 정적 파일(html/js/css)만 요청마다 다시 읽는다.** 그건 `git pull`
 로 즉시 반영된다. **자기 파이썬 코드는 아니다** — `mav_live.py`·`playback.py`·
@@ -579,7 +579,7 @@ sync 는 다시 판정하지 않는다 (`uploadable.py` 는 ULog 파서라 `.tlo
 — `server.js` 를 고쳤으면 재시작한다.
 
 ⚠️ 2026-09-06 에 "웹은 새 화면인데 로컬은 옛 화면" 으로 한참을 헤맸는데, ku 리포가
-`ab1b035` 에 멈춰 있던 것이 원인이었다. gram 도 같은 날 저녁부터 `ssh dsa@100.66.204.25`
+`ab1b035` 에 멈춰 있던 것이 원인이었다. gram 도 같은 날 저녁부터 `ssh dsa@100.99.245.29`
 로 들어간다 ([ACCESS.md](../../gcs/ACCESS.md#ssh-도달-매트릭스-2026-09-06-전수-실측--키-등록-후)) —
 꺼져 있으면 당연히 못 들어가니 그때만 앞에 앉는다.
 
@@ -606,7 +606,7 @@ ssh ku@ku-labserver 'sudo systemctl restart lab-shade01'   # server.js 를 고�
 
 #   2-3. 나머지 뷰어 PC — gram 도 이제 ku 에서 들어간다 (2026-09-06)
 ssh rim3@rim3            'cd ~/SHADE01 && git pull --ff-only'
-ssh dsa@100.66.204.25    'cd ~/SHADE01 && git pull --ff-only'   # gram
+ssh dsa@100.99.245.29    'cd ~/SHADE01 && git pull --ff-only'   # gram
 ssh rim@100.107.83.47    'cd ~/SHADE01 && git pull --ff-only'   # ⚠️ ku 에서는 안 된다, 아래
 
 # 3. 검증 — **캐시버스터를 붙이지 마라** (아래)
@@ -652,7 +652,7 @@ curl -s http://localhost:4400/ | grep -o 'id="sc-[a-z]*"' | head -6
 | `ku` | ✅ **항상** (부팅 자동) | **14550** | 비어 있다 |
 | `rim3` | ✅ **항상** (부팅 자동) | **14551** | `shade-bridge` 가 14550 을 쥔다 (Tailscale 주소에 바인딩) |
 | `rim` | ✅ **항상** (부팅 자동) | **14551** | QGC 가 14550 을 쥔다 (상주 지상국 — 22시간째 떠 있었다) |
-| `gram-labtop` | ✅ 가동 (수동) | **14550** | 비어 있다. 2026-09-06 부터 `ssh dsa@100.66.204.25` 로 들어간다 |
+| `gram-labtop` | ✅ 가동 (수동) | **14550** | 비어 있다. 2026-09-06 부터 `ssh dsa@100.99.245.29` 로 들어간다 |
 
 **`ku`·`rim3`·`rim` 은 `./qgc live always` 로 걸어 뒀다** (2026-09-05).
 재부팅해도 저절로 뜬다. `gram` 만 수동이다 — 들고 나가는 노트북이라 항상 떠
