@@ -56,9 +56,42 @@ const BAYS = {
     ['GPS', 'Holybro M10N · u-blox M10'],
     ['컴퍼스', 'IST8310'],
     ['정확도', '2.0 m CEP'] ] },
+  // 분해되는 기체 구조 — 좌우 한 쌍은 분해도 전체 시점, 수직꼬리는 그쪽으로 물러서서(wide)
+  wing: { name: '날개', hatch: null, view: 'explode', rows: [
+    ['주 탄소튜브', 'φ12 × 900 mm'],
+    ['보조 탄소튜브', 'φ10 × 530 mm'],
+    ['동체 결합', '9+2 커넥터 · 공구 없이 분리'],
+    ['날개 터미널', 'MFE FDZ Mini × 2'] ] },
+  arm: { name: '로터암', hatch: null, outside: true, view: 'explode', rows: [
+    ['길이', '744 mm'],
+    ['구조', '20 mm 카본 각튜브'],
+    ['결합', '날개 탄소튜브에 밀착 · 통째 분리'] ] },
+  tail: { name: '수직꼬리', hatch: null, wide: true, rows: [
+    ['결합', '5점 퀵릴리즈'],
+    ['커넥터', '9핀 금도금'],
+    ['러더 서보', 'MFE S3054'] ] },
+  htail: { name: '수평꼬리', hatch: null, view: 'explode', rows: [
+    ['결합', '원터치 퀵릴리즈'],
+    ['승강타', '좌우 독립 서보 × 2'],
+    ['서보', 'MFE S3054'] ] },
+  servo: { name: '서보', hatch: null, view: 'explode', rows: [
+    ['서보', 'MFE S3054 × 5'],
+    ['토크', '3.6 kgf·cm · 6.0 V'],
+    ['속도', '0.13 s/60° · 6.0 V'],
+    ['무게', '23 g'] ] },
 };
+// 부품 탭 분해도 — part_* 노드를 이만큼 벌린다 (m, glTF: +x 좌익, +y 위, +z 기수). 앞 순서부터 빠진다.
+const EXPLODE = [
+  ['hatch_F', [0, 0.15, 0]], ['hatch_R', [0, 0.15, 0]], ['gps', [0, 0.1, 0]],
+  ['prop', [0, 0, 0.27]], ['nose', [0, 0, 0.14]],
+  ['wing_L', [0.3, 0.05, 0]], ['wing_R', [-0.3, 0.05, 0]],
+  ['arm_L', [0.3, -0.16, 0]], ['arm_R', [-0.3, -0.16, 0]],
+  ['tail', [0, 0, -0.28]], ['htail_L', [0.2, 0, -0.4]], ['htail_R', [-0.2, 0, -0.4]],
+];
+const parts = [];           // { node, off, base }
+const ex = { t: 0 };        // 0 조립 ~ 1 분해
 const TAB_INFO = {
-  sum: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps'], rows: [
+  sum: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps', 'wing', 'arm', 'tail', 'htail', 'servo'], rows: [
     ['익폭', '2,100 mm'], ['동체', '1,200 mm'], ['최대 이륙', '6.98 kg'], ['순항', '18–21 m/s'] ] },
   fly: null,
   aero: { name: '공력', rows: [
@@ -370,10 +403,25 @@ function addDisc(node, R) {
   d.rotation.x = -Math.PI / 2; node.add(d); return d;
 }
 // 동체·날개와 그 위의 표식 — 칸을 열면 비친다
-const SKIN = /^(fuselage|wing|wing_mid|wing_tip|center_panel|root_band|boom_|belly|registration|name|panel_seam|hatch_l|hatch_r|servo_|hinge_|clamp_)/;
+const SKIN = /^(fuselage|wing|wing_mid|wing_tip|center_panel|root_band|boom_|belly|registration|name|panel_seam|hatch_l|hatch_r|servo_|hinge_|clamp_|vtail|htail|ht_root)/;
 
-new GLTFLoader().load('/model/striver.glb', (g) => {
-  const m = g.scene;
+// ── 모델 두 벌 — 평소에는 겉모습만 있는 가벼운 striver.glb, 부품 탭을 처음 열 때 안쪽·분해 단위가
+// 있는 striver_parts.glb 를 받아 바꿔 낀다. 화면 코드는 rotors·bays… 전역을 보므로 모델마다 묶음을
+// 만들어 두고(setupModel) 쓰는 쪽을 갈아 끼운다(useModel).
+let extCtx = null, partsCtx = null, active = null, partsLoading = false;
+function clearActive() {
+  for (const o of [rotors, surfaces, hatches, bays]) for (const k of Object.keys(o)) delete o[k];
+  skin.length = 0; parts.length = 0; nose = null; anchors = {};
+}
+function useModel(c) {
+  clearActive();
+  Object.assign(rotors, c.rotors); Object.assign(surfaces, c.surfaces); Object.assign(hatches, c.hatches); Object.assign(bays, c.bays);
+  skin.push(...c.skin); parts.push(...c.parts); nose = c.nose; anchors = c.anchors;
+  for (const x of [extCtx, partsCtx]) if (x) x.root.visible = x === c;
+  active = c;
+}
+function setupModel(m) {
+  clearActive();
   // 꼬리 — 모델 맨 뒤. 높이는 맨 뒤 5 cm 정점들의 가운데 (동체 중심선이 아니라 꼬리날개에 붙게)
   m.updateMatrixWorld(true);
   const tailZ = new THREE.Box3().setFromObject(m).min.z;
@@ -422,9 +470,15 @@ new GLTFLoader().load('/model/striver.glb', (g) => {
     const b = bays[k] || (bays[k] = { meshes: [], fills: [], edges: [], a: 0 });
     b.meshes.push(mesh); b.fills.push(fillM); b.edges.push(edges.material);
   };
+  const vols = [];
+  m.traverse((o) => { if (o.isMesh && o.name.startsWith('bay_')) vols.push(o); });
   for (const k of Object.keys(BAYS)) {
-    const mesh = m.getObjectByName('bay_' + k);
-    if (mesh) addHit(k, mesh);
+    const rx = new RegExp(`^bay_${k}(_|$)`);
+    for (const mesh of vols) if (rx.test(mesh.name)) addHit(k, mesh);
+  }
+  for (const [k, off] of EXPLODE) {
+    const n = m.getObjectByName('part_' + k);
+    if (n) parts.push({ node: n, off: new THREE.Vector3(...off), base: n.position.clone() });
   }
   // VTOL 모터 — 칸 상자가 없으니 로터 원판 크기의 납작한 원통을 붙인다
   for (const r of Object.values(rotors)) {
@@ -440,9 +494,31 @@ new GLTFLoader().load('/model/striver.glb', (g) => {
     LF: at('rotor_LF'), RF: at('rotor_RF'), LB: at('rotor_LB'), RB: at('rotor_RB'),
   };
   anchors.tail = new THREE.Object3D(); anchors.tail.position.set(0, (tailY0 + tailY1) / 2, tailZ); m.add(anchors.tail);   // 지나온 길이 매달리는 곳
+  return { root: m, rotors: { ...rotors }, surfaces: { ...surfaces }, hatches: { ...hatches }, bays: { ...bays },
+           skin: [...skin], parts: [...parts], nose, anchors };
+}
+function loadParts() {
+  if (partsCtx || partsLoading || !renderer) return;
+  partsLoading = true;
+  const bar = document.createElement('div'); bar.id = 'loading'; bar.innerHTML = '<i></i>';
+  canvas.after(bar);
+  new GLTFLoader().load('/model/striver_parts.glb', (g) => {
+    const cur = active;
+    partsCtx = setupModel(g.scene);
+    partsCtx.anchors.cg = extCtx.anchors.cg; partsCtx.anchors.np = extCtx.anchors.np;
+    attitude.add(g.scene);
+    useModel(cur);
+    bar.remove(); partsLoading = false;
+  }, (e) => { if (e.total) bar.firstChild.style.width = (100 * e.loaded / e.total) + '%'; },
+  () => { bar.remove(); partsLoading = false; });
+}
+new GLTFLoader().load('/model/striver.glb', (g) => {
+  const m = g.scene;
+  extCtx = setupModel(m);
   const ag = buildAero(m);
-  anchors.cg = ag.userData.cg; anchors.np = ag.userData.np;
+  extCtx.anchors.cg = ag.userData.cg; extCtx.anchors.np = ag.userData.np;
   attitude.add(m);
+  useModel(extCtx);
   $('loading').remove();
   setView();
 }, (e) => { if (e.total) $('loading').firstChild.style.width = (100 * e.loaded / e.total) + '%'; },
@@ -458,6 +534,8 @@ const VIEWS = {
   rec: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
   pf: { yaw: -2.1, tilt: 0.75, dist: 4.1 },
   bay: { yaw: -1.25, tilt: 0.62, dist: 2.3 },
+  explode: { yaw: 4.0, tilt: 0.55, dist: 6.2 },
+  part: { yaw: -1.25, tilt: 0.62, dist: 3.6 },
 };
 let intro = document.body.classList.contains('intro');
 if (intro && !renderer) { intro = false; document.body.classList.remove('intro'); }
@@ -514,7 +592,7 @@ const up = (e) => {
   // 거의 안 움직였으면 누른 것이다
   if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
     if (intro) { if (hitCraft(e)) launch(); }
-    else { const k = pickBay(e); if (k) selectBay(k === sel ? null : k); }
+    else if (tab === 'sum') { const k = pickBay(e); if (k) selectBay(k === sel ? null : k); }
   }
   down = null;
 };
@@ -524,7 +602,7 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); goal.on = false; c
 canvas.addEventListener('dblclick', () => setView());
 
 function setView() {
-  const v = VIEWS[intro ? 'intro' : sel ? BAYS[sel].view || 'bay' : tab || 'sum'], twoPi = Math.PI * 2;
+  const v = VIEWS[intro ? 'intro' : sel ? BAYS[sel].view || (BAYS[sel].wide ? 'part' : 'bay') : tab === 'sum' ? 'explode' : tab || 'sum'], twoPi = Math.PI * 2;
   goal.yaw = v.yaw + Math.round((cam.yaw - v.yaw) / twoPi) * twoPi;   // 가까운 쪽으로 돈다
   goal.tilt = v.tilt; goal.dist = v.dist; goal.on = true; cam.vYaw = cam.vTilt = 0;
 }
@@ -553,7 +631,7 @@ function bayLook(k) {
     return lv ? { color: LV_COLOR[lv], a: 1 } : { color: 0x3e6ae1, a: 0 };
   }
   if (sel) return { color: 0x3e6ae1, a: k === sel ? 1 : 0 };
-  if (tab === 'sum') return { color: 0x3e6ae1, a: k === hover ? 0.7 : 0.3 };   // 누를 수 있는 부위를 옅게
+  if (tab === 'sum') return { color: 0x3e6ae1, a: k === hover ? 0.7 : BAYS[k].wide || BAYS[k].view === 'explode' ? 0 : 0.3 };   // 누를 수 있는 칸을 옅게 — 큰 구조는 손을 올렸을 때만
   return { color: 0x3e6ae1, a: 0 };
 }
 
@@ -1031,6 +1109,7 @@ function trailStep() {
   pos.needsUpdate = col.needsUpdate = true;
 }
 
+const selBox = new THREE.Box3();
 const timer = new THREE.Timer();
 let shiftX = 0, distK = 1;   // 정보 카드를 피해 화면 중심을 옮긴 폭(px), 물러선 배율
 function frame() {
@@ -1052,7 +1131,7 @@ function frame() {
   craft.rotation.y = cam.yaw;
   craft.updateMatrixWorld();
   // 고른 칸을 가운데로
-  if (sel && bays[sel] && !BAYS[sel].view) bays[sel].meshes[0].getWorldPosition(lookGoal); else lookGoal.set(0, 0.02 - Math.min(FLOOR - floorY, 1) * 0.25, 0);   // 조금만 내린다 — 더 내리면 기체가 화면 위로 잘린다
+  if (sel && bays[sel] && !BAYS[sel].view) { selBox.makeEmpty(); for (const o of bays[sel].meshes) selBox.expandByObject(o); selBox.getCenter(lookGoal); } else lookGoal.set(0, 0.02 - Math.min(FLOOR - floorY, 1) * 0.25, 0);   // 조금만 내린다 — 더 내리면 기체가 화면 위로 잘린다
   look.lerp(lookGoal, ease(4));
   // 정보 카드가 기체를 덮을 때만 — 카드 오른쪽 빈 곳으로 화면 중심을 옮기고,
   // 거기에 안 들어가면 물러선다. 기체 반폭 ≈ 1.8·높이/거리 (개요 시점에서 잰 값).
@@ -1109,6 +1188,15 @@ function frame() {
     s.a += (want - s.a) * ease(10);
     s.node.quaternion.copy(s.base).multiply(qTmp.setFromAxisAngle(yAxis, s.a));
   }
+  // 분해도 — 부품 탭에서만. 부품마다 조금씩 늦게 출발한다 (EXPLODE 순서)
+  const inParts = tab === 'sum' && !intro;
+  if (inParts && partsCtx && active !== partsCtx) useModel(partsCtx);
+  else if (!inParts && partsCtx && active === partsCtx && (ex.t < 0.01 || tab === 'aero')) useModel(extCtx);   // 공력은 가벼운 모델에만 압력 색이 있다
+  ex.t += ((inParts && partsCtx && active === partsCtx ? 1 : 0) - ex.t) * ease(2.2);
+  parts.forEach((p, i) => {
+    const d = i / parts.length * 0.35, f = Math.min(1, Math.max(0, (ex.t - d) / (1 - d)));
+    p.node.position.copy(p.base).addScaledVector(p.off, f * f * (3 - 2 * f));
+  });
   // 해치 — 고른 칸의 해치만 들린다
   const open = sel && BAYS[sel].hatch;
   for (const [name, h] of Object.entries(hatches)) {
@@ -1237,6 +1325,7 @@ function renderTiles() {
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   tab = tab === b.dataset.t ? null : b.dataset.t; sel = null;   // 고른 탭을 다시 누르면 풀린다
+  if (tab === 'sum') loadParts();
   for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.t === tab);
   setView(); renderTiles(); renderInfo();
 });
