@@ -32,8 +32,12 @@ class NotThisFC(SystemExit):
 
 
 def find_port():
-    """by-id 링크 경로. 없거나 둘 이상이면 None — 어느 것인지 모른다."""
-    hits = sorted(glob.glob(BY_ID))
+    """by-id 링크 경로. 없거나 둘 이상이면 None — 어느 것인지 모른다.
+
+    🔴 부트로더 이름(`usb-Auterion_PX4_BL_FMU_v6C.x`)은 뺀다. FC 는 켜질 때마다 4초쯤
+       이 이름으로 먼저 잡혔다가 `PX4_FMU_v6C.x` 로 바뀐다 — 그때 열면 곧 사라질 경로를 쥔다.
+    """
+    hits = sorted(h for h in glob.glob(BY_ID) if '_BL_' not in h)
     return hits[0] if len(hits) == 1 else None
 
 

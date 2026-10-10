@@ -54,6 +54,7 @@ PEER_TIMEOUT = 30.0
 
 # 시리얼이 사라졌을 때 다시 열어보는 간격.
 REOPEN_INTERVAL = 2.0
+STALL_EXIT_S = 30        # 장치가 보이는데 FC 데이터가 이만큼 없으면 먹통으로 보고 종료한다
 
 # Tailscale 주소가 아직 없을 때 다시 찾아보는 간격 (부팅 직후 레이스).
 TAILSCALE_WAIT_INTERVAL = 3.0
@@ -301,9 +302,23 @@ def main():
     hb_buf = bytearray()
     hold_until = 0.0          # 다른 FC 였으면 이때까지 포트를 안 연다
     warned_wrong = False
+    last_data = time.monotonic()   # FC 에서 마지막으로 바이트를 받은 때
 
     while True:
         now = time.monotonic()
+
+        # 🔴 장치는 보이는데 FC 데이터가 STALL_EXIT_S 넘게 없으면 먹통이다 — 스스로 죽는다.
+        #    서비스는 Restart=always 라 3초 뒤 다시 뜨고, 프로세스만 살아 있는 채로
+        #    웹이 조용히 비는 일(2026-10-10)을 막는다. 장치가 없거나 다른 FC 를 피해
+        #    포트를 닫아 둔 동안은 세지 않는다.
+        if now < hold_until:
+            last_data = now
+        elif now - last_data > STALL_EXIT_S:
+            if fcport.find_port():
+                log("mav_bridge: 🔴 FC 장치는 있는데 %d초째 데이터가 없다 - 종료한다 (systemd 가 다시 띄운다)"
+                    % STALL_EXIT_S)
+                sys.exit(1)
+            last_data = now
 
         # 시리얼이 없으면 주기적으로 다시 연다. FC 전원이 나중에 들어와도,
         # USB-시리얼이 뽑혔다 꽂혀도 여기서 회복한다.
@@ -362,6 +377,8 @@ def main():
                     pass
                 ser = None
                 continue
+            if data:
+                last_data = now
 
             if data and not verified:
                 # 🔴 첫 FC 하트비트를 보기 전에는 중계하지 않는다.
