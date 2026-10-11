@@ -1330,6 +1330,20 @@ $('tabs').addEventListener('click', (e) => {
   setView(); renderTiles(); renderInfo();
 });
 
+// ── 기체 전환 — 이름을 누르면 기체 목록. 트래커 PC(localhost)에서는 그 PC 의 다른 트래커 콕핏으로 간다.
+const CRAFTS = [['SHADE01', 'https://shade01.shade-signals.com/', 4400], ['DRONE01', 'https://drone01.shade-signals.com/', 4410]];
+{
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const menu = document.createElement('div');
+  menu.id = 'craftMenu'; menu.hidden = true;
+  menu.innerHTML = CRAFTS.map(([n, web, port]) => n === 'SHADE01' ? `<a class="on">${n}<span>✓</span></a>`
+    : `<a href="${local ? `${location.protocol}//${location.hostname}:${port}/cockpit` : web}">${n}</a>`).join('');
+  document.querySelector('.ident').append(menu);
+  $('craft').addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; });
+}
+
 // ── 기체 / 지도 ──────────────────────────────────────────────────────
 let predLine = null;
 let lmap = null, trackLine = null, acMarker = null, homeMarker = null;
