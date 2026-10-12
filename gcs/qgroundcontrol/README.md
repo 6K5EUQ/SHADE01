@@ -386,8 +386,9 @@ SSID 가 달라 서로 안 다툰다.
 AP="ExpressLRS TX Backpack 17B49E"
 DEV=$(nmcli -t -f DEVICE,TYPE dev status | grep ':wifi$' | cut -d: -f1 | head -1)
 
+read -rs -p '백팩 AP 비번: ' BP_PSK; echo      # 2026-10-12 부터 기본값 아님 — 비번은 리포에 없다
 nmcli con add type wifi con-name "$AP" ifname "$DEV" ssid "$AP" \
-  wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'expresslrs' \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$BP_PSK" \
   connection.autoconnect no \
   connection.autoconnect-priority 100 \
   ipv4.method auto ipv4.never-default yes ipv6.never-default yes ipv4.dns-priority 200
