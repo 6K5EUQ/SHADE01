@@ -100,6 +100,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-12 10:14 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` (TELEM2 시험) | `0` → **`102`** → **`0`** (원복) | TELEM2 포트가 아직 죽어 있는지 하드웨어로 확인하려고 잠깐 켜고 `mavlink status` 를 봤다. **결과: 빈 포트에서 송신한 만큼 그대로 수신된다 (rx = tx = 24554 B/s, sysid 1 자기 메시지) — 사망 판정 유지.** 시험 후 원복·저장·재부팅·되읽기 완료. 아래 절 |
 | 2026-09-12 17:19 | `rim3` | `rim3` USB 직결 (MAVLink) | **(읽기 전용)** 전량 스냅샷 | 변경 없음 — 1353개 덤프 | 펌웨어 플래시 대비 복원 정본 확보. ⚠️ **이 스냅샷은 `SYS_DM_BACKEND=1` 인 상태로 찍혔다 — 복원에 쓰지 마라.** 아래 절 |
 | 2026-09-12 (테스트) | `rim3` | `rim3` USB 직결 (MAVLink) | `SYS_DM_BACKEND` | `0` → **`1`** → **`0`** (원복) | dataman 미션 실패가 SD 하드웨어 탓인지 가르려고 RAM 백엔드로 전환해 시험. **RAM 에서도 `NO_MISSION` 이라 SD 문제가 아님이 확정됐다.** 시험 후 원복·저장·되읽기 완료. 아래 절 |
 | 2026-09-17 13:10 | `rim3` | `rim3` USB 직결 (MAVLink) | 🔴 **쿼드 전용 잠금 해제** — `RC_MAP_TRANS_SW` · `VT_ARSP_TRANS` | `0` → **`7`** (SD 스위치) / `10` → **`14`** m/s | 조종자 지시로 **수동 스위치 천이를 연다**. 🔴 **에어스피드 영점은 여전히 미판정이다** (정지 중 2.86 m/s 실측) — 그래서 천이 문턱을 10 → 14 로 올려 오차를 흡수했다. 미션은 `22`/`21` 유지라 자동 천이는 계속 막혀 있다. 아래 절 |
@@ -128,6 +129,35 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-10-12 10:14 — TELEM2 포트 시험 (`MAV_1_CONFIG` 0 → 102 → 0)
+
+DISARM·배터리 없음(`volt=None`)·지상 상태에서 했다. 시험 전후 스냅샷:
+`params/px4_params_20261012-101357-pre-telem2test.params` → `params/px4_params_20261012-101559-post-telem2test.params`.
+
+| 단계 | 내용 |
+|---|---|
+| 1 | `MAV_1_CONFIG` `0` → `102`(TELEM2) 쓰기 → `PREFLIGHT_STORAGE` ACK(result 0) → 되읽기 `102` |
+| 2 | 재부팅(9.0 s 복귀) 뒤 nsh `mavlink status` 로 인스턴스 확인 |
+| 3 | `MAV_1_CONFIG` `102` → `0` 쓰기 → 저장 ACK → 되읽기 `0` → 재부팅(9.0 s) |
+| 4 | 인스턴스가 #0(TELEM1 `ttyS5`) · USB(`ttyACM0`) 둘뿐인 것 확인 — `ttyS3` 사라짐 |
+
+**결과 (2단계, 인스턴스 #1 = `/dev/ttyS3 @921600`, TELEM2)**
+
+| 항목 | 값 |
+|---|---|
+| tx | 24554.2 B/s |
+| rx | **24554.2 B/s** (tx 와 소수점까지 같다) |
+| 받은 메시지 | **sysid 1 · compid 1 — FC 자기 자신** (msgid 30·32·105) |
+
+→ 2026-08-31 판정과 같다. 포트가 **송신을 그대로 되받는다**(TX–RX 단락 또는 루프백). 아무것도 안 꽂힌
+빈 포트라면 노이즈 수백 B/s 만 와야 한다. 다만 **TELEM2 에 케이블·루프백이 꽂혀 있는지는 이 시험으로
+알 수 없다** — 빈 포트라는 전제는 문서 기록(`MAV_1_CONFIG=0`, 2026-09-02)을 따랐다.
+같은 시점에 FC 가 `ODOMETRY: estimator_type 8 unsupported` 를 연발했다 — 자기 송신을 되받는 것과 일치한다(추정).
+
+⚠️ 스냅샷 전후 차이 3개는 이번 쓰기가 아니라 FC 가 알아서 바꾼 것이다: `CAL_BARO0_OFF` 1250.0 → 1042.48
+(기압계 자동 보정), `ASPD_DO_CHECKS` 가 새로 보임, `WV_YRATE_MAX` 가 안 보임(모듈 상태에 따라 노출 여부가 바뀐다).
+`MAV_1_CONFIG` 는 시험 전후 모두 `0` 이다.
 
 ### 🔴 2026-09-17 13:10 — 쿼드 전용 잠금 해제 (수동 천이만)
 
