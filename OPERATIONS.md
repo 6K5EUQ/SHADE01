@@ -51,7 +51,20 @@
 
 ### 2. PC USB 직결 브리지 — ✅ 현재 가동중 (`rim3`)
 
-raspb1 이 하던 일을 PC 가 대신한다. 같은 `mav_bridge.py` 이고, 중계 대상도 같은 4 대다.
+raspb1 이 하던 일을 PC 가 대신한다. 같은 `mav_bridge.py` 다.
+
+🔴 **2026-10-12 부터 rim3 의 트래커(→ 웹)로만 보낸다.** 다른 PC 의 QGC 로 복사하던
+것이 LTE 상행 ~186 KB/s 를 먹어 끊었다 — 아래 4대 그림과 9/4 실측은 **그 전 구성의 기록**이다.
+다시 넣지 마라 ([근거](shade-bridge/README.md#중계-대상)).
+
+```
+[Pixhawk 6C Mini] ──USB── [rim3]  mav_bridge.py
+                                  │
+                                  ▼
+                   127.0.0.1:14551 트래커 → livepush → 웹
+```
+
+그 전 (2026-09-04 ~ 10-12):
 
 ```
 [Pixhawk 6C Mini] ──USB── [rim3]  /dev/ttyACM0
@@ -77,7 +90,7 @@ cd ~/SHADE01 && ./shade-bridge/pc_bridge.sh
 | `rim` 레그 | ✅ rim3→rim tx 17.95 MB vs rim3→ku 17.99 MB — 같은 스트림이 양쪽에 나감 |
 | `gram` 레그 | 안 감 — gram 이 `offline` (정상 동작) |
 
-- 🔴 **상행이 열려 있다 = ARM·모드변경·미션업로드가 원격에서 된다.** 브리지는 Tailscale
+- 🔴 **상행이 열려 있다 = ARM·모드변경·미션업로드가 브리지로 된다.** 브리지는 Tailscale
   주소에만 바인딩하고 송신자를 화이트리스트로 거른다 —
   [노출 범위](shade-bridge/README.md#노출-범위--반드시-읽어라)를 반드시 읽어라.
 - ⚠️ **`ku-dgs1` 에서 브리지를 돌릴 땐 `MAV_BIND` 를 명시한다.** 공인 IP
