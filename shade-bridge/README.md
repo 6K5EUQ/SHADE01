@@ -46,21 +46,17 @@ MAV_SERIAL=/dev/serial/by-id/usb-Auterion_PX4_FMU_v6C.x_0-if00 ./shade-bridge/pc
 🔴 열고 나서 첫 FC 하트비트가 PX4 · VTOL(autopilot=12 type=22) 이 아니면 중계하지
 않고 포트를 닫는다 (30초마다 다시 본다). 확인 전에는 GCS 명령도 FC 로 안 보낸다.
 
-이 PC 를 포함해 네 대 전부에 UDP 14550 으로 중계한다. 각 PC 에서 QGC 를 켜면
-기체가 뜬다. 종료는 Ctrl-C.
+이 PC 의 라이브 트래커(`127.0.0.1:14551`)로만 중계한다 — 거기서 웹으로 올라간다.
+QGC 는 이 PC 에서 직접 본다. 종료는 Ctrl-C.
 
 ## 중계 대상
 
-`pc_bridge.sh` 의 `TARGETS` 배열이다. PC 가 늘거나 IP 가 바뀌면 여기를 고친다.
+`pc_bridge.sh` 의 `TARGETS` 배열이다. 지금은 `127.0.0.1:14551` 하나뿐이다.
 
-| 호스트 | Tailscale IP |
-|---|---|
-| ku-dgs1 | 100.99.120.110 |
-| rim | 100.107.83.47 |
-| rim3 | 100.117.47.105 |
-| gram-labtop | 100.99.245.29 |
-
-자기 자신도 목록에 있다 — 로컬 QGC 도 같은 UDP 로 붙기 때문이다.
+🔴 **다른 PC(ku-dgs1·rim·gram-labtop)로는 안 보낸다** (2026-10-12). LTE 동글 뒤에서
+Tailscale 이 Tokyo 중계를 타 상행 ~186 KB/s(시간당 ~670 MB)를 먹었다. 그 PC 들은
+허용 송신자에서도 빠져 브리지로 FC 에 명령을 넣을 수 없다. 이 PC 의 QGC 는 자기
+Tailscale 주소·`127.0.0.1` 이 늘 허용이라 그대로 붙는다.
 
 ## 🔴 FC 를 바꿨으면 기록해라
 
@@ -80,7 +76,7 @@ PX4 쪽에 서명(signing)도 인증도 없다.
 
 ```
 mav_bridge: serial=/dev/ttyACM0 baud=921600 udp=100.99.120.110:14550 (Tailscale 자동탐지)
-mav_bridge: 허용 송신자: 100.107.83.47, 100.117.47.105, 100.99.245.29, 100.99.120.110, 127.0.0.1
+mav_bridge: 허용 송신자: 100.117.47.105, 127.0.0.1
 ```
 
 ⚠️ **`udp=0.0.0.0:14550` 이 찍히면 멈춰라.** Tailscale 주소를 못 찾았다는 뜻이고, 이
