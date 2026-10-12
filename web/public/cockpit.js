@@ -545,7 +545,7 @@ const look = new THREE.Vector3(0, 0.02, 0);
 const ptrs = new Map();
 let pinch0 = 0, dist0 = 0, down = null;
 const clampTilt = (t) => Math.max(-Math.PI / 2, Math.min(Math.PI / 2, t));   // ±90° — 음수면 바닥 밑에서 올려다본다
-const clampDist = (d) => Math.max(1.4, Math.min(40, d));   // 높이 뜨면 멀리 물러나 땅까지 본다
+const clampDist = (d) => Math.max(1.4, Math.min(250, d));   // 250 = 1 km 밖까지 물러나 비행 경로 전체를 본다
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickBay(e) {
   const r = canvas.getBoundingClientRect();
@@ -1344,7 +1344,7 @@ const CRAFTS = [['SHADE01', 'https://shade01.shade-signals.com/', 4400], ['DRONE
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; });
 }
 
-// ── 기체 / 지도 ──────────────────────────────────────────────────────
+// ── 기체 / 지도 / 공간 ───────────────────────────────────────────────
 let predLine = null;
 let lmap = null, trackLine = null, acMarker = null, homeMarker = null;
 let track = [], trkHave = 0, followAt = 0;
@@ -1395,17 +1395,30 @@ function renderMap() {
 }
 async function setMode(m) {
   mode = m;
-  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === m);
   document.querySelector('.main').classList.toggle('mapmode', m === 'map');
   if (m === 'map') { await ensureMap(); lmap.invalidateSize(); trkHave = 0; track = []; if (!pb.on) pollLive(true); }
   renderTiles(); renderInfo(); resize();
 }
-// 기체 / 지도 — 지도는 기체 화면 바닥에 위성사진을 깐다 (satStep)
-function setSat(on) {
-  sat.on = on;
-  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', (b.dataset.m === 'map') === on);
+// 기체 / 지도 / 공간 — 지도는 위에서 내려다본 2D 위성사진, 공간은 기체 화면 바닥에 위성사진을 깐다 (satStep)
+const VIEW_ORDER = ['3d', 'map', 'sat'];
+let viewMode = '3d';
+function pickView(v) {
+  viewMode = v;
+  sat.on = v === 'sat';
+  if ((v === 'map') !== (mode === 'map')) setMode(v === 'map' ? 'map' : '3d');
+  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === v);
 }
-$('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSat(b.dataset.m === 'map'); });
+$('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickView(b.dataset.m); });
+// 왼쪽 Ctrl 을 혼자 눌렀다 떼면 기체 → 지도 → 공간 순으로 돈다. 다른 키·클릭·휠과 섞이면(Ctrl+C 등) 안 돈다
+let ctrlAlone = false;
+addEventListener('keydown', (e) => { if (e.code === 'ControlLeft') { if (!e.repeat) ctrlAlone = true; } else ctrlAlone = false; });
+addEventListener('pointerdown', () => { ctrlAlone = false; });
+addEventListener('wheel', () => { ctrlAlone = false; }, { passive: true });
+addEventListener('keyup', (e) => {
+  if (e.code !== 'ControlLeft' || !ctrlAlone) return;
+  ctrlAlone = false;
+  pickView(VIEW_ORDER[(VIEW_ORDER.indexOf(viewMode) + 1) % VIEW_ORDER.length]);
+});
 
 // ── 비행 전 점검 ─────────────────────────────────────────────────────
 // 점검 스트림(/api/preflight/stream)과 암호(sessionStorage pf_pw).
@@ -1808,7 +1821,7 @@ tick(); setInterval(tick, 5000);
 renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
 if (location.hash === '#pf') document.querySelector('[data-t=pf]').click();
-if (location.hash === '#map') setSat(true);
+if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; else if (!$('pbSheet').hidden) pbSheet(false); else if (sel) selectBay(null); }
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
