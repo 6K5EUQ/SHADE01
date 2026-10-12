@@ -131,6 +131,25 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
 
+### 2026-10-12 12:00 — 회로차단기 3개는 PX4 기본값, 브리지 되먹임 고침 (FC 값은 안 바꿨다)
+
+이번 작업으로 **FC 안의 값은 하나도 안 바뀌었다** — 비행 전 점검(`./shade01 test`)이 낸 두 가지를 풀었다.
+
+**① `CBRK_FLIGHTTERM=121212` · `CBRK_IO_SAFETY=22027` · `CBRK_USB_CHK=197848` — 누가 끈 게 아니라 펌웨어 기본값이다**
+
+- 이 FC 에 올라간 빌드(`v1.17.0-4-g37e76b278a`)의 `src/lib/circuit_breaker/circuit_breaker_params.c` 가 이 값들을 기본값으로 정의한다 (`CBRK_IO_SAFETY` 22027, `CBRK_FLIGHTTERM` 121212, `CBRK_USB_CHK` 197848).
+- 리포의 첫 스냅샷(2026-09-02)부터 지금까지 같은 값이고, `FC_CHANGELOG.md` 에 바꾼 기록이 없다 — 바꾼 적이 없다.
+- 뜻: 비행 종료 동작 없음 · 안전 스위치 없이 시동 가능 · USB 가 꽂힌 채로도 시동 가능. **이 기체가 그 상태로 날고 있다는 사실**은 그대로다 — 특히 USB 를 꽂은 채 ARM 이 된다. 정비 때 프롭을 반드시 뺀다.
+- 점검 도구(`tools/preflight/preflight.py`)는 이 셋이 기본값이면 경고 대신 「기본값」 으로 표시한다. `CBRK_AIRSPD_CHK` 는 기본값 목록에 안 넣었다(값을 못 읽은 항목이라 판정 안 한다).
+
+**② 브리지가 FC 출력을 자기 자신에게 보내 FC 로 되먹이고 있었다**
+
+- `pc_bridge.sh` 의 중계 대상에 `100.117.47.105:14550`(rim3 자기 자신)이 들어 있는데, 브리지가 바로 그 주소:포트를 쥐고 있다. FC 출력이 UDP 로 자기 소켓에 돌아와 **다시 FC 시리얼로 쓰였다.**
+- 실측(2026-10-12 11:40): FC 의 USB 인스턴스 **rx ≈ tx ≈ 25 kB/s**, 받은 메시지가 sysid 1(자기 자신). FC 가 자기 `ODOMETRY` 를 받아 `ODOMETRY: estimator_type 8 unsupported` 를 **초당 5번**(12초에 60개) 냈다.
+- 수정 (`mav_bridge.py`): 주소 탐지가 끝난 뒤 **자기 자신(`바인딩 주소:포트`)을 중계 대상에서 뺀다.** 탐지는 목록의 호스트로 내 주소를 찾으므로 목록 자체는 그대로 둔다.
+- 수정 후 실측(11:50): USB 인스턴스 **rx 35.9 B/s**(내가 보낸 요청뿐), 12초간 `STATUSTEXT` **0개**, 점검의 `FC: CRIT` 줄이 사라졌다. 로컬 트래커(`127.0.0.1:14551`)와 다른 PC 대상은 그대로 받는다.
+- 이 고리는 이 PC 에서 브리지를 돌릴 때만 있었다. USB 를 뽑고 나는 비행에는 없다.
+
 ### 2026-10-12 10:57 — SD 카드 교체 (옛 카드 ↔ 새 카드)
 
 DISARM·배터리 없음·USB 전원만. 교체 직전 스냅샷 `params/px4_params_20261012-105301-pre-sdswap.params`, 직후 `params/px4_params_20261012-110131-post-sdswap.params`.

@@ -96,6 +96,11 @@ EXPECT = {
 # 🔴 값을 보여 주되 **판정하지 않는** 것. 리포에 근거가 없어서다.
 #    근거 없이 등급을 매기면 "왜 NO-GO 인지" 를 아무도 못 쫓는다 —
 #    임계값을 정하려면 FC_CHANGELOG.md 에 근거부터 남겨라 (CLAUDE.md).
+# PX4 v1.17.0 소스(src/lib/circuit_breaker/circuit_breaker_params.c)의 **기본값**이 이미 이 매직 넘버인 것들.
+# 이 기체 FC 에도 2026-09-02 첫 스냅샷부터 같은 값이고, 누가 바꾼 적이 없다 — 「일부러 껐다」 가 아니라
+# 「펌웨어 기본값 그대로」 다 (FC_CHANGELOG.md 2026-10-12). 기본값이면 경고 대신 사실만 적는다.
+CBRK_PX4_DEFAULT = {'CBRK_FLIGHTTERM', 'CBRK_IO_SAFETY', 'CBRK_USB_CHK'}
+
 CBRK_OPEN = {
     # PX4 의 "회로차단기" 는 매직 넘버를 넣으면 그 검사를 통째로 끈다.
     # 설명은 **그것이 꺼지면 무슨 일이 생기는지**를 적는다.
@@ -667,7 +672,9 @@ def check_params(r, p):
     for name, (magic, what) in CBRK_OPEN.items():
         if name not in p:
             continue
-        if int(p[name]) == magic:
+        if int(p[name]) == magic and name in CBRK_PX4_DEFAULT:
+            r.add('ok', name, '기본값', '%s PX4 기본값 그대로 — 바꾼 적 없다' % what)
+        elif int(p[name]) == magic:
             r.add('warn', name, '꺼짐',
                   '%s 이 기체에서 왜 껐는지가 기록에 없다 — 일부러 껐다면 '
                   'FC_CHANGELOG.md 에 이유를 적어 두어라. 그래야 다음 사람이 '

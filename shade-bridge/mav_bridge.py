@@ -236,6 +236,19 @@ def main():
 
     bind_addr, why = pick_bind_addr(fixed)
 
+    # 🔴 자기 자신(바인딩한 주소:포트)은 중계 대상에서 뺀다 (2026-10-12). 주소 탐지(위)는 이 목록의 호스트로
+    #    "내 Tailscale 주소" 를 찾으니 탐지가 끝난 뒤에 뺀다. 빼지 않으면 FC 출력이 UDP 로 자기 소켓에 돌아와
+    #    다시 FC 로 쓰인다 — FC 가 자기 텔레메트리(약 25 kB/s)를 되받아 `ODOMETRY: estimator_type 8 unsupported`
+    #    를 초당 5번 냈다. 이 PC 의 QGC 는 이 포트를 못 쥐니(브리지가 쥔다) 그 대상은 어차피 쓸모없다.
+    own = {(bind_addr, UDP_PORT)}
+    if bind_addr == "0.0.0.0":
+        own.add(("127.0.0.1", UDP_PORT))
+    loops = [t for t in fixed if t in own]
+    if loops:
+        fixed = [t for t in fixed if t not in own]
+        log("mav_bridge: 자기 자신은 중계 대상에서 뺐다 (되돌아오는 고리 방지): "
+            + ", ".join("%s:%d" % t for t in loops))
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     # SO_REUSEADDR 을 켜지 않는다. 켜면 두 번째 브리지나 QGC 가 같은 포트에
     # 조용히 붙어, 커널이 패킷을 둘 중 하나에만 주면서 원격 GCS 명령이
