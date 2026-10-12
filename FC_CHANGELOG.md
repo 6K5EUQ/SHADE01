@@ -100,6 +100,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-12 10:57 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **SD 카드 교체** + `/etc/extras.txt` | 옛 카드(약 8 GB) → **새 카드(FAT32 32 GiB 한 파티션)**, `extras.txt` 를 리포 `config/extras.txt` 에서 복사 | 2026-09-15 보고서 §6.4 ① 「SD 카드 교체 시험」. 새 카드는 PC 에서 32 GiB 전체를 쓰고 읽어 오류 0 확인, FC 에서 마운트·`sd_bench`·로깅 확인. 🔴 **`SYS_DM_BACKEND` 는 아직 `1`(RAM)** — `0` 대조 시험은 야외에서. 아래 절 |
 | 2026-10-12 10:14 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` (TELEM2 시험) | `0` → **`102`** → **`0`** (원복) | TELEM2 포트가 아직 죽어 있는지 하드웨어로 확인하려고 잠깐 켜고 `mavlink status` 를 봤다. **결과: 빈 포트에서 송신한 만큼 그대로 수신된다 (rx = tx = 24554 B/s, sysid 1 자기 메시지) — 사망 판정 유지.** 시험 후 원복·저장·재부팅·되읽기 완료. 아래 절 |
 | 2026-09-12 17:19 | `rim3` | `rim3` USB 직결 (MAVLink) | **(읽기 전용)** 전량 스냅샷 | 변경 없음 — 1353개 덤프 | 펌웨어 플래시 대비 복원 정본 확보. ⚠️ **이 스냅샷은 `SYS_DM_BACKEND=1` 인 상태로 찍혔다 — 복원에 쓰지 마라.** 아래 절 |
 | 2026-09-12 (테스트) | `rim3` | `rim3` USB 직결 (MAVLink) | `SYS_DM_BACKEND` | `0` → **`1`** → **`0`** (원복) | dataman 미션 실패가 SD 하드웨어 탓인지 가르려고 RAM 백엔드로 전환해 시험. **RAM 에서도 `NO_MISSION` 이라 SD 문제가 아님이 확정됐다.** 시험 후 원복·저장·되읽기 완료. 아래 절 |
@@ -129,6 +130,41 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-10-12 10:57 — SD 카드 교체 (옛 카드 ↔ 새 카드)
+
+DISARM·배터리 없음·USB 전원만. 교체 직전 스냅샷 `params/px4_params_20261012-105301-pre-sdswap.params`, 직후 `params/px4_params_20261012-110131-post-sdswap.params`.
+**전후 차이는 `CAL_BARO0_OFF` 하나뿐이고 FC 가 알아서 바꾸는 기압계 보정값이다 — 이번 작업의 쓰기가 아니다.**
+
+**새 카드 — PC 검증 (교체 전, `rim3` 에 USB 리더로)**
+
+| 항목 | 값 |
+|---|---|
+| 리더가 보고한 용량 | 247.6 GB (230.6 GiB) — **표준 용량이 아니다.** 앞 32 GiB 만 검증했고 뒤쪽은 root 권한이 없어 못 봤다 |
+| 파티션 | FAT32 `PX4LOG` 32 GiB, 1 MiB 정렬, 클러스터 16 KiB |
+| 전체 채우기 | 32,743 MiB 쓰고 읽어 대조 — **불일치 0 블록** |
+| 순차 쓰기 / 읽기 | **58 MB/s**(구간 최저 55.8, 느려지지 않음) / **약 90 MB/s** |
+| 로거 흉내 (4 KiB + fdatasync, 20초) | p50 3.1 ms · p99 21.7 ms · 최대 37 ms |
+| 카드 제조사·모델 | 알 수 없다 (리더가 식별 정보를 안 준다) |
+
+**새 카드 — FC 에서 (교체 후)**
+
+| 항목 | 결과 |
+|---|---|
+| 마운트 | `/fs/microsd` 2,096,126 블록 × 16 KiB = 32 GiB, FC 가 `etc/` `log/` `ufw/` `uavcan.db/` `parameters_backup.bson` 을 새로 만들었다 |
+| `sd_bench -r 5` (4 KiB 블록) | 순차 쓰기 평균 **2,176 KB/s**, 최대 쓰기 1회 **43 ms**, fsync 26~49 ms |
+| 로깅 (`logger on` 10초 + `off`) | 1.08 MiB 기록, 평균 57.9 KiB/s, dropout 2회(최장 0.034 s). **시험 로그는 지웠다** |
+| `extras.txt` | 적용됨 — `mavlink status streams` 의 ATTITUDE 10 · HEARTBEAT 2 · STATUSTEXT 5 Hz 가 파일과 같다 |
+| 에어스피드 | `ms5525dso` I2C 2 / 0x76 가동, `differential_pressure`·`airspeed` 토픽 발행 (실내 값이라 3.8 m/s 는 의미 없다) |
+| `commander check` | Preflight check: OK (`COM_ARM_SDCARD=1` 이라 카드가 필수다) |
+
+**옛 카드** — 약 8 GB(7.5 GiB), 사용 약 680 MB. 안에 `log/` 18개 날짜 폴더가 있고, 2026-10-05 의 로그 14개(약 9 MB, 웹에 안 올라간 지상 시험으로 추정)도 있다.
+**포맷하지 않고 `rim3` 에 USB 리더로 붙여 보관한다.**
+
+**아직 못 한 것**
+- 🔴 **PM08/배터리** — `uavcan.db` 가 새로 만들어졌다. 배터리를 꽂을 때(프롭 제거) `BATTERY_STATUS` 가 나오는지 봐야 한다.
+- 🔴 **`SYS_DM_BACKEND` 는 아직 `1`(RAM)** (2026-09-15 시험 뒤 원복 안 됨). 미션 `0` 대조 시험은 야외에서만 재현된다.
+- 옛 카드의 `sd_bench` 기준값을 안 쟀다 — 새 카드와 직접 비교는 못 한다.
 
 ### 2026-10-12 10:14 — TELEM2 포트 시험 (`MAV_1_CONFIG` 0 → 102 → 0)
 
