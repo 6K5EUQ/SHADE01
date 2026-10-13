@@ -101,6 +101,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-13 15:56 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유 + 직결) | `SYS_DM_BACKEND` · 미션 `02-hover-test` | `1`(RAM) → **`0`**(SD 파일) / 미션 0개 → **3개** | 9/15 RAM 시험 뒤 원복이 안 돼 있었다. **새 SD 카드(10/12)로 SD 백엔드를 야외에서 다시 시험**하려고 되돌렸다. 저장·재부팅·되읽기 `0` 확인, 미션은 재부팅 뒤에도 남았다. 아래 절 |
 | 2026-10-12 10:57 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **SD 카드 교체** + `/etc/extras.txt` | 옛 카드(약 8 GB) → **새 카드(FAT32 32 GiB 한 파티션)**, `extras.txt` 를 리포 `config/extras.txt` 에서 복사 | 2026-09-15 보고서 §6.4 ① 「SD 카드 교체 시험」. 새 카드는 PC 에서 32 GiB 전체를 쓰고 읽어 오류 0 확인, FC 에서 마운트·`sd_bench`·로깅 확인. 🔴 **`SYS_DM_BACKEND` 는 아직 `1`(RAM)** — `0` 대조 시험은 야외에서. 아래 절 |
 | 2026-10-12 10:14 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` (TELEM2 시험) | `0` → **`102`** → **`0`** (원복) | TELEM2 포트가 아직 죽어 있는지 하드웨어로 확인하려고 잠깐 켜고 `mavlink status` 를 봤다. **결과: 빈 포트에서 송신한 만큼 그대로 수신된다 (rx = tx = 24554 B/s, sysid 1 자기 메시지) — 사망 판정 유지.** 시험 후 원복·저장·재부팅·되읽기 완료. 아래 절 |
 | 2026-09-12 17:19 | `rim3` | `rim3` USB 직결 (MAVLink) | **(읽기 전용)** 전량 스냅샷 | 변경 없음 — 1353개 덤프 | 펌웨어 플래시 대비 복원 정본 확보. ⚠️ **이 스냅샷은 `SYS_DM_BACKEND=1` 인 상태로 찍혔다 — 복원에 쓰지 마라.** 아래 절 |
@@ -131,6 +132,24 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-10-13 15:56 — `SYS_DM_BACKEND` 1 → 0 (미션을 SD 에 저장), 미션 02 업로드
+
+DISARM·배터리 없음·USB 전원만. 전 스냅샷 `params/px4_params_20261013-155345-pre-dm0.params`, 후 `params/px4_params_20261013-155713-post-dm0.params`.
+**두 스냅샷의 차이는 `SYS_DM_BACKEND` 와 자동값 `_HASH_CHECK` 뿐이다.**
+
+| 단계 | 결과 |
+|---|---|
+| `PARAM_SET` `SYS_DM_BACKEND=0` (INT32) | 되읽기 `0` |
+| `PREFLIGHT_STORAGE` | ACCEPTED |
+| 재부팅 후 되읽기 | `0` |
+| 미션 `02-hover-test.plan` 업로드 | **첫 시도는 `MISSION_ACK type=1`(MAV_MISSION_ERROR) 로 거부**, 같은 부팅에서 **둘째 시도는 ACCEPTED**·항목 3개 대조 일치 |
+| 재부팅 후 미션 읽기 | **3회 연속 3개 그대로** (RAM 백엔드였다면 0개) |
+
+- 🔴 **첫 업로드 거부는 원인을 모른다.** 백엔드를 바꾼 직후 첫 부팅이었다 (dataman 파일을 새로 만드는 중이었을 수 있다). 재현하지 않았다 — 야외에서 같은 거부가 나면 이 줄을 보라.
+- 🔴 **이 시험은 실내에서 dataman 읽기 결함을 못 잡는다.** 미션 다운로드는 MAVLink 미션 매니저가 읽는 경로고, 결함은 항법기의 `dataman_client` 읽기다. 그쪽은 `home_alt_valid` 관문 뒤라 실내에서 안 돈다 ([관문](flights/2026-09-11-mission-failure.md)). 판정은 야외에서 미션을 걸어 `mission_result.warning` 으로 본다.
+- 이제 **배터리를 꽂고 재부팅해도 미션이 남는다** — 현장에서 다시 올릴 필요가 없다. 대신 야외에서 `dataman_client timeout` 이 다시 나는지 보는 시험이다.
+- 되돌릴 때: `SYS_DM_BACKEND` → `1`, 저장, 재부팅. 그러면 미션이 부팅마다 사라진다.
 
 ### 2026-10-12 12:00 — 회로차단기 3개는 PX4 기본값, 브리지 되먹임 고침 (FC 값은 안 바꿨다)
 
