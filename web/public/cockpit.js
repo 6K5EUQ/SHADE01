@@ -1292,13 +1292,10 @@ const TILES = {
   ],
   // 비행 중에 볼 것만 — 높이·속도·오르내림·홈까지·남은 배터리
   fly: (d) => [
-    ['alt', '고도', num(d.alt, 1), 'm'],
     ['air', '대기속도', num(d.airspeed, 1), 'm/s'],
-    ['climb', '상승률', num(d.climb, 1), 'm/s'],
+    ['climb', d.climb <= -0.05 ? '하강률' : '상승률', num(d.climb == null ? d.climb : Math.abs(d.climb), 1), 'm/s'],
     ['pin', '홈 거리', num(geo.home), 'm'],
     ['trip', '이동 거리', ...dist(trav.now)],
-    ['volt', '전압', num(d.volt, 1), 'V'],
-    ['bat', '배터리', num(d.batt_pct), '%', lvl(d.batt_pct, 35, 20)],
     // EKF 방위 불일치(hdg_test_ratio). 0.5 를 넘으면 PX4 가 arm 을 거부한다 (EKF2.cpp:1855)
     ['mag', '나침반', num(d.ekf_ratio && d.ekf_ratio.mag, 2), '', lvl(d.ekf_ratio && d.ekf_ratio.mag, 0.5, 1, false)],
   ],
