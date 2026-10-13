@@ -1,0 +1,16 @@
+vehicle_status 0
+vehicle_land_detected 0
+vehicle_command 0
+vehicle_command_ack 0
+vehicle_local_position 100
+vehicle_attitude 100
+vehicle_gps_position 200
+home_position 0
+actuator_armed 0
+failsafe_flags 0
+mission 0
+mission_result 0
+navigator_mission_item 0
+cpuload 200
+dataman_request 0
+dataman_response 0
