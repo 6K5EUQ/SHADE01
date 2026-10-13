@@ -101,6 +101,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-13 18:55 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `CAL_MAG0_ZCOMP` | `-0.0019` → **`2.3`** | 🔴 **9/15 값의 단위·부호 오류 수정.** PX4 단위는 G/kA 인데 G/A 값을 넣어 보정이 1/1000 이었고, 보정식이 `측정 + 전류×계수` 라 부호도 반대였다. 10/13 로그 원시 Z 기울기 −2.29~−3.09 G/kA(9/11 ≈ −1.9) → 과보정을 피해 +2.3. 저장·재부팅·되읽기 확인. 스냅샷 `params/px4_params_20261013-185605-post-magcomp.params` (`MIS_DIST_1WP` 는 덤프에서 빠져 단건 조회로 확인해 넣었다). 아래 절 |
 | 2026-10-13 17:14 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | **SD 파일 삭제** `/fs/microsd/etc/logging/logger_topics.txt` | 있음 → **없음** (로거 기본 토픽 세트 복귀) | 17:06 시험(`08_06_45.ulg`)에서 `SYS_DM_BACKEND=0` 인데 미션이 성공했다 — 로그량이 8 KB/s 로 줄어든 탓일 가능성. 전량 기록(50~60 KB/s)에서 같은 시험을 반복해 가린다. 되읽기 목록 0개 확인. `SYS_DM_BACKEND` 는 `0` 그대로 |
 | 2026-10-13 16:58 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 파일 추가** `/fs/microsd/etc/logging/logger_topics.txt` (파라미터·펌웨어 변경 없음) | 없음 → 16개 토픽 (`dataman_request`·`dataman_response` 포함). 리포 `config/logging/logger_topics.txt` | dataman 읽기 타임아웃(10/13 16:45 `07_45_09.ulg`) 원인 규명. `SYS_DM_BACKEND=0` 상태에서 야외 미션을 걸어 요청·응답을 로그로 본다. 🔴 **이 파일이 있으면 로거 기본 토픽 세트를 대체한다 — 시험 후 `tools/fc/loggertopics_push.py rm` 으로 반드시 지워라.** 바이트 되읽기 일치 |
 | 2026-10-13 16:09 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **쿼드 전용 복귀** — `RC_MAP_TRANS_SW` | `7` → **`0`** (SD 스위치 천이 해제) | 조종자 지시: 야외에서 천이 명령을 줘도 푸셔가 안 돌게. 9/17 해제의 원복. `VT_ARSP_TRANS=14`·미션은 그대로. 저장 ACCEPTED·되읽기 일치, 스냅샷 `params/px4_params_20261013-160930-post-transsw0.params` |
@@ -502,6 +503,13 @@ scratchpad/tilt.py <로그>
 아니라 다른 값이 지배하는 것이므로 `MPC_ACC_HOR_MAX`·`MPC_XY_TRAJ_P` 를 본다.
 
 ### 🧲 2026-09-15 — 나침반 전류 보상 (`CAL_MAG_COMP_TYP=2`, `CAL_MAG0_ZCOMP=-0.0019`)
+
+> 🔴 **2026-10-13 정정 — 이 절의 값은 실기에서 효과가 없었다.** `CAL_MAGx_ZCOMP` 의 단위는
+> **G/kA** 다 (`module.yaml:604`, `VehicleMagnetometer.cpp:428` 이 전류를 kA 로 바꿔 곱한다).
+> 아래 계수는 G/A 로 뽑아 그대로 넣었으므로 보정량이 1/1000 이었다. 또 PX4 는
+> `측정 + 전류×계수` 로 보정하므로(`Magnetometer.hpp:100`) 기울기가 음수면 계수는 **양수**여야 한다.
+> 실측: 보정 후(9/15·10/13) 전류-|B| 기울기가 보정 전과 같거나 컸다 (−1.75 · −2.45 mG/A).
+> 2026-10-13 18:55 에 **+2.3** 으로 고쳤다. 아래 "−30%" 는 PC 계산상의 기대치였다.
 
 9/5 에 **전류가 나침반을 흔드는 것**을 확정했다 (상관 −0.91 ·
 [분석](flights/2026-09-05-hover-compass-interference.md)). 그때 처방 4번으로 적어
