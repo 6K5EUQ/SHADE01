@@ -101,6 +101,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-13 16:09 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **쿼드 전용 복귀** — `RC_MAP_TRANS_SW` | `7` → **`0`** (SD 스위치 천이 해제) | 조종자 지시: 야외에서 천이 명령을 줘도 푸셔가 안 돌게. 9/17 해제의 원복. `VT_ARSP_TRANS=14`·미션은 그대로. 저장 ACCEPTED·되읽기 일치, 스냅샷 `params/px4_params_20261013-160930-post-transsw0.params` |
 | 2026-10-13 15:56 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유 + 직결) | `SYS_DM_BACKEND` · 미션 `02-hover-test` | `1`(RAM) → **`0`**(SD 파일) / 미션 0개 → **3개** | 9/15 RAM 시험 뒤 원복이 안 돼 있었다. **새 SD 카드(10/12)로 SD 백엔드를 야외에서 다시 시험**하려고 되돌렸다. 저장·재부팅·되읽기 `0` 확인, 미션은 재부팅 뒤에도 남았다. 아래 절 |
 | 2026-10-12 10:57 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **SD 카드 교체** + `/etc/extras.txt` | 옛 카드(약 8 GB) → **새 카드(FAT32 32 GiB 한 파티션)**, `extras.txt` 를 리포 `config/extras.txt` 에서 복사 | 2026-09-15 보고서 §6.4 ① 「SD 카드 교체 시험」. 새 카드는 PC 에서 32 GiB 전체를 쓰고 읽어 오류 0 확인, FC 에서 마운트·`sd_bench`·로깅 확인. 🔴 **`SYS_DM_BACKEND` 는 아직 `1`(RAM)** — `0` 대조 시험은 야외에서. 아래 절 |
 | 2026-10-12 10:14 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` (TELEM2 시험) | `0` → **`102`** → **`0`** (원복) | TELEM2 포트가 아직 죽어 있는지 하드웨어로 확인하려고 잠깐 켜고 `mavlink status` 를 봤다. **결과: 빈 포트에서 송신한 만큼 그대로 수신된다 (rx = tx = 24554 B/s, sysid 1 자기 메시지) — 사망 판정 유지.** 시험 후 원복·저장·재부팅·되읽기 완료. 아래 절 |
