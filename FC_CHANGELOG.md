@@ -101,6 +101,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-13 17:40 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | **SD 파일 삭제** `/fs/microsd/etc/logging/logger_topics.txt` | 있음 → **없음** (로거 기본 토픽 세트 복귀) | 17:06 시험(`08_06_45.ulg`)에서 `SYS_DM_BACKEND=0` 인데 미션이 성공했다 — 로그량이 8 KB/s 로 줄어든 탓일 가능성. 전량 기록(50~60 KB/s)에서 같은 시험을 반복해 가린다. 되읽기 목록 0개 확인. `SYS_DM_BACKEND` 는 `0` 그대로 |
 | 2026-10-13 17:35 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 파일 추가** `/fs/microsd/etc/logging/logger_topics.txt` (파라미터·펌웨어 변경 없음) | 없음 → 16개 토픽 (`dataman_request`·`dataman_response` 포함). 리포 `config/logging/logger_topics.txt` | dataman 읽기 타임아웃(10/13 16:45 `07_45_09.ulg`) 원인 규명. `SYS_DM_BACKEND=0` 상태에서 야외 미션을 걸어 요청·응답을 로그로 본다. 🔴 **이 파일이 있으면 로거 기본 토픽 세트를 대체한다 — 시험 후 `tools/fc/loggertopics_push.py rm` 으로 반드시 지워라.** 바이트 되읽기 일치 |
 | 2026-10-13 16:09 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **쿼드 전용 복귀** — `RC_MAP_TRANS_SW` | `7` → **`0`** (SD 스위치 천이 해제) | 조종자 지시: 야외에서 천이 명령을 줘도 푸셔가 안 돌게. 9/17 해제의 원복. `VT_ARSP_TRANS=14`·미션은 그대로. 저장 ACCEPTED·되읽기 일치, 스냅샷 `params/px4_params_20261013-160930-post-transsw0.params` |
 | 2026-10-13 15:56 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유 + 직결) | `SYS_DM_BACKEND` · 미션 `02-hover-test` | `1`(RAM) → **`0`**(SD 파일) / 미션 0개 → **3개** | 9/15 RAM 시험 뒤 원복이 안 돼 있었다. **새 SD 카드(10/12)로 SD 백엔드를 야외에서 다시 시험**하려고 되돌렸다. 저장·재부팅·되읽기 `0` 확인, 미션은 재부팅 뒤에도 남았다. 아래 절 |
