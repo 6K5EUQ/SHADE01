@@ -105,6 +105,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-10-13 17:14 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | **SD 파일 삭제** `/fs/microsd/etc/logging/logger_topics.txt` | 있음 → **없음** (로거 기본 토픽 세트 복귀) | 17:06 시험(`08_06_45.ulg`)에서 `SYS_DM_BACKEND=0` 인데 미션이 성공했다 — 로그량이 8 KB/s 로 줄어든 탓일 가능성. 전량 기록(50~60 KB/s)에서 같은 시험을 반복해 가린다. 되읽기 목록 0개 확인. `SYS_DM_BACKEND` 는 `0` 그대로 |
 | 2026-10-13 16:58 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 파일 추가** `/fs/microsd/etc/logging/logger_topics.txt` (파라미터·펌웨어 변경 없음) | 없음 → 16개 토픽 (`dataman_request`·`dataman_response` 포함). 리포 `config/logging/logger_topics.txt` | dataman 읽기 타임아웃(10/13 16:45 `07_45_09.ulg`) 원인 규명. `SYS_DM_BACKEND=0` 상태에서 야외 미션을 걸어 요청·응답을 로그로 본다. 🔴 **이 파일이 있으면 로거 기본 토픽 세트를 대체한다 — 시험 후 `tools/fc/loggertopics_push.py rm` 으로 반드시 지워라.** 바이트 되읽기 일치 |
 | 2026-10-13 16:09 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **쿼드 전용 복귀** — `RC_MAP_TRANS_SW` | `7` → **`0`** (SD 스위치 천이 해제) | 조종자 지시: 야외에서 천이 명령을 줘도 푸셔가 안 돌게. 9/17 해제의 원복. `VT_ARSP_TRANS=14`·미션은 그대로. 저장 ACCEPTED·되읽기 일치, 스냅샷 `params/px4_params_20261013-160930-post-transsw0.params` |
+| 2026-10-14 17:37~17:44 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` · `SER_TEL2_BAUD` (TELEM2 시험) | `0` → **`102`** (보레이트 921600·57600·230400·1500000) → **`0`**, `SER_TEL2_BAUD` 921600 원복 | 조종자 요청으로 TELEM2 를 다시 시험. **빈 포트에서 모든 보레이트로 송신이 그대로 되돌아온다 (rx ≈ tx, sysid 1) — 데이터선 TX→RX 전기 경로 확정.** 같은 포트 5V 도 안 나온다(수신기 LED 꺼짐, TELEM1 에선 켜짐). 원복·저장·재부팅·되읽기 완료. 아래 절 |
 | 2026-10-13 | `rim3` | 로그 분석 (읽기 전용) | `SENS_DPRES_OFF` 판정 | 변경 없음 — **`-3.0643` 이 맞다** | 조종자가 영점을 여러 번 보정했다고 알려 와 로그 106개로 확인. 9/11 16:48 이후 7 m/s 넘는 구간에서 공기속도가 GPS 와 −1 m/s 안 (보정 전 `-4.518` 은 5~10 m/s 낮았다). 정지 값은 차압 센서 온도로 ±4 m/s 흔들린다. 아래 절 |
 | 2026-10-13 15:56 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유 + 직결) | `SYS_DM_BACKEND` · 미션 `02-hover-test` | `1`(RAM) → **`0`**(SD 파일) / 미션 0개 → **3개** | 9/15 RAM 시험 뒤 원복이 안 돼 있었다. **새 SD 카드(10/12)로 SD 백엔드를 야외에서 다시 시험**하려고 되돌렸다. 저장·재부팅·되읽기 `0` 확인, 미션은 재부팅 뒤에도 남았다. 아래 절 |
 | 2026-10-12 10:57 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **SD 카드 교체** + `/etc/extras.txt` | 옛 카드(약 8 GB) → **새 카드(FAT32 32 GiB 한 파티션)**, `extras.txt` 를 리포 `config/extras.txt` 에서 복사 | 2026-09-15 보고서 §6.4 ① 「SD 카드 교체 시험」. 새 카드는 PC 에서 32 GiB 전체를 쓰고 읽어 오류 0 확인, FC 에서 마운트·`sd_bench`·로깅 확인. 🔴 **`SYS_DM_BACKEND` 는 아직 `1`(RAM)** — `0` 대조 시험은 야외에서. 아래 절 |
@@ -137,6 +138,29 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-10-14 17:37 — TELEM2 재시험 (`MAV_1_CONFIG` 0 → 102 → 0)
+
+DISARM·배터리 없음(USB 전원). 스냅샷 `params/px4_params_20261014-173607-pre-telem2test.params` →
+`params/px4_params_20261014-174440-post-telem2test.params`. 차이는 FC 자동값 `CAL_BARO0_OFF`·`_HASH_CHECK` 뿐이고
+`MIS_DIST_1WP` 한 줄은 UDP 덤프가 못 받은 것이다(값 변경 아님).
+
+| 조건 | TELEM2 (`ttyS3`) | TELEM1 (`ttyS5`, 대조) |
+|---|---|---|
+| 수신기 꽂음 (전원 안 들어옴) | tx 22 kB/s · **rx 0** | — |
+| **비어 있음** @921600 | tx 23.4 kB/s · **rx 23.4 kB/s**, sysid 1 | 비어 있음 · **rx 0** |
+| 비어 있음 @57600 | tx 2.9~3.1 · rx 3.0 kB/s, sysid 1 | |
+| 비어 있음 @230400 | tx 10.0 · rx 10.1 kB/s, sysid 1 | |
+| 비어 있음 @1500000 | tx 23.1 · rx 23.1 kB/s, sysid 1 | |
+
+- **보레이트와 무관하게 바이트 단위로 되돌아온다** → 용량성 누화가 아니라 TX→RX **전기적 경로**다. RX 핀에는
+  풀업이 걸려 있어(`GPIO_UART5_RX_3` = `GPIO_PULLUP`) 떠 있는 핀이 우연히 같은 바이트를 읽을 수 없다.
+- 같은 조건의 빈 TELEM1 은 rx 0 이다 — 8/31 의 대조군(`ttyS4`)은 PX4IO 내부 링크라 무효였고 이번이 첫 유효 대조다.
+- **5V 도 안 나온다** — 같은 수신기·케이블이 TELEM1 에선 켜지고 TELEM2 에선 LED 가 꺼진다. TELEM2 와 같은 5V 레일을
+  쓰는 GPS1 은 정상이고 `periph_5v_oc=0` 이라 레일·소프트웨어가 아니라 **TELEM2 포트(커넥터·패턴) 국부 손상**이다.
+- 소프트웨어로 꺼 둔 것이 아님을 확인: 포트별 5V 제어는 PX4 에 없다(레일 스위치 2개뿐, 부팅 때 켬). 데이터는
+  `MAV_1_CONFIG=0` 으로 꺼 뒀던 것이고 이번에 켜서 시험했다. 커스텀 펌웨어는 모듈 목록만 바꿨고 첫 고장(8/31)은 순정 펌웨어 시절이다.
+- 남은 확정: FC 전원을 끄고 TELEM2 2번(TX)–3번(RX) 도통, 전원 켜고 1번(5V) 전압을 테스터로 재면 끝난다.
 
 ### 2026-10-13 — 에어스피드 영점 판정 (FC 값은 안 바꿨다)
 
