@@ -105,6 +105,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-10-13 17:14 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | **SD 파일 삭제** `/fs/microsd/etc/logging/logger_topics.txt` | 있음 → **없음** (로거 기본 토픽 세트 복귀) | 17:06 시험(`08_06_45.ulg`)에서 `SYS_DM_BACKEND=0` 인데 미션이 성공했다 — 로그량이 8 KB/s 로 줄어든 탓일 가능성. 전량 기록(50~60 KB/s)에서 같은 시험을 반복해 가린다. 되읽기 목록 0개 확인. `SYS_DM_BACKEND` 는 `0` 그대로 |
 | 2026-10-13 16:58 | `rim3` | `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 파일 추가** `/fs/microsd/etc/logging/logger_topics.txt` (파라미터·펌웨어 변경 없음) | 없음 → 16개 토픽 (`dataman_request`·`dataman_response` 포함). 리포 `config/logging/logger_topics.txt` | dataman 읽기 타임아웃(10/13 16:45 `07_45_09.ulg`) 원인 규명. `SYS_DM_BACKEND=0` 상태에서 야외 미션을 걸어 요청·응답을 로그로 본다. 🔴 **이 파일이 있으면 로거 기본 토픽 세트를 대체한다 — 시험 후 `tools/fc/loggertopics_push.py rm` 으로 반드시 지워라.** 바이트 되읽기 일치 |
 | 2026-10-13 16:09 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **쿼드 전용 복귀** — `RC_MAP_TRANS_SW` | `7` → **`0`** (SD 스위치 천이 해제) | 조종자 지시: 야외에서 천이 명령을 줘도 푸셔가 안 돌게. 9/17 해제의 원복. `VT_ARSP_TRANS=14`·미션은 그대로. 저장 ACCEPTED·되읽기 일치, 스냅샷 `params/px4_params_20261013-160930-post-transsw0.params` |
+| 2026-10-14 17:58~18:07 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` · `SER_GPS2_BAUD` · `MAV_1_*` (GPS2 포트 시험) | `0` → **`202`**(GPS2, 460800, TELEM1 과 같은 설정) → **`0`**, `MAV_1_MODE/RATE/FLOW_CTRL` 원래 값(2/0/2) 복원. `SER_GPS2_BAUD=460800` 은 남아 있다(GPS2 미배정이라 무효) | Pi 를 붙일 대체 UART 로 GPS2 를 시험. **수신기 → FC 정상(RC 입력·RADIO_STATUS 수신, 손실 0), FC → 지상 텔레메트리도 백팩으로 도착 — GPS2 는 정상 포트.** 아래 절 |
 | 2026-10-14 17:37~17:44 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `MAV_1_CONFIG` · `SER_TEL2_BAUD` (TELEM2 시험) | `0` → **`102`** (보레이트 921600·57600·230400·1500000) → **`0`**, `SER_TEL2_BAUD` 921600 원복 | 조종자 요청으로 TELEM2 를 다시 시험. **빈 포트에서 모든 보레이트로 송신이 그대로 되돌아온다 (rx ≈ tx, sysid 1) — 데이터선 TX→RX 전기 경로 확정.** 같은 포트 5V 도 안 나온다(수신기 LED 꺼짐, TELEM1 에선 켜짐). 원복·저장·재부팅·되읽기 완료. 아래 절 |
 | 2026-10-13 | `rim3` | 로그 분석 (읽기 전용) | `SENS_DPRES_OFF` 판정 | 변경 없음 — **`-3.0643` 이 맞다** | 조종자가 영점을 여러 번 보정했다고 알려 와 로그 106개로 확인. 9/11 16:48 이후 7 m/s 넘는 구간에서 공기속도가 GPS 와 −1 m/s 안 (보정 전 `-4.518` 은 5~10 m/s 낮았다). 정지 값은 차압 센서 온도로 ±4 m/s 흔들린다. 아래 절 |
 | 2026-10-13 15:56 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유 + 직결) | `SYS_DM_BACKEND` · 미션 `02-hover-test` | `1`(RAM) → **`0`**(SD 파일) / 미션 0개 → **3개** | 9/15 RAM 시험 뒤 원복이 안 돼 있었다. **새 SD 카드(10/12)로 SD 백엔드를 야외에서 다시 시험**하려고 되돌렸다. 저장·재부팅·되읽기 `0` 확인, 미션은 재부팅 뒤에도 남았다. 아래 절 |
@@ -138,6 +139,25 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-10-14 17:58 — GPS2 포트 시험 (`MAV_1_CONFIG` 0 → 202 → 0)
+
+TELEM2 가 죽어 Pi 를 붙일 대체 UART 를 찾았다. GPS2(UART8, `/dev/ttyS6`)는 `GPS_2_CONFIG=0` 으로 비어 있고, 우리 펌웨어의
+`MAV_1_CONFIG` 에 `202`(GPS 2)가 있다. 조종자가 ELRS 수신기를 GPS2 에 꽂자 LED 가 켜졌다(5V 정상).
+스냅샷 `params/px4_params_20261014-175803-pre-gps2test.params` → `params/px4_params_20261014-180748-post-gps2test.params`
+(차이는 FC 자동값 `CAL_BARO0_OFF` 뿐).
+
+| 확인 | 결과 |
+|---|---|
+| FC 수신 (조종기 꺼짐) | rx 1.7 kB/s, sysid 255·compid 68, **손실 0**. `radio_status` 수신 |
+| FC 수신 (조종기 켬) | rx 6.4 kB/s, **`input_rc` 16채널이 MAVLink 로 들어옴**(rssi 100), `radio_status` rssi 249 / remote 76 |
+| FC 송신 → 지상 | rim3 를 30초간 백팩 AP 에 붙였을 때 트래커의 `ELRS` 경로가 살아났다 (TELEM1 은 비어 있어 이 경로뿐) |
+| 자기 에코 | 없음 (TELEM2 와 다르다) |
+
+- **GPS2 는 정상 포트다. Pi 를 3선(TX·RX·GND)으로 붙여 `MAV_1_CONFIG=202` 로 쓸 수 있다.** 5V 는 다른 포트와 합쳐 1A 라
+  Pi 급전에 쓰지 마라. GPS2 에는 흐름 제어선이 없어 `MAV_1_FLOW_CTRL=0` 으로 둔다.
+- 예전 기록의 「보드에 여유 UART 가 없다」는 틀렸다 — `SER_GPS2_BAUD` 는 GPS2 를 배정해야 보이는 파라미터라 목록에 안 나왔다.
+- 두 번째 백팩 접속 시도는 AP 가 안 보여 실패했다 — 지상 방향 확인은 첫 30초 창 하나뿐이다.
 
 ### 2026-10-14 17:37 — TELEM2 재시험 (`MAV_1_CONFIG` 0 → 102 → 0)
 
