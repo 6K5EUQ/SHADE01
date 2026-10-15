@@ -1,0 +1,301 @@
+"""SHADEX 미션 API — 다운로드·검사·업로드·되읽기·자동 기록.
+
+설계 정본은 shadex/DESIGN.md 「2. SHADEX 백엔드」 미션 API·자동 기록.
+로직은 tools/fc/missionlib.py (mission_push.py 와 같은 코드)를 쓴다.
+
+연결 (환경변수 SHADEX_MAV):
+    link (기본)         shadex-link 경유 — 받기 127.0.0.1:14560 바인딩, 보내기 127.0.0.1:14561
+    udpout:<주소>:<포트>  링크 서비스 없이 브리지·백팩에 직접
+
+🔴 업로드는 시동 꺼짐에서만. 시동은 이 연결에서 받은 이 FC(autopilot=12, type=22)
+   하트비트의 SAFETY_ARMED 비트로 본다. 5초 안에 하트비트가 없으면 거부한다.
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(1, str(ROOT / 'tools' / 'fc'))
+import missionlib as ml  # noqa: E402
+
+KST = timezone(timedelta(hours=9))
+LINK_IN = ('127.0.0.1', 14560)       # shadex-link → 백엔드 (하행)
+LINK_OUT = ('127.0.0.1', 14561)      # 백엔드 → shadex-link (상행)
+HB_TIMEOUT = 5.0
+ITEM_TIMEOUT = 3.0                   # ELRS 를 생각한 항목별 대기. 놓치면 다시 요청한다
+RETRIES = 3
+PUSH_INTERVAL = 60.0
+NAME_RE = re.compile(r'[^\W_][\w.-]{0,63}')
+NUM_RE = re.compile(r'^(\d+)-')
+
+
+def _git_run(args, cwd, timeout=30):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
+    p = subprocess.run(['git'] + args, cwd=str(cwd), capture_output=True, text=True,
+                       timeout=timeout, env=env)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def insert_changelog_row(path, row):
+    """FC_CHANGELOG.md 「변경 이력」 표의 첫 데이터 행 위(구분선 바로 아래)에 row 를 넣는다."""
+    lines = Path(path).read_text(encoding='utf-8').split('\n')
+    try:
+        h = next(i for i, l in enumerate(lines) if l.strip() == '## 변경 이력')
+        sep = next(i for i in range(h + 1, len(lines)) if lines[i].startswith('|---'))
+    except StopIteration:
+        raise RuntimeError('FC_CHANGELOG.md 에 「## 변경 이력」 표가 없다')
+    lines.insert(sep + 1, row)
+    Path(path).write_text('\n'.join(lines), encoding='utf-8')
+
+
+class PushQueue:
+    """커밋 뒤 git push. 실패하면 interval 초마다 다시 한다. pending = 아직 안 올라간 커밋 수."""
+
+    def __init__(self, repo, run=_git_run, interval=PUSH_INTERVAL):
+        self.repo = repo
+        self.run = run
+        self.interval = interval
+        self.pending = 0
+        self._lock = threading.Lock()
+        self._thread = None
+
+    def _push(self):
+        try:
+            rc, out = self.run(['push'], self.repo, 60)
+        except Exception as e:
+            rc, out = 1, str(e)
+        if rc != 0:
+            print('git push 실패 (대기 %d): %s' % (self.pending, out[-200:]), file=sys.stderr)
+        return rc == 0
+
+    def add(self):
+        """커밋 하나가 생겼다. 바로 한 번 밀어 보고 'done' 또는 'pending'."""
+        with self._lock:
+            self.pending += 1
+        if self._push():
+            with self._lock:
+                self.pending = 0
+            return 'done'
+        with self._lock:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._loop, daemon=True)
+                self._thread.start()
+        return 'pending'
+
+    def _loop(self):
+        while True:
+            time.sleep(self.interval)
+            if self._push():
+                with self._lock:
+                    self.pending = 0
+                    self._thread = None
+                return
+
+
+class MissionService:
+    def __init__(self, repo=ROOT, mav=None, link_in=LINK_IN, link_out=LINK_OUT,
+                 backup_dir=None, tracker='http://127.0.0.1:4400', hostname=None,
+                 git=_git_run, push_interval=PUSH_INTERVAL, hb_timeout=HB_TIMEOUT,
+                 item_timeout=ITEM_TIMEOUT, retries=RETRIES, yaw_unspecified=False):
+        self.repo = Path(repo)
+        self.mav = mav or os.environ.get('SHADEX_MAV', 'link')
+        self.link_in = link_in
+        self.link_out = link_out
+        self.backup_dir = Path(backup_dir) if backup_dir else Path.home() / 'fc-backup'
+        self.tracker = tracker.rstrip('/')
+        self.hostname = hostname or socket.gethostname()
+        self.git = git
+        self.push = PushQueue(self.repo, git, push_interval)
+        self.hb_timeout = hb_timeout
+        self.item_timeout = item_timeout
+        self.retries = retries
+        # 🔴 기본 False — p4 null 을 지금까지처럼 0 으로 보낸다. missionlib._param 주석.
+        self.yaw_unspecified = yaw_unspecified
+        self._op = threading.Lock()   # FC 와 미션을 주고받는 일은 한 번에 하나
+
+    @property
+    def missions_dir(self):
+        return self.repo / 'missions'
+
+    # ── 연결 ──
+    def _open(self):
+        if self.mav == 'link':
+            return ml.open_udp('udpin:%s:%d' % self.link_in, self.hb_timeout,
+                               reply_to=self.link_out)
+        if self.mav.startswith('udpout:'):
+            return ml.open_udp(self.mav, self.hb_timeout)
+        raise ml.MissionError('SHADEX_MAV 는 link 또는 udpout:<주소>:<포트>: %s' % self.mav)
+
+    def link_kind(self):
+        if self.mav != 'link':
+            return 'direct'
+        try:
+            with urllib.request.urlopen(self.tracker + '/api/state?track=0', timeout=2) as r:
+                k = json.loads(r.read()).get('link')
+        except Exception:
+            k = None
+        # 트래커가 모르면 'link' — 링크 서비스는 어느 링크로 갔는지 알려 주지 않는다.
+        return k if k in ('USB', 'ELRS', 'Pi') else 'link'
+
+    def _dl(self, m):
+        return ml.download(m, self.item_timeout, self.retries, log=ml._quiet)
+
+    # ── API ──
+    def get_mission(self):
+        if not self._op.acquire(blocking=False):
+            return 409, {'ok': False, 'error': 'busy'}
+        try:
+            try:
+                m, _ = self._open()
+            except ml.NoHeartbeat:
+                return 503, {'ok': False, 'error': 'no heartbeat'}
+            try:
+                got = self._dl(m)
+            finally:
+                m.close()
+            items = ml.msgs_to_api(got)
+            return 200, {'ok': True, 'items': items, 'count': len(items),
+                         'link': self.link_kind(), 'at': time.time()}
+        except Exception as e:
+            return 502, {'ok': False, 'error': str(e)}
+        finally:
+            self._op.release()
+
+    def check(self, items):
+        errors, warnings = ml.check_api(items)
+        return 200, {'ok': not errors, 'errors': errors, 'warnings': warnings}
+
+    def upload(self, items, name=None):
+        if name is not None and not self._valid_name(name):
+            return 400, {'ok': False, 'error': 'bad name'}
+        if not self._op.acquire(blocking=False):
+            return 409, {'ok': False, 'error': 'busy'}
+        try:
+            return self._upload(items, name)
+        finally:
+            self._op.release()
+
+    def _upload(self, items, name):
+        # 1. 시동 확인
+        try:
+            m, hb = self._open()
+        except ml.NoHeartbeat:
+            return 503, {'ok': False, 'error': 'no heartbeat'}
+        except Exception as e:
+            return 502, {'ok': False, 'error': str(e)}
+        try:
+            if ml.is_armed(hb):
+                return 409, {'ok': False, 'error': 'armed'}
+            # 2. 검사
+            errors, warnings = ml.check_api(items)
+            if errors:
+                return 400, {'ok': False, 'error': 'check failed', 'errors': errors,
+                             'warnings': warnings}
+            plan = ml.api_to_plan_items(items)
+            # 3. 이전 미션 — 되돌릴 근거. 못 받으면 올리지 않는다.
+            try:
+                prev = self._dl(m)
+            except ml.MissionError as e:
+                return 502, {'ok': False, 'error': '이전 미션을 못 받았다: %s' % e}
+            self.backup_dir.mkdir(parents=True, exist_ok=True)
+            bak = self.backup_dir / ('mission-%s.plan'
+                                     % datetime.now(KST).strftime('%Y%m%d-%H%M%S'))
+            bak.write_text(ml.plan_text(prev), encoding='utf-8')
+            # 받는 사이 시동이 걸렸을 수 있다 — 쓰기 직전에 마지막 하트비트를 다시 본다.
+            last = ml.last_fc_heartbeat(m)
+            if last is not None and ml.is_armed(last):
+                return 409, {'ok': False, 'error': 'armed'}
+            # 4. 업로드 → 5. 같은 연결로 되읽기
+            try:
+                ml.upload(m, plan, self.item_timeout, self.retries,
+                          yaw_unspecified=self.yaw_unspecified, log=ml._quiet)
+            except ml.MissionError as e:
+                return 502, {'ok': False, 'error': str(e), 'backup': str(bak)}
+            try:
+                diffs = ml.compare_diffs(plan, self._dl(m))
+            except ml.MissionError as e:
+                diffs = ['되읽기 실패: %s' % e]
+        finally:
+            m.close()
+        # 6. 기록
+        res = {'ok': True, 'readback_ok': not diffs, 'diffs': diffs, 'prev_count': len(prev),
+               'backup': str(bak), 'warnings': warnings}
+        res.update(self._record(plan, name, len(prev), not diffs))
+        return 200, res
+
+    def _record(self, plan, name, prev_n, same):
+        try:
+            if name:
+                self.missions_dir.mkdir(exist_ok=True)
+                (self.missions_dir / (name + '.plan')).write_text(
+                    ml.plan_text([ml._Item(i, it) for i, it in enumerate(plan)]),
+                    encoding='utf-8')
+            row = ('| %s | `%s` | %s (SHADEX) | 미션 `%s` | %d개 → **%d개** | '
+                   'SHADEX 업로드, 되읽기 %s |'
+                   % (datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname,
+                      self.link_kind(), name or '이름 없음', prev_n, len(plan),
+                      '일치' if same else '불일치'))
+            insert_changelog_row(self.repo / 'FC_CHANGELOG.md', row)
+            for args in (['add', 'FC_CHANGELOG.md', 'missions/'],
+                         ['commit', '-m', 'fc: mission upload %s (SHADEX)' % (name or 'unnamed')]):
+                rc, out = self.git(args, self.repo)
+                if rc != 0:
+                    raise RuntimeError('git %s: %s' % (args[0], out[-300:]))
+            rc, out = self.git(['rev-parse', '--short', 'HEAD'], self.repo)
+            commit = out.strip() if rc == 0 else None
+        except Exception as e:
+            return {'commit': None, 'push': 'failed', 'record_error': str(e)}
+        return {'commit': commit, 'push': self.push.add()}
+
+    # ── missions/ ──
+    @staticmethod
+    def _valid_name(name):
+        return isinstance(name, str) and NAME_RE.fullmatch(name) is not None
+
+    def list_missions(self):
+        out = []
+        for f in sorted(self.missions_dir.glob('*.plan')):
+            if not NUM_RE.match(f.name):
+                continue
+            try:
+                n = len(ml.load_plan(f))
+            except Exception:
+                n = None
+            out.append({'name': f.stem, 'count': n})
+        return 200, out
+
+    def load_mission(self, name):
+        if not self._valid_name(name):
+            return 400, {'ok': False, 'error': 'bad name'}
+        f = self.missions_dir / (name + '.plan')
+        if not f.is_file():
+            return 404, {'ok': False, 'error': 'not found'}
+        try:
+            items = ml.plan_items_to_api(ml.load_plan(f))
+        except Exception as e:
+            return 500, {'ok': False, 'error': str(e)}
+        return 200, {'ok': True, 'name': name, 'items': items}
+
+    def save_mission(self, name, items):
+        if not self._valid_name(name):
+            return 400, {'ok': False, 'error': 'bad name'}
+        errors, _ = ml.validate_api(items)
+        if errors or not items:
+            return 400, {'ok': False, 'error': 'bad items', 'errors': errors or ['항목이 없다']}
+        self.missions_dir.mkdir(exist_ok=True)
+        if not (self.missions_dir / (name + '.plan')).is_file():
+            nums = [int(NUM_RE.match(f.name).group(1))
+                    for f in self.missions_dir.glob('*.plan') if NUM_RE.match(f.name)]
+            name = '%02d-%s' % (max(nums, default=0) + 1, NUM_RE.sub('', name) or name)
+        plan = ml.api_to_plan_items(items)
+        (self.missions_dir / (name + '.plan')).write_text(
+            ml.plan_text([ml._Item(i, it) for i, it in enumerate(plan)]), encoding='utf-8')
+        return 200, {'ok': True, 'name': name}

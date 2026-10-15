@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SHADEX 로컬 백엔드 — 127.0.0.1:4500 만 바인딩.
 
-정적 파일(web/public)·트래커 프록시·GCS 하트비트·점검 스트림·중계 버튼·타일 캐시.
+정적 파일(web/public)·트래커 프록시·GCS 하트비트·점검 스트림·중계 버튼·타일 캐시·미션(mission.py).
 """
 import argparse
 import json
@@ -141,7 +141,7 @@ def get_tile(cache, z, x, y, fetch=http_fetch):
 class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
                  hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
-                 fetch=http_fetch, run=_run, preflight_cmd=None):
+                 fetch=http_fetch, run=_run, preflight_cmd=None, mission=None):
         self.static = Path(static).resolve()
         self.tracker = tracker.rstrip('/')
         self.hb = Heartbeat(hb_send or (lambda: None), clock)
@@ -151,6 +151,10 @@ class Ctx:
         self.preflight_cmd = preflight_cmd or (
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
         self.pf_lock = threading.Lock()
+        if mission is None:
+            from mission import MissionService
+            mission = MissionService(tracker=self.tracker)
+        self.mission = mission
 
 
 def make_handler(ctx):
@@ -176,6 +180,14 @@ def make_handler(ctx):
         def _body(self):
             n = int(self.headers.get('Content-Length') or 0)
             return self.rfile.read(n) if n else b''
+
+        def _json(self):
+            """본문 JSON 객체. 아니면 None."""
+            try:
+                d = json.loads(self._body() or b'{}')
+            except ValueError:
+                return None
+            return d if isinstance(d, dict) else None
 
         # --- 프록시 ---
         def _tracker(self, pathq):
@@ -279,6 +291,15 @@ def make_handler(ctx):
                     return self._send(200, {'on': relay_status(ctx.run)})
                 except Exception as e:
                     return self._send(500, {'error': str(e)})
+            if p == '/api/mission':
+                return self._send(*ctx.mission.get_mission())
+            if p == '/api/missions':
+                return self._send(*ctx.mission.list_missions())
+            if p.startswith('/api/missions/'):
+                name = urllib.parse.unquote(p[len('/api/missions/'):])
+                return self._send(*ctx.mission.load_mission(name))
+            if p == '/api/push':
+                return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
                 return self._proxy(self.path)
             if p.startswith('/tiles/'):
@@ -298,6 +319,15 @@ def make_handler(ctx):
             if u.path == '/api/preflight/stream':
                 self._body()
                 return self._preflight(u.query)
+            if u.path in ('/api/mission/check', '/api/mission/upload', '/api/missions/save'):
+                d = self._json()
+                if d is None or not isinstance(d.get('items'), list):
+                    return self._send(400, {'ok': False, 'error': 'need {"items":[...]}'})
+                if u.path == '/api/mission/check':
+                    return self._send(*ctx.mission.check(d['items']))
+                if u.path == '/api/mission/upload':
+                    return self._send(*ctx.mission.upload(d['items'], d.get('name')))
+                return self._send(*ctx.mission.save_mission(d.get('name'), d['items']))
             if u.path == '/api/relay':
                 try:
                     on = bool(json.loads(self._body() or b'{}')['on'])
