@@ -77,7 +77,7 @@ def main():
         return 0
 
     from pymavlink import mavutil
-    conn = os.environ.get('FC_CONN', 'udpout:100.117.47.105:14550')
+    conn = os.environ.get('FC_CONN', 'udpout:127.0.0.1:14550')
     m = mavutil.mavlink_connection(conn, source_system=250, source_component=190)
     for _ in range(5):
         m.mav.heartbeat_send(6, 8, 0, 0, 0)

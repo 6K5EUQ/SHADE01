@@ -2,6 +2,10 @@
 # SHADEX 를 앱 메뉴·바탕화면 아이콘으로 설치한다 (BEWEX 방식).
 # 아이콘은 이 저장소의 소스를 직접 실행한다(scripts/shadex-run.sh) — `git pull` 이 곧 업데이트다.
 set -euo pipefail
+# 사용: install-desktop.sh            rim3 (기체와 양방향)
+#       install-desktop.sh --viewer   ku·gram (rim3 가 보내 주는 것을 보기만)
+ROLE=master
+[ "${1:-}" = "--viewer" ] && ROLE=viewer
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$ROOT/.." && pwd)"
@@ -19,9 +23,9 @@ DESKTOP_FILE="$APPS_DIR/shadex.desktop"
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=SHADEX
+Name=SHADEX$([ "$ROLE" = viewer ] && echo ' (보기)')
 Comment=SHADE01 지상국
-Exec=$RUNNER
+Exec=env SHADEX_ROLE=$ROLE $RUNNER
 Path=$ROOT
 Icon=$ICON
 Terminal=false

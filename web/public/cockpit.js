@@ -27,6 +27,8 @@ const pb = { on: false, t: 0, dur: 0, rate: 1, playing: false, last: 0, name: ''
 const D = () => (S.live ? (S.d || {}) : {});
 // SHADEX 데스크톱 앱 모드(?app=1) — 앱 전용 요소·타일 주소는 전부 이것으로 가른다. 웹은 그대로.
 const APP = new URLSearchParams(location.search).get('app') === '1';
+// ku·gram 의 보기 전용 앱 — rim3 가 공유로 보내 주는 것을 보기만 한다. 쓰기·링크 변경·하트비트 UI 를 아예 안 만든다.
+const VIEWER = APP && new URLSearchParams(location.search).get('role') === 'viewer';
 
 // ── 부품 — components/*/README.md 에서 옮긴 요약 ─────────────────────
 const BAYS = {
@@ -1533,7 +1535,7 @@ function pfLine(d) {
 
 async function pfRun() {
   if (pf.state === 'run') return;
-  if (!pfPw) { pfAsk(); return; }
+  if (!pfPw && !APP) { pfAsk(); return; }          // 앱(rim3 로컬 백엔드)은 암호가 없다
   Object.assign(pf, { state: 'run', groups: [], res: {}, prog: {}, verdict: null, error: null, open: null, bayLevel: {} });
   renderPf();
   try {
@@ -1852,7 +1854,9 @@ function tick() { const n = new Date(); txt('clk', `${String(n.getHours()).padSt
 tick(); setInterval(tick, 5000);
 renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
-if (location.hash === '#pf') document.querySelector('[data-t=pf]').click();
+// 웹에서는 점검 탭이 없다 (2026-10-16 제거) — 점검은 rim3 의 SHADEX 앱(마스터)에서만.
+if (!APP || VIEWER) document.querySelector('[data-t=pf]')?.remove();
+if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; else if (!$('pbSheet').hidden) pbSheet(false); else if (sel) selectBay(null); }
@@ -1865,7 +1869,7 @@ const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'V
 const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
 const LINK = { mode: 'auto', active: null, links: null };
 const MIS_STATE = { 3: '진행 중', 4: '일시정지' };
-const APP_ST = { hb: false, relay: false, push: 0, n: 0 };
+const APP_ST = { hb: false, relay: false, share: false, push: 0, n: 0 };
 const misApi = async (path, body) => {
   const r = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let j = null; try { j = await r.json(); } catch { /* 본문 없음 */ }
@@ -1919,14 +1923,16 @@ body.appmis .pane > :not(#misPane) { display: none; }
 .mk.sel b { box-shadow: 0 0 0 3px rgba(62,106,225,.3); }`;
   document.head.append(st);
 
-  const tb = document.createElement('button');
-  tb.dataset.t = 'mis'; tb.textContent = '미션';
-  $('tabs').append(tb);
-
-  $('stSat').insertAdjacentHTML('beforebegin',
-    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
-    '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
-    '<button class="pbbtn" id="relayBtn">중계</button>');
+  if (!VIEWER) {
+    const tb = document.createElement('button');
+    tb.dataset.t = 'mis'; tb.textContent = '미션';
+    $('tabs').append(tb);
+    $('stSat').insertAdjacentHTML('beforebegin',
+      '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
+      '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
+      '<button class="pbbtn" id="shareBtn">공유</button>' +
+      '<button class="pbbtn" id="relayBtn">중계</button>');
+  }
   $('stSat').insertAdjacentHTML('afterend',
     '<span class="st" id="errSt"><svg class="i"><use href="#i-pin"/></svg><span class="num" id="errV">—</span></span>' +
     '<span class="st off" id="linkSt"><svg class="i"><use id="linkUse" href="#i-wifi"/></svg>' +
@@ -1935,6 +1941,7 @@ body.appmis .pane > :not(#misPane) { display: none; }
     '<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16.3a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></symbol>' +
     '<symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 4v14"/><path d="M10.2 5.8L12 3l1.8 2.8z"/><circle cx="12" cy="19.5" r="1.8"/><path d="M12 14.5L7.5 12V9.5"/><rect x="6" y="7" width="3" height="2.5"/><path d="M12 11.5l4.5-2.5V7.5"/><circle cx="16.5" cy="6" r="1.5"/></symbol>');
   $('linkSt').addEventListener('click', async (e) => {
+    if (VIEWER) return;                  // 보기 전용 — 링크는 rim3 가 고른다
     const a = e.target.closest('#linkMenu a');
     if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
     $('linkMenu').hidden = true;
@@ -1943,11 +1950,18 @@ body.appmis .pane > :not(#misPane) { display: none; }
     appRender();
   });
   addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
-  $('relayBtn').addEventListener('click', async () => {
-    const r = await misApi('/api/relay', { on: !APP_ST.relay });
-    if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on;
-    appRender();
-  });
+  if (!VIEWER) {
+    $('relayBtn').addEventListener('click', async () => {
+      const r = await misApi('/api/relay', { on: !APP_ST.relay });
+      if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on;
+      appRender();
+    });
+    $('shareBtn').addEventListener('click', async () => {
+      const r = await misApi('/api/share', { on: !APP_ST.share });
+      if (r.status === 200 && r.j.share) APP_ST.share = !!r.j.share.on;
+      appRender();
+    });
+  }
 
   const p = document.createElement('div');
   p.id = 'misPane'; p.hidden = true;
@@ -2170,6 +2184,8 @@ async function linkPoll() {
 
 async function appPoll() {
   const n = APP_ST.n++;
+  if (VIEWER) { appRender(); return; }
+  try { const r = await misApi('/api/share'); if (r.j.share) APP_ST.share = !!r.j.share.on; } catch { /* 다음 주기 */ }
   try { APP_ST.hb = !!(await misApi('/api/hb')).j.sending; } catch { APP_ST.hb = false; }
   if (n % 3 === 0) {
     try { const r = await misApi('/api/relay'); if (typeof r.j.on === 'boolean') APP_ST.relay = r.j.on; } catch { /* 다음 주기 */ }
@@ -2179,11 +2195,15 @@ async function appPoll() {
 }
 
 function appRender() {
-  const dot = $('hbDot'); if (!dot) return;
-  dot.className = 'dot' + (APP_ST.hb ? ' on' : '');
-  $('relayBtn').classList.toggle('on', APP_ST.relay);
-  $('pushSt').hidden = !(APP_ST.push > 0);
-  txt('pushN', String(APP_ST.push));
+  if (!$('linkSt')) return;
+  const dot = $('hbDot');
+  if (dot) {
+    dot.className = 'dot' + (APP_ST.hb ? ' on' : '');
+    $('relayBtn').classList.toggle('on', APP_ST.relay);
+    $('shareBtn').classList.toggle('on', APP_ST.share);
+    $('pushSt').hidden = !(APP_ST.push > 0);
+    txt('pushN', String(APP_ST.push));
+  }
   const d = S.d || {};
   txt('sat', d.sats == null ? '—' : String(d.sats));   // 앱 모드는 위성·오차를 따로 보인다
   txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');

@@ -938,6 +938,9 @@ class State:
 
 # 이 로컬 포트로 받은 것은 ELRS 다 — shadex-link 가 백팩 하행을 여기로 넘긴다.
 ELRS_PORTS = {int(p) for p in os.environ.get('LIVE_ELRS_PORTS', '14552').split(',') if p.strip()}
+# 받을 송신자 IP (쉼표). 비우면 누구에게서나. ku·gram 의 보기 전용 트래커는 rim3 하나만 받는다 —
+# 다른 기기가 가짜 텔레메트리를 밀어 넣지 못하게 (2026-10-16).
+ALLOW_SRC = {x.strip() for x in os.environ.get('LIVE_ALLOW_SRC', '').split(',') if x.strip()}
 
 
 def _link_kind(src, port=None):
@@ -1410,6 +1413,8 @@ def receiver(sock, st, alive=None):
         except OSError:
             # 소켓이 닫혔다(은퇴) — 스레드도 같이 끝난다. 그래야 fd 가 풀린다.
             return
+        if ALLOW_SRC and addr[0] not in ALLOW_SRC:
+            continue
         if not data:
             continue
         kind = _link_kind(addr, lport)

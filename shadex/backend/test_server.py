@@ -284,3 +284,34 @@ def test_linkctl_tracker_down_still_selects(env, linksvc):
     env.ctx.tracker = 'http://127.0.0.1:1'
     code, body = post(env.base + '/api/linkctl', b'{"mode":"USB"}')
     assert code == 200 and json.loads(body)['mode'] == 'USB'
+
+
+# ---------- viewer (ku·gram) — 기체로 가는 길이 없어야 한다 ----------
+
+@pytest.fixture
+def viewer(tmp_path, tracker):
+    static = tmp_path / 'pub'
+    static.mkdir()
+    (static / 'cockpit.html').write_text('<html>cockpit</html>')
+    sent, runs = [], []
+    ctx = S.Ctx(static=static, tracker=tracker, hb_send=lambda: sent.append(1), cache=tmp_path / 'tiles',
+                fetch=lambda url: b'', run=lambda a, timeout=10: runs.append(a) or (0, ''),
+                linkctl='http://127.0.0.1:1', role='viewer')
+    srv = serve(S.make_server(ctx, '127.0.0.1', 0))
+    yield type('V', (), dict(base=f'http://127.0.0.1:{srv.server_address[1]}', ctx=ctx, sent=sent, runs=runs))
+    srv.shutdown()
+
+
+def test_viewer_blocks_every_write_and_fc_path(viewer):
+    assert json.loads(get(viewer.base + '/api/role')[1]) == {'role': 'viewer'}
+    assert viewer.ctx.mission is None                       # 미션 서비스(FC 연결) 자체를 안 만든다
+    for path in ('/api/alive', '/api/mission/upload', '/api/mission/check', '/api/missions/save',
+                 '/api/linkctl', '/api/share', '/api/relay', '/api/preflight/stream?t=3'):
+        assert post(viewer.base + path, b'{"items":[],"on":true,"mode":"USB"}')[0] == 403, path
+    for path in ('/api/mission', '/api/missions', '/api/hb', '/api/relay', '/api/share', '/api/push'):
+        assert get(viewer.base + path)[0] == 403, path
+    assert viewer.sent == [] and viewer.runs == []           # 하트비트도 systemctl 도 한 번도 안 불렸다
+    # 보는 것은 된다
+    assert get(viewer.base + '/cockpit')[0] == 200
+    st = json.loads(get(viewer.base + '/api/linkctl')[1])
+    assert st['mode'] == 'view'

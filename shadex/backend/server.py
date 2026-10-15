@@ -143,7 +143,10 @@ class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
                  hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
-                 linkctl='http://127.0.0.1:4590'):
+                 linkctl='http://127.0.0.1:4590', role='master'):
+        # role: master = rim3 (FC 와 양방향) · viewer = ku·gram (rim3 가 보내 주는 것을 보기만).
+        # 🔴 viewer 는 하트비트·미션 쓰기·FC 읽기·링크 변경·공유·중계·점검을 전부 막는다 — 기체로 가는 길이 없다.
+        self.role = role
         self.static = Path(static).resolve()
         self.tracker = tracker.rstrip('/')
         self.linkctl = linkctl.rstrip('/')
@@ -154,7 +157,7 @@ class Ctx:
         self.preflight_cmd = preflight_cmd or (
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
         self.pf_lock = threading.Lock()
-        if mission is None:
+        if mission is None and role == 'master':
             from mission import MissionService
             mission = MissionService(tracker=self.tracker)
         self.mission = mission
@@ -208,10 +211,10 @@ def make_handler(ctx):
                 return self._send(503, {'error': 'tracker unavailable'})
             self._send(r[0], r[1], r[2])
 
-        def _linkctl(self, body=None):
-            """링크 서비스 GET /state · POST /select 를 그대로 전한다. 없으면 503."""
+        def _linkctl(self, body=None, post_path='/select'):
+            """링크 서비스 GET /state · POST /select·/share 를 그대로 전한다. 없으면 503."""
             req = urllib.request.Request(
-                ctx.linkctl + ('/state' if body is None else '/select'), data=body,
+                ctx.linkctl + ('/state' if body is None else post_path), data=body,
                 method='GET' if body is None else 'POST',
                 headers={'Content-Type': 'application/json'})
             try:
@@ -221,7 +224,7 @@ def make_handler(ctx):
                 code, data = e.code, e.read()
             except Exception:
                 return self._send(503, {'error': 'link service unavailable'})
-            if body is not None and code == 200:
+            if body is not None and code == 200 and post_path == '/select':
                 # 트래커 화면 경로도 같은 값으로 — 보이는 링크와 명령이 나가는 링크를 맞춘다
                 try:
                     mode = json.loads(data)['mode']
@@ -230,6 +233,18 @@ def make_handler(ctx):
                 except (ValueError, KeyError, TypeError):
                     pass
             self._send(code, data)
+
+        def _viewer_link(self):
+            """viewer: rim3 가 보내 준 원본을 트래커가 받은 포트로 USB/ELRS 를 가른다 — 읽기만."""
+            r = self._tracker('/api/state?track=0')
+            try:
+                d = json.loads(r[1]) if r and r[0] == 200 else {}
+            except ValueError:
+                d = {}
+            links = {k: {'up': (d.get('links') or {}).get(k) is not None and (d.get('links') or {}).get(k) < 3,
+                         'age': (d.get('links') or {}).get(k)} for k in ('USB', 'ELRS')}
+            return self._send(200, {'mode': 'view', 'active': d.get('link') if d.get('live') else None,
+                                    'links': links})
 
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
@@ -305,6 +320,15 @@ def make_handler(ctx):
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
             p = u.path
+            if p == '/api/role':
+                return self._send(200, {'role': ctx.role})
+            if ctx.role != 'master':
+                if p == '/api/linkctl':
+                    return self._viewer_link()
+                if p in VIEWER_BLOCK_GET or p.startswith('/api/mission'):
+                    return self._send(403, {'error': 'viewer'})
+            if p == '/api/share':
+                return self._linkctl()
             if p == '/api/hb':
                 age = ctx.hb.age()
                 return self._send(200, {'sending': ctx.hb.sending(),
@@ -340,6 +364,14 @@ def make_handler(ctx):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
+            if ctx.role != 'master':
+                self._body()
+                return self._send(403, {'error': 'viewer'})   # 보기 전용 — 어떤 쓰기도 받지 않는다
+            if u.path == '/api/share':
+                d = self._json()
+                if d is None or not isinstance(d.get('on'), bool):
+                    return self._send(400, {'error': 'need {"on":bool}'})
+                return self._linkctl(json.dumps({'on': d['on']}).encode(), '/share')
             if u.path == '/api/alive':
                 self._body()
                 ctx.hb.alive()
@@ -375,6 +407,9 @@ def make_handler(ctx):
     return H
 
 
+VIEWER_BLOCK_GET = {'/api/hb', '/api/relay', '/api/share', '/api/push'}
+
+
 def make_server(ctx, host='127.0.0.1', port=4500):
     srv = ThreadingHTTPServer((host, port), make_handler(ctx))
     srv.daemon_threads = True
@@ -385,16 +420,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=4500)
     ap.add_argument('--cache', default=str(DEFAULT_CACHE))
-    ap.add_argument('--tracker', default='http://127.0.0.1:4400')
+    ap.add_argument('--tracker', default=os.environ.get('SHADEX_TRACKER', 'http://127.0.0.1:4400'))
     ap.add_argument('--hb-port', type=int, default=14561)
     ap.add_argument('--linkctl', default='http://127.0.0.1:4590')
+    ap.add_argument('--role', choices=('master', 'viewer'), default=os.environ.get('SHADEX_ROLE', 'master'))
     a = ap.parse_args()
-    ctx = Ctx(tracker=a.tracker, cache=a.cache, hb_send=udp_gcs_sender('127.0.0.1', a.hb_port),
-              linkctl=a.linkctl)
+    viewer = a.role == 'viewer'
+    ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl, role=a.role,
+              hb_send=None if viewer else udp_gcs_sender('127.0.0.1', a.hb_port))
     stop = threading.Event()
-    threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
+    if not viewer:                       # 🔴 viewer 는 지상국 하트비트 스레드 자체가 없다
+        threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
     srv = make_server(ctx, '127.0.0.1', a.port)
-    print(f'SHADEX backend http://127.0.0.1:{a.port}', flush=True)
+    print(f'SHADEX backend http://127.0.0.1:{a.port} ({a.role})', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

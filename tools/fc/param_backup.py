@@ -88,7 +88,7 @@ def fmt(value, ptype):
 
 
 def main():
-    conn = os.environ.get('FC_CONN', 'udpout:100.117.47.105:14550')
+    conn = os.environ.get('FC_CONN', 'udpout:127.0.0.1:14550')
     if len(sys.argv) > 1:
         out = sys.argv[1]
     else:

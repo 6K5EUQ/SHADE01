@@ -281,12 +281,50 @@ class TestSelect(Rig):
         self.assertEqual(st['links']['ELRS'], {'up': False, 'age': None})
         self.assertEqual(st['active'], 'USB')
 
+    def test_pinned_dead_5s_falls_back_then_returns(self):
+        self.svc.select('USB')
+        self.clock.t += sl.FALLBACK_SEC + 0.5
+        self.alive('ELRS')
+        st = self.svc.state()
+        self.assertEqual((st['mode'], st['active'], st['fallback']), ('USB', 'ELRS', True))
+        self.up(self.cli_app, self.app_in, self.gcs_app.mission_request_list(1, 1))
+        self.assertEqual(types(self.drain(self.backpack)), ['MISSION_REQUEST_LIST'])
+        self.assertEqual(self.drain(self.bridge), [])
+        self.alive('USB')                                        # 고정한 USB 가 살아나면 되돌아온다
+        st = self.svc.state()
+        self.assertEqual((st['mode'], st['active'], st['fallback']), ('USB', 'USB', False))
+
+    def test_share_off_sends_nothing_on_sends_raw(self):
+        rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(0.3)
+        rx2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx2.bind(('127.0.0.1', 0)); rx2.settimeout(0.3)
+        self.svc.share_targets = ['127.0.0.1']
+        self.svc.share_ports = {'USB': rx.getsockname()[1], 'ELRS': rx2.getsockname()[1]}
+        self.alive('USB')                                        # 공유 꺼짐 → 아무것도 안 간다
+        with self.assertRaises(socket.timeout):
+            rx.recvfrom(4096)
+        self.svc.set_share(True)
+        self.assertTrue(self.svc.state()['share']['on'])
+        self.alive('USB'); self.alive('ELRS')
+        self.assertTrue(rx.recvfrom(4096)[0])                    # USB 원본 → USB 포트
+        self.assertTrue(rx2.recvfrom(4096)[0])                   # ELRS 원본 → ELRS 포트
+        self.svc.set_share(False)
+        while True:
+            try:
+                rx.recvfrom(4096)
+            except socket.timeout:
+                break
+        self.alive('USB')
+        with self.assertRaises(socket.timeout):
+            rx.recvfrom(4096)
+        rx.close(); rx2.close()
+
     def test_state_shape_and_bad_mode(self):
         self.clock.t += 1.25
         st = self.svc.state()
-        self.assertEqual(st, {'mode': 'auto', 'active': 'USB',
+        self.assertEqual(st, {'mode': 'auto', 'active': 'USB', 'fallback': False,
                               'links': {'USB': {'up': True, 'age': 1.2},
-                                        'ELRS': {'up': True, 'age': 1.2}}})
+                                        'ELRS': {'up': True, 'age': 1.2}},
+                              'share': {'on': False, 'targets': []}})
         for bad in ('usb', 'Pi', None, ''):
             with self.assertRaises(ValueError):
                 self.svc.select(bad)

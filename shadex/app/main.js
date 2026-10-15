@@ -8,13 +8,46 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const REPO = path.resolve(__dirname, '..', '..');
 const PYTHON = path.join(os.homedir(), 'SHADE01', '.venv', 'bin', 'python');
 const SERVER = path.join(os.homedir(), 'SHADE01', 'shadex', 'backend', 'server.py');
+const TRACKER = path.join(os.homedir(), 'SHADE01', 'web', 'live', 'mav_live.py');
+// master = rim3 (FC 와 양방향). viewer = ku·gram — rim3 가 공유로 보내 주는 MAVLink 원본을 받아 보기만 한다.
+// 🔴 viewer 는 기체로 가는 길이 없다: 하트비트·미션 쓰기·링크 변경을 백엔드가 전부 막고, 트래커는 받기만 한다.
+const ROLE = process.env.SHADEX_ROLE === 'viewer' ? 'viewer' : 'master';
+const RIM3 = process.env.SHADEX_MASTER_IP || '100.117.47.105';
+const VIEW_HTTP = 4420;
 
 let backend = null;
+let tracker = null;
 let win = null;
 let closing = false;
 
+function tailscaleIp() {
+  try {
+    return require('child_process').execFileSync('tailscale', ['ip', '-4'], { encoding: 'utf8' }).trim().split('\n')[0];
+  } catch (_) {
+    return null;
+  }
+}
+
+function startTracker() {
+  // 보기 전용 트래커: 이 PC 의 Tailscale 주소 14551(USB)·14552(ELRS)에서 rim3 가 보낸 것만 받는다.
+  const ip = tailscaleIp();
+  if (!ip) {
+    dialog.showErrorBox('SHADEX', 'Tailscale 주소를 못 찾았다 — rim3 공유를 받을 수 없다');
+    return;
+  }
+  tracker = spawn(PYTHON, [TRACKER, '--http', String(VIEW_HTTP), '--listen', `${ip}:14551`, '--listen', `${ip}:14552`], {
+    cwd: REPO,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    env: { ...process.env, LIVE_ALLOW_SRC: RIM3, LIVE_BACKPACK_AUTOBIND: '0', LIVE_ELRS_PORTS: '14552' },
+  });
+}
+
 function startBackend() {
-  backend = spawn(PYTHON, [SERVER], { cwd: REPO, stdio: ['ignore', 'inherit', 'inherit'] });
+  if (ROLE === 'viewer') startTracker();
+  const env = ROLE === 'viewer'
+    ? { ...process.env, SHADEX_ROLE: 'viewer', SHADEX_TRACKER: `http://127.0.0.1:${VIEW_HTTP}` }
+    : { ...process.env, SHADEX_ROLE: 'master' };
+  backend = spawn(PYTHON, [SERVER], { cwd: REPO, stdio: ['ignore', 'inherit', 'inherit'], env });
   backend.on('exit', (code) => {
     backend = null;
     if (!closing) {
@@ -26,13 +59,14 @@ function startBackend() {
 
 function stopBackend() {
   if (backend) backend.kill('SIGTERM');
+  if (tracker) tracker.kill('SIGTERM');
 }
 
 async function waitBackend(timeoutMs = 15000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
-      const r = await fetch(`${BASE}/api/hb`);
+      const r = await fetch(`${BASE}/api/role`);
       if (r.ok) return true;
     } catch (_) { /* 아직 안 떴다 */ }
     await new Promise((r) => setTimeout(r, 300));
@@ -57,12 +91,12 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   win.setMenuBarVisibility(false);
-  win.loadURL(`${BASE}/cockpit?app=1`);
+  win.loadURL(`${BASE}/cockpit?app=1${ROLE === 'viewer' ? '&role=viewer' : ''}`);
 
   win.on('close', async (e) => {
     if (closing) return;
     e.preventDefault();
-    if (await isArmed()) {
+    if (ROLE === 'master' && await isArmed()) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
         buttons: ['취소', '닫기'],
