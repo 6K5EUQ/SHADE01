@@ -11,9 +11,15 @@
    (앱이 꺼지면 아무도 안 보내서, 비행 중이면 COM_DL_LOSS_T 뒤 RTL — 의도된 동작).
    링크마다 1 Hz 로 보내는 것은 백팩·브리지가 「말을 건 곳」을 배우게 하는 깨우기 패킷뿐이다.
 
-상행(14561·14571 → 활성 링크 전부)은 프레임 단위로 파싱해 미션 잠금을 건다:
-MISSION_REQUEST_LIST·MISSION_COUNT 를 보낸 클라이언트가 잠금을 잡고, 그동안 다른
-클라이언트의 MISSION_* 프레임은 버린다. 미션이 아닌 프레임은 그대로 통과한다.
+상행(14561·14571)은 프레임 단위로 파싱한다:
+  - HEARTBEAT 는 활성 링크 전부로, 그 밖의 프레임은 **선택된 링크 하나**로만 보낸다
+    (같은 명령이 두 링크로 가 미션 응답이 겹치는 것을 막는다).
+    선택: auto(기본 — USB 가 살아 있으면 USB, 아니면 ELRS) · USB · ELRS.
+    「살아 있음」= 그 링크에서 최근 ALIVE_SEC 초 안에 바이트를 받았다.
+    고정한 링크가 죽어 있으면 명령은 버리고 로그를 남긴다 — 다른 링크로 몰래 돌리지 않는다.
+  - 미션 잠금: MISSION_REQUEST_LIST·MISSION_COUNT 를 보낸 클라이언트가 잠금을 잡고, 그동안
+    다른 클라이언트의 MISSION_* 프레임은 버린다.
+선택은 제어 HTTP(127.0.0.1:4590 — GET /state, POST /select {"mode":...})로 바꾼다.
 
     .venv/bin/python shadex/link/shadex_link.py
     SHADEX_LINK_WAKE=raw .venv/bin/python shadex/link/shadex_link.py --pi 192.168.1.50:14550
@@ -28,6 +34,7 @@ import sys
 import threading
 import time
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # mavutil 은 이 변수가 없으면 MAVLink1 전용 모듈을 고른다 — 0xFD 프레임을 못 읽는다.
 os.environ.setdefault('MAVLINK20', '1')
@@ -42,6 +49,11 @@ READ_CHUNK = 4096
 WAKE_SEC = 1.0          # 깨우기 주기. 브리지 PEER_TIMEOUT(30초)·백팩 모두 넉넉히 넘는다
 WATCH_SEC = 3.0         # 백팩 AP 를 다시 보는 주기
 LOCK_SEC = 10.0         # 미션 잠금 유지 시간 (잠금을 쥔 쪽의 마지막 미션 프레임 기준)
+ALIVE_SEC = 3.0         # 링크 「살아 있음」 — 이 안에 그 링크에서 바이트를 받았다
+DROP_LOG_SEC = 5.0      # 링크가 없어 버린 명령의 로그 간격
+
+MODES = ('auto', 'USB', 'ELRS')
+MSG_HEARTBEAT = MAV.MAVLINK_MSG_ID_HEARTBEAT
 
 MSG_MISSION_ACK = MAV.MAVLINK_MSG_ID_MISSION_ACK
 LOCK_START = {MAV.MAVLINK_MSG_ID_MISSION_REQUEST_LIST, MAV.MAVLINK_MSG_ID_MISSION_COUNT}
@@ -143,6 +155,7 @@ class Link:
         self.sock = None
         self.dest = None                 # 상행·깨우기를 보낼 곳
         self.last_wake = -1e9
+        self.last_rx = None              # 이 링크에서 마지막으로 받은 시각 (서비스 시계)
 
     @property
     def active(self):
@@ -239,6 +252,7 @@ class ElrsLink(Link):
             log('링크 사라짐 ELRS %s:%d' % (self.cur[0], self.cur[2]))
             self.cur = None
             self.dest = None
+            self.last_rx = None
         if want is None:
             return
         addr, listen, send = want
@@ -350,7 +364,51 @@ class Service:
             self.cparsers[name] = _parser()
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # 소켓 없는 소비자(트래커)용
         self.dparsers = {}               # 잠금 중에만 하행을 파싱한다 (ACK 를 찾으려고)
-        self.stats = {'down': 0, 'up': 0, 'dropped': 0}
+        self.stats = {'down': 0, 'up': 0, 'dropped': 0, 'nolink': 0}
+        self.mode = 'auto'               # 제어 HTTP 스레드가 바꾼다 (문자열 대입 하나라 락 없음)
+        self.last_drop_log = -1e9
+
+    # ── 링크 선택 ──
+    def _link(self, kind):
+        for link in self.links:
+            if link.kind == kind:
+                return link
+        return None
+
+    def _alive(self, link, now):
+        return (link is not None and link.active and link.last_rx is not None
+                and now - link.last_rx < ALIVE_SEC)
+
+    def selected(self, now=None):
+        """명령(하트비트가 아닌 프레임)이 나갈 링크. 없으면 None."""
+        now = self.clock() if now is None else now
+        mode = self.mode
+        if mode == 'auto':
+            for kind in ('USB', 'ELRS'):
+                link = self._link(kind)
+                if self._alive(link, now):
+                    return link
+            return None
+        link = self._link(mode)
+        return link if self._alive(link, now) else None
+
+    def select(self, mode):
+        if mode not in MODES:
+            raise ValueError('mode 는 %s 중 하나다' % '|'.join(MODES))
+        if mode != self.mode:
+            log('링크 선택 %s → %s' % (self.mode, mode))
+        self.mode = mode
+
+    def state(self):
+        now = self.clock()
+        links = {}
+        for kind in ('USB', 'ELRS'):
+            link = self._link(kind)
+            t = link.last_rx if link is not None and link.active else None
+            links[kind] = {'up': self._alive(link, now),
+                           'age': None if t is None else round(now - t, 1)}
+        sel = self.selected(now)
+        return {'mode': self.mode, 'active': sel.kind if sel else None, 'links': links}
 
     def _to_consumer(self, name, data):
         addr = self.consumers.get(name)
@@ -364,6 +422,7 @@ class Service:
 
     def _downlink(self, link, data):
         self.stats['down'] += 1
+        link.last_rx = self.clock()
         for name in link.consumers:
             self._to_consumer(name, data)
         if self.lock.held():
@@ -375,18 +434,36 @@ class Service:
             self.dparsers.clear()
 
     def _uplink(self, client, data):
-        keep = []
+        # 하트비트는 활성 링크 전부 — 앱의 GCS 하트비트가 USB·ELRS 양쪽으로 간다.
+        # 나머지는 선택된 링크 하나로만. 선택된 링크는 datagram 을 순서 그대로 받는다.
+        sel = self.selected()
+        keep, hbs, nolink = [], [], 0
         for m, raw in frames(self.cparsers[client], data):
-            if m is None or self.lock.uplink(client, m):
-                keep.append(raw)
-            else:
+            if m is not None and m.get_msgId() == MSG_HEARTBEAT:
+                hbs.append(raw)
+            elif sel is None:
+                nolink += 1              # 잠금보다 먼저 버린다 — 안 나간 프레임이 잠금을 잡으면 안 된다
+                continue
+            elif m is not None and not self.lock.uplink(client, m):
                 self.stats['dropped'] += 1
+                continue
+            keep.append(raw)
+        if nolink:
+            self.stats['nolink'] += nolink
+            now = self.clock()
+            if now - self.last_drop_log >= DROP_LOG_SEC:
+                self.last_drop_log = now
+                log('명령 버림 %s %d프레임 — 선택 %s 링크가 죽어 있다 (누적 %d)'
+                    % (client, nolink, self.mode, self.stats['nolink']))
         if not keep:
             return
-        out = b''.join(keep)
         self.stats['up'] += 1
+        hb = b''.join(hbs)
         for link in self.links:
-            link.send(out)               # 활성 링크 전부 — 앱의 GCS 하트비트가 USB·ELRS 양쪽으로 간다
+            if link is sel:
+                link.send(b''.join(keep))
+            elif hb:
+                link.send(hb)
 
     def step(self, timeout=0.2):
         now = self.clock()
@@ -427,6 +504,43 @@ class Service:
         self.out.close()
 
 
+# ── 제어 HTTP (127.0.0.1:4590) ─────────────────────────────────────────
+def make_ctl_server(svc, addr):
+    """GET /state · POST /select {"mode":"auto|USB|ELRS"} → 둘 다 svc.state()."""
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, d):
+            body = json.dumps(d, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.split('?')[0] == '/state':
+                return self._send(200, svc.state())
+            self._send(404, {'error': 'not found'})
+
+        def do_POST(self):
+            if self.path.split('?')[0] != '/select':
+                return self._send(404, {'error': 'not found'})
+            n = int(self.headers.get('Content-Length') or 0)
+            try:
+                d = json.loads(self.rfile.read(n) or b'{}')
+                svc.select(d['mode'])
+            except (ValueError, KeyError, TypeError):
+                return self._send(400, {'error': 'need {"mode":"%s"}' % '|'.join(MODES)})
+            self._send(200, svc.state())
+
+    srv = ThreadingHTTPServer(addr, H)
+    srv.daemon_threads = True
+    return srv
+
+
 def _watch_loop(elrs):
     while True:
         try:
@@ -455,6 +569,8 @@ def main(argv=None):
     ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', '127.0.0.1:14570'))
     ap.add_argument('--qgc-in', default=env('SHADEX_LINK_QGC_IN', '127.0.0.1:14571'))
     ap.add_argument('--lock-sec', type=float, default=float(env('SHADEX_LINK_LOCK_SEC', LOCK_SEC)))
+    ap.add_argument('--ctl', default=env('SHADEX_LINK_CTL', '127.0.0.1:4590'),
+                    help="링크 선택 제어 HTTP. 'off' 면 끈다")
     a = ap.parse_args(argv)
 
     links = []
@@ -482,6 +598,10 @@ def main(argv=None):
            ' '.join('%s=%s:%d' % (k, v[0], v[1]) for k, v in clients.items())))
     if elrs is not None:
         threading.Thread(target=_watch_loop, args=(elrs,), daemon=True).start()
+    ctl = hostport(a.ctl)
+    if ctl:
+        threading.Thread(target=make_ctl_server(svc, ctl).serve_forever, daemon=True).start()
+        log('링크 선택 %s · 제어 http://%s:%d' % (svc.mode, ctl[0], ctl[1]))
     try:
         while True:
             svc.step()

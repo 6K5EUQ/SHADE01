@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """SHADEX 로컬 백엔드 — 127.0.0.1:4500 만 바인딩.
 
-정적 파일(web/public)·트래커 프록시·GCS 하트비트·점검 스트림·중계 버튼·타일 캐시·미션(mission.py).
+정적 파일(web/public)·트래커 프록시·GCS 하트비트·점검 스트림·중계 버튼·타일 캐시·미션(mission.py)·
+링크 선택(/api/linkctl → 링크 서비스 127.0.0.1:4590).
 """
 import argparse
 import json
@@ -141,9 +142,11 @@ def get_tile(cache, z, x, y, fetch=http_fetch):
 class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
                  hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
-                 fetch=http_fetch, run=_run, preflight_cmd=None, mission=None):
+                 fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
+                 linkctl='http://127.0.0.1:4590'):
         self.static = Path(static).resolve()
         self.tracker = tracker.rstrip('/')
+        self.linkctl = linkctl.rstrip('/')
         self.hb = Heartbeat(hb_send or (lambda: None), clock)
         self.cache = Path(cache)
         self.fetch = fetch
@@ -204,6 +207,29 @@ def make_handler(ctx):
             if r is None:
                 return self._send(503, {'error': 'tracker unavailable'})
             self._send(r[0], r[1], r[2])
+
+        def _linkctl(self, body=None):
+            """링크 서비스 GET /state · POST /select 를 그대로 전한다. 없으면 503."""
+            req = urllib.request.Request(
+                ctx.linkctl + ('/state' if body is None else '/select'), data=body,
+                method='GET' if body is None else 'POST',
+                headers={'Content-Type': 'application/json'})
+            try:
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    code, data = r.status, r.read()
+            except urllib.error.HTTPError as e:
+                code, data = e.code, e.read()
+            except Exception:
+                return self._send(503, {'error': 'link service unavailable'})
+            if body is not None and code == 200:
+                # 트래커 화면 경로도 같은 값으로 — 보이는 링크와 명령이 나가는 링크를 맞춘다
+                try:
+                    mode = json.loads(data)['mode']
+                    if self._tracker('/api/link?pin=' + urllib.parse.quote(mode)) is None:
+                        print('linkctl: tracker pin failed', file=sys.stderr)
+                except (ValueError, KeyError, TypeError):
+                    pass
+            self._send(code, data)
 
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
@@ -298,6 +324,8 @@ def make_handler(ctx):
             if p.startswith('/api/missions/'):
                 name = urllib.parse.unquote(p[len('/api/missions/'):])
                 return self._send(*ctx.mission.load_mission(name))
+            if p == '/api/linkctl':
+                return self._linkctl()
             if p == '/api/push':
                 return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
@@ -328,6 +356,11 @@ def make_handler(ctx):
                 if u.path == '/api/mission/upload':
                     return self._send(*ctx.mission.upload(d['items'], d.get('name')))
                 return self._send(*ctx.mission.save_mission(d.get('name'), d['items']))
+            if u.path == '/api/linkctl':
+                d = self._json()
+                if d is None or d.get('mode') not in ('auto', 'USB', 'ELRS'):
+                    return self._send(400, {'error': 'need {"mode":"auto|USB|ELRS"}'})
+                return self._linkctl(json.dumps({'mode': d['mode']}).encode())
             if u.path == '/api/relay':
                 try:
                     on = bool(json.loads(self._body() or b'{}')['on'])
@@ -354,8 +387,10 @@ def main():
     ap.add_argument('--cache', default=str(DEFAULT_CACHE))
     ap.add_argument('--tracker', default='http://127.0.0.1:4400')
     ap.add_argument('--hb-port', type=int, default=14561)
+    ap.add_argument('--linkctl', default='http://127.0.0.1:4590')
     a = ap.parse_args()
-    ctx = Ctx(tracker=a.tracker, cache=a.cache, hb_send=udp_gcs_sender('127.0.0.1', a.hb_port))
+    ctx = Ctx(tracker=a.tracker, cache=a.cache, hb_send=udp_gcs_sender('127.0.0.1', a.hb_port),
+              linkctl=a.linkctl)
     stop = threading.Event()
     threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
     srv = make_server(ctx, '127.0.0.1', a.port)

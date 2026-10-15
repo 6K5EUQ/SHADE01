@@ -25,14 +25,22 @@ def serve(srv):
     return srv
 
 
+PINS = []          # 가짜 트래커가 받은 /api/link 요청
+
+
 @pytest.fixture
 def tracker():
+    PINS.clear()
+
     class T(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_GET(self):
-            if self.path.startswith('/api/logs'):
+            if self.path.startswith('/api/link?'):
+                PINS.append(self.path)
+                body = {'pin': None, 'link': 'USB'}
+            elif self.path.startswith('/api/logs'):
                 body = {'logs': [{'name': 'a.ulg'}, {'name': 'b.ulg'}]}
             elif self.path == '/api/live/state':
                 body = {'d': {'armed': False}}
@@ -73,7 +81,8 @@ def env(tmp_path, tracker):
     ctx = S.Ctx(static=static, tracker=tracker, hb_send=lambda: sent.append(1), clock=clock,
                 cache=tmp_path / 'tiles', fetch=lambda url: b'', run=run,
                 preflight_cmd=lambda t: [sys.executable, '-c',
-                                         'import time;print("{\\"a\\":1}",flush=True);time.sleep(0.5);print("{\\"b\\":2}")'])
+                                         'import time;print("{\\"a\\":1}",flush=True);time.sleep(0.5);print("{\\"b\\":2}")'],
+                linkctl='http://127.0.0.1:1')
     srv = serve(S.make_server(ctx, '127.0.0.1', 0))
     base = f'http://127.0.0.1:{srv.server_address[1]}'
     yield type('E', (), dict(base=base, ctx=ctx, clock=clock, sent=sent, runs=runs, state=state,
@@ -205,3 +214,73 @@ def test_preflight_stream_and_409(env):
     finally:
         env.ctx.pf_lock.release()
     assert post(env.base + '/api/preflight/stream?t=abc')[0] == 400
+
+
+@pytest.fixture
+def linksvc():
+    """가짜 링크 서비스 — GET /state · POST /select (실제 4590 은 안 건드린다)."""
+    st = {'mode': 'auto'}
+
+    def state():
+        return {'mode': st['mode'], 'active': 'ELRS' if st['mode'] == 'ELRS' else 'USB',
+                'links': {'USB': {'up': True, 'age': 0.1}, 'ELRS': {'up': True, 'age': 0.2}}}
+
+    class L(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _reply(self, code, d):
+            b = json.dumps(d).encode()
+            self.send_response(code)
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            if self.path == '/state':
+                return self._reply(200, state())
+            self._reply(404, {})
+
+        def do_POST(self):
+            d = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if self.path != '/select' or d.get('mode') not in ('auto', 'USB', 'ELRS'):
+                return self._reply(400, {'error': 'bad'})
+            st['mode'] = d['mode']
+            self._reply(200, state())
+
+    srv = serve(ThreadingHTTPServer(('127.0.0.1', 0), L))
+    yield f'http://127.0.0.1:{srv.server_address[1]}'
+    srv.shutdown()
+
+
+def test_linkctl_unavailable(env):
+    assert get(env.base + '/api/linkctl')[0] == 503
+    assert post(env.base + '/api/linkctl', b'{"mode":"USB"}')[0] == 503
+    assert PINS == []
+
+
+def test_linkctl_proxy_and_tracker_pin(env, linksvc):
+    env.ctx.linkctl = linksvc
+    code, body = get(env.base + '/api/linkctl')
+    d = json.loads(body)
+    assert code == 200 and d['mode'] == 'auto' and d['active'] == 'USB'
+    assert set(d['links']) == {'USB', 'ELRS'}
+
+    code, body = post(env.base + '/api/linkctl', b'{"mode":"ELRS"}')
+    assert code == 200 and json.loads(body)['mode'] == 'ELRS'
+    assert PINS == ['/api/link?pin=ELRS']
+    assert json.loads(get(env.base + '/api/linkctl')[1])['active'] == 'ELRS'
+
+    post(env.base + '/api/linkctl', b'{"mode":"auto"}')
+    assert PINS[-1] == '/api/link?pin=auto'
+
+    for bad in (b'{"mode":"usb"}', b'{}', b'nope', b'{"mode":null}'):
+        assert post(env.base + '/api/linkctl', bad)[0] == 400
+    assert len(PINS) == 2
+
+
+def test_linkctl_tracker_down_still_selects(env, linksvc):
+    env.ctx.linkctl = linksvc
+    env.ctx.tracker = 'http://127.0.0.1:1'
+    code, body = post(env.base + '/api/linkctl', b'{"mode":"USB"}')
+    assert code == 200 and json.loads(body)['mode'] == 'USB'

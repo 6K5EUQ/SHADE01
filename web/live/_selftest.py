@@ -42,12 +42,12 @@ def t_arbitration():
     st.touch(('127.0.0.1', 14550), 1, 'USB')
     check('USB 만 → USB', st.active_link(), 'USB')
     st.touch(('10.0.0.1', 14555), 1, 'ELRS')
-    # 🔴 2026-09-11 에 뒤집었다 — 날 때 쓰는 링크를 지상에서도 본다.
-    check('둘 다 → ELRS 우선', st.active_link(), 'ELRS')
-    st.link_seen['ELRS'] = time.monotonic() - 5.0
-    check('ELRS 조용 → USB 로 폴백', st.active_link(), 'USB')
-    st.touch(('10.0.0.1', 14555), 1, 'ELRS')
-    check('ELRS 복귀 → 다시 ELRS', st.active_link(), 'ELRS')
+    # 🔴 2026-10-16 사용자 결정 — 둘 다 살아 있으면 USB.
+    check('둘 다 → USB 우선', st.active_link(), 'USB')
+    st.link_seen['USB'] = time.monotonic() - 5.0
+    check('USB 조용 → ELRS 로 폴백', st.active_link(), 'ELRS')
+    st.touch(('127.0.0.1', 14550), 1, 'USB')
+    check('USB 복귀 → 다시 USB', st.active_link(), 'USB')
     st.link_seen['ELRS'] = time.monotonic() - 50.0
     st.link_seen['USB'] = time.monotonic() - 9.0
     check('둘 다 조용 → 마지막에 말한 쪽', st.active_link(), 'USB')

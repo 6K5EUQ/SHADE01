@@ -5,11 +5,14 @@
 🔴 14550·14551 을 바인딩하지 않는다 (실제 브리지·트래커 자리). 포트는 전부 커널이 주는 빈 포트다.
 """
 
+import json
 import os
 import socket
 import sys
-import time
+import threading
 import unittest
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -99,6 +102,19 @@ class Rig(unittest.TestCase):
         self.fc = Enc(1, 1)
         self.gcs_app = Enc(255, 190)
         self.gcs_qgc = Enc(255, 191)
+        self.alive('USB', 'ELRS')                # 두 링크 모두 「살아 있음」 으로 시작
+
+    def alive(self, *kinds):
+        """FC 하트비트를 그 링크로 내려보내 「살아 있음」 으로 만든다. 소비자 쪽은 비운다."""
+        pkt = self.fc.heartbeat(22, MAV.MAV_AUTOPILOT_PX4, 0, 0, 3)
+        for k in kinds:
+            if k == 'USB':
+                self.bridge.sendto(pkt, self.usb.sock.getsockname())
+            else:
+                self.backpack.sendto(pkt, self.elrs_addr())
+        self.pump()
+        for s in (self.tracker, self.app, self.qgc):
+            self.drain(s)
 
     def tearDown(self):
         self.svc.close()
@@ -164,7 +180,7 @@ class TestDistribution(Rig):
         finally:
             other.close()
 
-    def test_uplink_goes_to_both_links(self):
+    def test_heartbeat_uplink_goes_to_both_links(self):
         hb = self.gcs_app.heartbeat(MAV.MAV_TYPE_GCS, MAV.MAV_AUTOPILOT_INVALID, 0, 0, 0)
         self.up(self.cli_app, self.app_in, hb)
         self.assertEqual([d for d, _ in self.drain(self.bridge)], [hb])
@@ -197,6 +213,119 @@ class TestDistribution(Rig):
         self.backpack.sendto(pkt, self.elrs_addr())
         self.pump()
         self.assertEqual([d for d, _ in self.drain(self.tracker)], [pkt])
+
+
+def types(datagrams):
+    p = sl._parser()
+    return [m.get_type() if m is not None else raw
+            for d, _ in datagrams for m, raw in sl.frames(p, d)]
+
+
+class TestSelect(Rig):
+
+    def test_auto_prefers_usb_for_commands(self):
+        self.assertEqual(self.svc.state()['active'], 'USB')
+        self.up(self.cli_app, self.app_in, self.gcs_app.mission_request_list(1, 1))
+        self.assertEqual(types(self.drain(self.bridge)), ['MISSION_REQUEST_LIST'])
+        self.assertEqual(self.drain(self.backpack), [])
+
+    def test_mixed_datagram_split(self):
+        hb = self.gcs_app.heartbeat(MAV.MAV_TYPE_GCS, 8, 0, 0, 0)
+        req = self.gcs_app.mission_request_list(1, 1)
+        self.up(self.cli_app, self.app_in, hb + req)
+        self.assertEqual([d for d, _ in self.drain(self.bridge)], [hb + req])   # 순서 그대로
+        self.assertEqual([d for d, _ in self.drain(self.backpack)], [hb])
+
+    def test_auto_falls_back_to_elrs_when_usb_silent(self):
+        self.clock.t += sl.ALIVE_SEC + 0.5
+        self.alive('ELRS')
+        st = self.svc.state()
+        self.assertEqual(st['active'], 'ELRS')
+        self.assertFalse(st['links']['USB']['up'])
+        self.assertTrue(st['links']['ELRS']['up'])
+        self.up(self.cli_app, self.app_in, self.gcs_app.mission_request_list(1, 1))
+        self.assertEqual(types(self.drain(self.backpack)), ['MISSION_REQUEST_LIST'])
+        self.assertEqual(self.drain(self.bridge), [])
+        # USB 가 돌아오면 다시 USB
+        self.alive('USB')
+        self.assertEqual(self.svc.state()['active'], 'USB')
+
+    def test_pinned_elrs_while_both_alive(self):
+        self.svc.select('ELRS')
+        self.up(self.cli_qgc, self.qgc_in, self.gcs_qgc.mission_request_list(1, 1))
+        self.assertEqual(types(self.drain(self.backpack)), ['MISSION_REQUEST_LIST'])
+        self.assertEqual(self.drain(self.bridge), [])
+
+    def test_pinned_dead_link_drops_commands(self):
+        self.svc.select('USB')
+        self.clock.t += sl.ALIVE_SEC + 0.5
+        self.alive('ELRS')
+        st = self.svc.state()
+        self.assertEqual((st['mode'], st['active']), ('USB', None))
+        self.up(self.cli_app, self.app_in, self.gcs_app.mission_request_list(1, 1) + b'\x00x')
+        self.assertEqual(self.drain(self.bridge), [])
+        self.assertEqual(self.drain(self.backpack), [])         # ELRS 로 몰래 우회하지 않는다
+        self.assertEqual(self.svc.stats['nolink'], 2)
+        self.assertFalse(self.svc.lock.held())                  # 안 나간 프레임은 잠금을 안 잡는다
+        # 하트비트는 그래도 양쪽으로 (USB 소켓은 열려 있다)
+        hb = self.gcs_app.heartbeat(MAV.MAV_TYPE_GCS, 8, 0, 0, 0)
+        self.up(self.cli_app, self.app_in, hb)
+        self.assertEqual([d for d, _ in self.drain(self.bridge)], [hb])
+        self.assertEqual([d for d, _ in self.drain(self.backpack)], [hb])
+
+    def test_elrs_gone_is_not_up(self):
+        self.ap['addr'] = None
+        self.elrs.watch()
+        self.pump(1)
+        st = self.svc.state()
+        self.assertEqual(st['links']['ELRS'], {'up': False, 'age': None})
+        self.assertEqual(st['active'], 'USB')
+
+    def test_state_shape_and_bad_mode(self):
+        self.clock.t += 1.25
+        st = self.svc.state()
+        self.assertEqual(st, {'mode': 'auto', 'active': 'USB',
+                              'links': {'USB': {'up': True, 'age': 1.2},
+                                        'ELRS': {'up': True, 'age': 1.2}}})
+        for bad in ('usb', 'Pi', None, ''):
+            with self.assertRaises(ValueError):
+                self.svc.select(bad)
+        self.assertEqual(self.svc.mode, 'auto')
+
+
+class TestControlHttp(Rig):
+
+    def setUp(self):
+        super().setUp()
+        self.ctl = sl.make_ctl_server(self.svc, ('127.0.0.1', 0))
+        threading.Thread(target=self.ctl.serve_forever, daemon=True).start()
+        self.base = 'http://127.0.0.1:%d' % self.ctl.server_address[1]
+
+    def tearDown(self):
+        self.ctl.shutdown()
+        self.ctl.server_close()
+        super().tearDown()
+
+    def req(self, path, body=None):
+        r = urllib.request.Request(self.base + path, data=body,
+                                   method='POST' if body is not None else 'GET')
+        try:
+            with urllib.request.urlopen(r, timeout=3) as f:
+                return f.status, json.loads(f.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_state_and_select(self):
+        code, d = self.req('/state')
+        self.assertEqual((code, d['mode'], d['active']), (200, 'auto', 'USB'))
+        code, d = self.req('/select', b'{"mode":"ELRS"}')
+        self.assertEqual((code, d['mode'], d['active']), (200, 'ELRS', 'ELRS'))
+        self.assertEqual(self.svc.mode, 'ELRS')
+        for bad in (b'{"mode":"x"}', b'{}', b'nope', b'[1]'):
+            self.assertEqual(self.req('/select', bad)[0], 400)
+        self.assertEqual(self.svc.mode, 'ELRS')
+        self.assertEqual(self.req('/nope')[0], 404)
+        self.assertEqual(self.req('/state', b'{}')[0], 404)
 
 
 class TestWake(Rig):
@@ -287,6 +416,7 @@ class TestMissionLock(Rig):
         self.assertTrue(self.svc.lock.held())
         self.drain(self.bridge)
         self.clock.t += 1.5                       # 마지막 미션 프레임 뒤 10초 넘음
+        self.alive('USB')                         # 시계를 10초 넘게 돌렸으니 링크도 다시 살린다
         self.up(self.cli_qgc, self.qgc_in, self.gcs_qgc.mission_count(1, 1, 3))
         self.assertEqual(self.bridge_mission(), ['MISSION_COUNT'])
         self.assertEqual(self.svc.lock.owner, 'qgc')
@@ -322,6 +452,14 @@ class TestMavLive(unittest.TestCase):
         self.assertEqual(k(('10.0.0.1', 14550)), 'ELRS')
         self.assertEqual(k(('127.0.0.1', 1)), 'USB')
         self.assertIsNone(k(None, 14552))
+
+    def test_usb_priority(self):
+        # 2026-10-16 사용자 결정 — 둘 다 살아 있으면 USB (링크 서비스 auto 와 같다)
+        self.assertEqual(self.ml.LINK_PRIORITY, ('USB', 'ELRS'))
+        st = self.ml.State()
+        st.touch(('10.0.0.1', 14555), 1, 'ELRS')
+        st.touch(('127.0.0.1', 14550), 1, 'USB')
+        self.assertEqual(st.active_link(), 'USB')
 
     def _decode(self, frame):
         p = self.ml.mavlink2.MAVLink(None)
