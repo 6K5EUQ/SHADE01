@@ -16,6 +16,11 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
 
 ## 지금 걸려 있는 제한
 
+🔴 **지상국 하트비트는 SHADEX 앱만 보낸다** (2026-10-16 배포). 앱(또는 QGC)이 꺼져 있으면 **시동이 안 걸리고**
+(`NAV_DLL_ACT=2`), 비행 중 앱을 끄면 **약 10초 뒤 RTL** 이다 — 비가시권 비행을 위한 의도된 동작이다.
+백팩 깨우기는 `shadex-link` 서비스가 하고(GCS 아님), `shade-backpack`(`backpack_poke.py`)은 퇴역했다 —
+[`shadex/DESIGN.md`](shadex/DESIGN.md). 둘이 다 살아 있으면 **USB 경로가 우선**이다.
+
 🔴 **브리지는 rim3 트래커(→ 웹)로만 보낸다** (2026-10-12). 다른 PC(`ku-dgs1`·`rim`·
 `gram-labtop`)의 QGC·트래커를 [`pc_bridge.sh`](shade-bridge/pc_bridge.sh) 의 `TARGETS`
 에 **다시 넣지 마라.** LTE 동글 뒤에서 Tailscale Tokyo 중계를 타 상행 ~186 KB/s
