@@ -941,12 +941,18 @@ class State:
             }
 
 
-def _link_kind(src):
+# 이 로컬 포트로 받은 것은 ELRS 다 — shadex-link 가 백팩 하행을 여기로 넘긴다.
+ELRS_PORTS = {int(p) for p in os.environ.get('LIVE_ELRS_PORTS', '14552').split(',') if p.strip()}
+
+
+def _link_kind(src, port=None):
     """이 프레임이 어느 경로로 왔나 — 'ELRS' 또는 'USB'.
 
-    보낸 쪽 주소로 가른다. 둘은 대역폭도 갱신 주기도 달라서 지금 무엇을
-    보고 있는지가 화면에 드러나야 한다 (⚠️ 수치는 「낡은 실측값」 참조).
+    둘은 대역폭도 갱신 주기도 달라서 지금 무엇을 보고 있는지가 화면에
+    드러나야 한다 (⚠️ 수치는 「낡은 실측값」 참조).
 
+      받은 로컬 포트가 LIVE_ELRS_PORTS(기본 14552) → 'ELRS'
+         shadex-link 가 백팩 하행을 127.0.0.1 로 넘기므로 송신 IP 로는 못 가른다
       10.0.0.x   조종기 ELRS 백팩 AP → 'ELRS'
       그 외      shade-bridge 가 FC USB 를 중계 → 'USB'
 
@@ -955,6 +961,8 @@ def _link_kind(src):
     """
     if not src:
         return None
+    if port in ELRS_PORTS:
+        return 'ELRS'
     ip = src[0]
     return 'ELRS' if ip.startswith('10.0.0.') else 'USB'
 
@@ -1243,6 +1251,13 @@ def handle(msg, st):
 
     elif t == 'MISSION_CURRENT':
         d['wp_seq'] = msg.seq
+        # MAVLink2 확장 필드 — MAVLink1 프레임(0xFE)에는 없다. pymavlink 은 없는 필드를
+        # 0 으로 채워 주므로 hasattr 로는 못 가른다. 프레임 첫 바이트로 본다.
+        buf = msg.get_msgbuf() if hasattr(msg, 'get_msgbuf') else None
+        if buf and buf[0] != 0xFE and hasattr(msg, 'total'):
+            d['wp_total'] = msg.total
+            d['mis_state'] = msg.mission_state
+            d['mis_mode'] = msg.mission_mode
 
     elif t == 'STATUSTEXT':
         text = msg.text.decode() if isinstance(msg.text, bytes) else msg.text
@@ -1383,6 +1398,10 @@ def receiver(sock, st, alive=None):
     #    disarm 뒤 꼬리 시간이 지나도 파일이 안 닫혀 열린 채 남는다.
     #    1초마다 깨어나 rec.tick() 을 돌린다.
     sock.settimeout(1.0)
+    try:
+        lport = sock.getsockname()[1]   # 어느 포트로 받았나 — 경로 구분에 쓴다
+    except OSError:
+        return
     while True:
         try:
             data, addr = sock.recvfrom(4096)
@@ -1398,7 +1417,7 @@ def receiver(sock, st, alive=None):
             return
         if not data:
             continue
-        kind = _link_kind(addr)
+        kind = _link_kind(addr, lport)
 
         now = time.monotonic()
         ent = parsers.get(addr)
@@ -1965,6 +1984,8 @@ def bind_udp(addr, port):
 BACKPACK_IP = os.environ.get('BACKPACK_IP', '10.0.0.1')
 BACKPACK_NET = '10.0.0.'          # 이 대역의 주소가 생기면 AP 에 붙은 것이다
 WATCH_SEC = 3.0                   # 감시 주기
+# 0 이면 백팩 자동 바인딩을 끈다 — shadex-link 가 백팩 포트를 쥐고 14552 로 넘겨 줄 때.
+BACKPACK_AUTOBIND = os.environ.get('LIVE_BACKPACK_AUTOBIND', '1') != '0'
 
 
 def _local_backpack_addr():
@@ -2061,7 +2082,7 @@ class Listeners:
             return bool(self.socks)
 
     def _tick(self):
-        addr = _local_backpack_addr()
+        addr = _local_backpack_addr() if BACKPACK_AUTOBIND else None
         with self.lock:
             # 고정 소켓 중 아직 못 연 것이 있으면 계속 시도한다 — 부팅 때
             # 브리지보다 먼저 떠서 포트를 놓쳤을 수 있다.
@@ -2190,8 +2211,11 @@ def main():
         print('%s %s:%-6d %s' % (label, addr, port,
                                  '(읽기 전용 — FC 로 아무것도 안 보낸다)'
                                  if i == 0 else ''))
-    print('             백팩 AP 는 붙는 대로 알아서 연다 (%.0f초마다 확인)'
-          % WATCH_SEC)
+    if BACKPACK_AUTOBIND:
+        print('             백팩 AP 는 붙는 대로 알아서 연다 (%.0f초마다 확인)'
+              % WATCH_SEC)
+    else:
+        print('             백팩 자동 바인딩 꺼짐 (LIVE_BACKPACK_AUTOBIND=0)')
     print('             둘 다 들어오면 %s 를 쓴다' % LINK_PRIORITY[0])
     print('라이브 페이지  http://127.0.0.1:%d' % args.http)
     if st.rec.enabled:

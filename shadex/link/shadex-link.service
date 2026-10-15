@@ -1,0 +1,19 @@
+[Unit]
+# SHADEX 링크 서비스 — USB(브리지)·ELRS(백팩)·Pi 링크를 트래커·SHADEX·QGC 로 잇는다.
+# shade-backpack.service 를 대체한다 (둘을 같이 켜지 마라 — 백팩 포트를 서로 다툰다).
+# 🔴 GCS 하트비트를 보내지 않는다. 깨우기 패킷만 보낸다 — shadex/link/shadex_link.py 참조.
+Description=SHADEX link service (no GCS heartbeat)
+After=network.target
+
+# 재시작 제한 없음 — WiFi 를 껐다 켰다 하는 운용에서 systemd 가 포기하면 안 된다.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/shadex-link.env
+ExecStart=%h/SHADE01/.venv/bin/python %h/SHADE01/shadex/link/shadex_link.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

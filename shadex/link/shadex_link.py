@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""shadex-link — 링크 서비스. 기체 링크(USB·ELRS·Pi)와 로컬 소비자(트래커·SHADEX·QGC)를 잇는다.
+
+설계 정본은 shadex/DESIGN.md 「1. shadex-link」 절이다.
+
+    USB  브리지 100.117.47.105:14550 ──┐                ┌─► 트래커 127.0.0.1:14552 (ELRS 만 — USB 는 브리지가 14551 로 직접 준다)
+    ELRS 백팩 10.0.0.1 (AP 붙을 때) ───┼─ shadex-link ──┼─► SHADEX 127.0.0.1:14560 ◄─ 상행 127.0.0.1:14561
+    Pi   (자리만, 기본 꺼짐) ──────────┘                └─► QGC    127.0.0.1:14570 ◄─ 상행 127.0.0.1:14571
+
+🔴 이 서비스는 GCS 하트비트를 스스로 보내지 않는다. GCS 하트비트는 SHADEX 앱만 보낸다
+   (앱이 꺼지면 아무도 안 보내서, 비행 중이면 COM_DL_LOSS_T 뒤 RTL — 의도된 동작).
+   링크마다 1 Hz 로 보내는 것은 백팩·브리지가 「말을 건 곳」을 배우게 하는 깨우기 패킷뿐이다.
+
+상행(14561·14571 → 활성 링크 전부)은 프레임 단위로 파싱해 미션 잠금을 건다:
+MISSION_REQUEST_LIST·MISSION_COUNT 를 보낸 클라이언트가 잠금을 잡고, 그동안 다른
+클라이언트의 MISSION_* 프레임은 버린다. 미션이 아닌 프레임은 그대로 통과한다.
+
+    .venv/bin/python shadex/link/shadex_link.py
+    SHADEX_LINK_WAKE=raw .venv/bin/python shadex/link/shadex_link.py --pi 192.168.1.50:14550
+"""
+
+import argparse
+import json
+import os
+import select
+import socket
+import sys
+import threading
+import time
+import urllib.request
+
+# mavutil 은 이 변수가 없으면 MAVLink1 전용 모듈을 고른다 — 0xFD 프레임을 못 읽는다.
+os.environ.setdefault('MAVLINK20', '1')
+try:
+    from pymavlink import mavutil
+except ImportError:
+    sys.exit('pymavlink 이 없다. .venv/bin/python 으로 돌려라.')
+
+MAV = mavutil.mavlink
+
+READ_CHUNK = 4096
+WAKE_SEC = 1.0          # 깨우기 주기. 브리지 PEER_TIMEOUT(30초)·백팩 모두 넉넉히 넘는다
+WATCH_SEC = 3.0         # 백팩 AP 를 다시 보는 주기
+LOCK_SEC = 10.0         # 미션 잠금 유지 시간 (잠금을 쥔 쪽의 마지막 미션 프레임 기준)
+
+MSG_MISSION_ACK = MAV.MAVLINK_MSG_ID_MISSION_ACK
+LOCK_START = {MAV.MAVLINK_MSG_ID_MISSION_REQUEST_LIST, MAV.MAVLINK_MSG_ID_MISSION_COUNT}
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def hostport(s, default_port=None):
+    """'1.2.3.4:14550' → ('1.2.3.4', 14550). 'off'·빈 값이면 None."""
+    s = (s or '').strip()
+    if not s or s.lower() == 'off':
+        return None
+    if ':' in s:
+        h, _, p = s.rpartition(':')
+        return (h or '127.0.0.1', int(p))
+    if default_port is None:
+        raise ValueError('포트가 없다: %s' % s)
+    return (s, default_port)
+
+
+# ── 깨우기 패킷 ─────────────────────────────────────────────────────────
+# 🔴 PX4 가 이것을 지상국으로 세면 안 된다 — 세면 앱이 꺼져도 「지상국 연결」로 남아
+#    시동이 걸리고, 비행 중 지상국이 죽어도 RTL 이 안 걸린다.
+#
+#    근거 (PX4 src/modules/mavlink/mavlink_receiver.cpp, MavlinkReceiver::handle_message_heartbeat):
+#        const bool same_system = (msg->sysid == mavlink_system.sysid);
+#        if (same_system || hb.type == MAV_TYPE_GCS) {
+#            switch (hb.type) { ... case MAV_TYPE_GCS: _heartbeat_type_gcs = now; ... }
+#    지상국 연결 판정(_heartbeat_type_gcs → telemetry_status.heartbeat_type_gcs → Commander 의
+#    gcs_connection_lost)은 type == MAV_TYPE_GCS 일 때만 갱신된다.
+#    heartbeat-generic 은 type=MAV_TYPE_GENERIC(0), sysid 250 이다. 이 기체 MAV_SYS_ID=1 이라
+#    same_system 도 거짓 — if 블록에 아예 안 들어가 어떤 「연결됨」 시각도 안 바뀐다.
+#    raw 는 MAVLink 프레임이 아니라(0x00 은 시작 바이트 0xFD/0xFE 가 아니다) 파서가 버린다.
+#    백팩이 텔레메트리를 주는지는 실기로만 안다 — 그래서 방식을 고를 수 있게 둔다.
+WAKE_MODES = ('heartbeat-generic', 'raw', 'off')
+WAKE_SYSID = 250
+WAKE_COMPID = 191
+
+
+def wake_packet(mode):
+    if mode == 'off':
+        return None
+    if mode == 'raw':
+        return b'\x00'
+    if mode == 'heartbeat-generic':
+        buf = []
+
+        class _Out:
+            def write(self, b):
+                buf.append(bytes(b))
+
+        m = MAV.MAVLink(_Out(), srcSystem=WAKE_SYSID, srcComponent=WAKE_COMPID)
+        m.heartbeat_send(MAV.MAV_TYPE_GENERIC, MAV.MAV_AUTOPILOT_INVALID,
+                         0, 0, MAV.MAV_STATE_UNINIT)
+        return b''.join(buf)
+    raise ValueError('wake 는 %s 중 하나다: %s' % ('|'.join(WAKE_MODES), mode))
+
+
+# ── 백팩 감지 (web/live/backpack_poke.py 의 _ap_up·포트 조회를 옮겼다) ──────────
+def local_backpack_addr(host='10.0.0.1'):
+    """이 PC 에 붙은 백팩 대역(10.0.0.x) 주소. 없으면 None.
+
+    UDP connect() 는 패킷을 안 보내고 라우팅만 본다 — 3초마다 `ip` 를 띄우지 않으려고 이렇게 한다.
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((host, 9))
+        ip = s.getsockname()[0]
+        return ip if ip.startswith('10.0.0.') else None
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def backpack_ports(host='10.0.0.1', default=(14555, 14550)):
+    """백팩의 (listen, send) 포트. GET /mavlink → {"ports":{"listen":14555,"send":14550}}.
+
+    🔴 말을 걸 곳은 listen 이다(send 가 아니다). 헷갈리면 백팩이 GCS 주소를 못 배운다
+       (backpack_poke.py 주석, 실측 rim3 2026-09-05). 실패하면 ELRS 기본값.
+    """
+    try:
+        with urllib.request.urlopen('http://%s/mavlink' % host, timeout=3) as r:
+            p = json.loads(r.read().decode())['ports']
+            return int(p['listen']), int(p['send'])
+    except Exception:
+        return default
+
+
+# ── 링크 ───────────────────────────────────────────────────────────────
+class Link:
+    """기체 쪽 링크 하나. sock 이 열려 있으면 활성이다."""
+    kind = '?'
+    consumers = ('app', 'qgc')          # 하행을 받을 로컬 소비자
+
+    def __init__(self):
+        self.sock = None
+        self.dest = None                 # 상행·깨우기를 보낼 곳
+        self.last_wake = -1e9
+
+    @property
+    def active(self):
+        return self.sock is not None and self.dest is not None
+
+    def accept(self, addr):
+        """이 송신자가 받은 링크의 상대가 맞나."""
+        return True
+
+    def send(self, data):
+        if not self.active:
+            return
+        try:
+            self.sock.sendto(data, self.dest)
+        except OSError:
+            pass                         # 링크가 잠시 없을 수 있다. 다음 주기에 다시 한다
+
+    def tick(self, now):
+        pass
+
+    def close(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+        self.sock = None
+
+
+class UdpOutLink(Link):
+    """정해진 주소로 보내 피어로 등록하고 그 답을 받는다 (브리지·Pi)."""
+
+    def __init__(self, kind, dest, bind=('', 0)):
+        super().__init__()
+        self.kind = kind
+        self.dest = dest
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # 🔴 브리지는 14551 출발을 읽기 전용으로 버린다 — 0 이면 커널이 임시 포트를 준다.
+        s.bind(bind)
+        s.setblocking(False)
+        self.sock = s
+        log('링크 %s → %s:%d' % (kind, dest[0], dest[1]))
+
+    def accept(self, addr):
+        return addr == self.dest
+
+
+class PiLink(UdpOutLink):
+    """Pi 컴패니언(GPS2 UART → UDP). 1차 범위 밖 — 자리만 있고 기본 꺼짐 (--pi 로 켠다)."""
+
+    def __init__(self, dest, bind=('', 0)):
+        super().__init__('Pi', dest, bind)
+
+
+class ElrsLink(Link):
+    """ELRS 백팩. AP 에 붙어 10.0.0.x 가 생기면 그 주소의 send 포트를 잡고, 사라지면 닫는다.
+
+    addr_fn·ports_fn 은 시험에서 주입한다 (실제 네트워크를 안 건드린다).
+    """
+    kind = 'ELRS'
+    consumers = ('tracker', 'app', 'qgc')
+
+    def __init__(self, host='10.0.0.1', addr_fn=None, ports_fn=None, bind_ip=None):
+        super().__init__()
+        self.host = host
+        self.addr_fn = addr_fn or (lambda: local_backpack_addr(host))
+        self.ports_fn = ports_fn or (lambda: backpack_ports(host))
+        self.bind_ip = bind_ip           # 시험용: 감지된 주소 대신 여기에 바인딩
+        self.want = None                 # 감시 스레드가 정한 (로컬 주소, listen, send)
+        self.cur = None
+        self.last_watch = -1e9
+        self.warned_bind = None
+
+    def watch(self):
+        """AP 상태를 본다. HTTP 조회가 3초 걸릴 수 있어 주 루프 밖(스레드)에서 부른다."""
+        addr = self.addr_fn()
+        if addr is None:
+            self.want = None
+        elif self.want is None or self.want[0] != addr:
+            # 🔴 포트는 AP 가 돌아올 때마다 다시 묻는다 — 한 번 실패해 기본값으로 굳으면
+            #    나중에 AP 가 올라와도 틀린 포트로 계속 쏜다 (backpack_poke.py, 실측 2026-09-06).
+            listen, send = self.ports_fn()
+            self.want = (addr, listen, send)
+
+    def accept(self, addr):
+        return addr[0] == self.dest[0]
+
+    def tick(self, now):
+        want = self.want
+        if want == self.cur:
+            return
+        if self.cur is not None:
+            self.close()
+            log('링크 사라짐 ELRS %s:%d' % (self.cur[0], self.cur[2]))
+            self.cur = None
+            self.dest = None
+        if want is None:
+            return
+        addr, listen, send = want
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.bind((self.bind_ip or addr, send))
+        except OSError as e:
+            s.close()
+            if self.warned_bind != (want, e.errno):
+                self.warned_bind = (want, e.errno)
+                log('ELRS %s:%d 를 못 연다 (%s) — 다음 주기에 다시 한다' % (addr, send, e))
+            return
+        s.setblocking(False)
+        self.sock = s
+        self.dest = (self.host, listen)
+        self.cur = want
+        self.warned_bind = None
+        self.last_wake = -1e9
+        log('링크 생김 ELRS %s:%d ↔ 백팩 %s:%d' % (addr, send, self.host, listen))
+
+
+# ── 미션 잠금 ───────────────────────────────────────────────────────────
+class MissionLock:
+    """한 번에 한 클라이언트만 미션을 주고받게 한다.
+
+    잡기: 클라이언트가 MISSION_REQUEST_LIST 또는 MISSION_COUNT 를 보낸다.
+    풀기: FC 쪽에서 MISSION_ACK 가 온다(업로드 끝) · 잠금을 쥔 클라이언트가 MISSION_ACK 를
+          보낸다(다운로드 끝 — 이때는 FC 가 ACK 를 안 보낸다) · 쥔 쪽의 마지막 미션 프레임 뒤
+          timeout 초가 지난다.
+    """
+
+    def __init__(self, clock, timeout=LOCK_SEC):
+        self.clock = clock
+        self.timeout = timeout
+        self.owner = None
+        self.last = 0.0
+        self.blocked = 0
+
+    def _expire(self):
+        if self.owner is not None and self.clock() - self.last > self.timeout:
+            log('미션 잠금 해제 %s (%.0f초 무응답)' % (self.owner, self.timeout))
+            self.owner = None
+
+    def held(self):
+        self._expire()
+        return self.owner is not None
+
+    def uplink(self, client, msg):
+        """클라이언트 → FC 프레임. 통과면 True."""
+        self._expire()
+        if not msg.get_type().startswith('MISSION_'):
+            return True
+        if self.owner is not None and self.owner != client:
+            self.blocked += 1
+            log('미션 차단 %s %s (잠금: %s)' % (client, msg.get_type(), self.owner))
+            return False
+        mid = msg.get_msgId()
+        if self.owner is None and mid in LOCK_START:
+            log('미션 잠금 획득 %s (%s)' % (client, msg.get_type()))
+            self.owner = client
+        if self.owner == client:
+            self.last = self.clock()
+            if mid == MSG_MISSION_ACK:
+                log('미션 잠금 해제 %s (클라이언트 ACK)' % client)
+                self.owner = None
+        return True
+
+    def downlink(self, msg):
+        if self.owner is not None and msg.get_msgId() == MSG_MISSION_ACK:
+            log('미션 잠금 해제 %s (FC ACK type=%d)' % (self.owner, msg.type))
+            self.owner = None
+
+
+# ── 서비스 ─────────────────────────────────────────────────────────────
+def _parser():
+    p = MAV.MAVLink(None)
+    p.robust_parsing = True
+    return p
+
+
+def frames(parser, data):
+    """datagram → [(msg, 원래 바이트)]. MAVLink 가 아닌 바이트는 (None, 바이트) 로 그대로 둔다."""
+    out = []
+    for m in parser.parse_buffer(data) or []:
+        if m.get_type() == 'BAD_DATA':
+            out.append((None, bytes(m.data)))
+        else:
+            out.append((m, bytes(m.get_msgbuf())))
+    return out
+
+
+class Service:
+    def __init__(self, links, consumers, clients, wake=b'', clock=time.monotonic,
+                 lock_sec=LOCK_SEC):
+        """links: [Link]. consumers: {'tracker'|'app'|'qgc': (host, port)} 하행 대상.
+        clients: {'app'|'qgc': (host, port)} 상행을 받으려고 서비스가 바인딩하는 주소."""
+        self.links = links
+        self.consumers = consumers
+        self.clock = clock
+        self.wake = wake
+        self.lock = MissionLock(clock, lock_sec)
+        self.client_socks = {}           # 이름 → 소켓. 그 소비자에게 하행도 이 소켓으로 보낸다
+        self.cparsers = {}
+        for name, addr in clients.items():
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(addr)
+            s.setblocking(False)
+            self.client_socks[name] = s
+            self.cparsers[name] = _parser()
+        self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)   # 소켓 없는 소비자(트래커)용
+        self.dparsers = {}               # 잠금 중에만 하행을 파싱한다 (ACK 를 찾으려고)
+        self.stats = {'down': 0, 'up': 0, 'dropped': 0}
+
+    def _to_consumer(self, name, data):
+        addr = self.consumers.get(name)
+        if addr is None:
+            return
+        s = self.client_socks.get(name, self.out)
+        try:
+            s.sendto(data, addr)
+        except OSError:
+            pass
+
+    def _downlink(self, link, data):
+        self.stats['down'] += 1
+        for name in link.consumers:
+            self._to_consumer(name, data)
+        if self.lock.held():
+            p = self.dparsers.setdefault(id(link), _parser())
+            for m, _ in frames(p, data):
+                if m is not None:
+                    self.lock.downlink(m)
+        else:
+            self.dparsers.clear()
+
+    def _uplink(self, client, data):
+        keep = []
+        for m, raw in frames(self.cparsers[client], data):
+            if m is None or self.lock.uplink(client, m):
+                keep.append(raw)
+            else:
+                self.stats['dropped'] += 1
+        if not keep:
+            return
+        out = b''.join(keep)
+        self.stats['up'] += 1
+        for link in self.links:
+            link.send(out)               # 활성 링크 전부 — 앱의 GCS 하트비트가 USB·ELRS 양쪽으로 간다
+
+    def step(self, timeout=0.2):
+        now = self.clock()
+        for link in self.links:
+            link.tick(now)
+            if self.wake and link.active and now - link.last_wake >= WAKE_SEC:
+                link.last_wake = now
+                link.send(self.wake)
+        rmap = {}
+        for link in self.links:
+            if link.sock is not None:
+                rmap[link.sock] = ('link', link)
+        for name, s in self.client_socks.items():
+            rmap[s] = ('client', name)
+        r, _, _ = select.select(list(rmap), [], [], timeout)
+        for s in r:
+            what, who = rmap[s]
+            while True:
+                try:
+                    data, addr = s.recvfrom(READ_CHUNK)
+                except (BlockingIOError, InterruptedError):
+                    break
+                except OSError:
+                    break                # ICMP 거부 등 — 이 소켓은 이번 주기에 그만 읽는다
+                if not data:
+                    break
+                if what == 'link':
+                    if who.accept(addr):
+                        self._downlink(who, data)
+                else:
+                    self._uplink(who, data)
+
+    def close(self):
+        for link in self.links:
+            link.close()
+        for s in self.client_socks.values():
+            s.close()
+        self.out.close()
+
+
+def _watch_loop(elrs):
+    while True:
+        try:
+            elrs.watch()
+        except Exception as e:
+            # 🔴 이 스레드가 죽으면 백팩이 영영 안 잡힌다 — 무슨 예외든 계속 돈다.
+            log('ELRS 감시 오류(계속한다): %s' % e)
+        time.sleep(WATCH_SEC)
+
+
+def main(argv=None):
+    env = os.environ.get
+    ap = argparse.ArgumentParser(description='SHADEX 링크 서비스 (GCS 하트비트는 안 보낸다)')
+    ap.add_argument('--usb', default=env('SHADEX_LINK_USB', '100.117.47.105:14550'),
+                    help="브리지 주소. 'off' 면 끈다")
+    ap.add_argument('--elrs', default=env('SHADEX_LINK_ELRS', 'on'), choices=('on', 'off'))
+    ap.add_argument('--backpack', default=env('SHADEX_LINK_BACKPACK', '10.0.0.1'))
+    ap.add_argument('--pi', default=env('SHADEX_LINK_PI', 'off'),
+                    help="Pi 컴패니언 주소. 기본 'off' (1차 범위 밖)")
+    ap.add_argument('--wake', default=env('SHADEX_LINK_WAKE', 'heartbeat-generic'),
+                    choices=WAKE_MODES)
+    ap.add_argument('--tracker', default=env('SHADEX_LINK_TRACKER', '127.0.0.1:14552'),
+                    help='ELRS 하행을 넘길 트래커')
+    ap.add_argument('--app', default=env('SHADEX_LINK_APP', '127.0.0.1:14560'))
+    ap.add_argument('--app-in', default=env('SHADEX_LINK_APP_IN', '127.0.0.1:14561'))
+    ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', '127.0.0.1:14570'))
+    ap.add_argument('--qgc-in', default=env('SHADEX_LINK_QGC_IN', '127.0.0.1:14571'))
+    ap.add_argument('--lock-sec', type=float, default=float(env('SHADEX_LINK_LOCK_SEC', LOCK_SEC)))
+    a = ap.parse_args(argv)
+
+    links = []
+    usb = hostport(a.usb)
+    if usb:
+        links.append(UdpOutLink('USB', usb))
+    pi = hostport(a.pi)
+    if pi:
+        links.append(PiLink(pi))
+    elrs = None
+    if a.elrs == 'on':
+        elrs = ElrsLink(a.backpack)
+        links.append(elrs)
+        log('링크 ELRS — 백팩 %s AP 를 %.0f초마다 본다' % (a.backpack, WATCH_SEC))
+
+    consumers = {k: hostport(v) for k, v in
+                 (('tracker', a.tracker), ('app', a.app), ('qgc', a.qgc))}
+    clients = {k: hostport(v) for k, v in (('app', a.app_in), ('qgc', a.qgc_in))}
+    clients = {k: v for k, v in clients.items() if v}
+
+    svc = Service(links, consumers, clients, wake=wake_packet(a.wake), lock_sec=a.lock_sec)
+    log('깨우기 %s (GCS 하트비트 아님) · 하행 → %s · 상행 ← %s'
+        % (a.wake,
+           ' '.join('%s=%s:%d' % (k, v[0], v[1]) for k, v in consumers.items() if v),
+           ' '.join('%s=%s:%d' % (k, v[0], v[1]) for k, v in clients.items())))
+    if elrs is not None:
+        threading.Thread(target=_watch_loop, args=(elrs,), daemon=True).start()
+    try:
+        while True:
+            svc.step()
+    except KeyboardInterrupt:
+        log('종료')
+    finally:
+        svc.close()
+
+
+if __name__ == '__main__':
+    main()

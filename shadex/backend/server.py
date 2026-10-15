@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""SHADEX 로컬 백엔드 — 127.0.0.1:4500 만 바인딩.
+
+정적 파일(web/public)·트래커 프록시·GCS 하트비트·점검 스트림·중계 버튼·타일 캐시.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_STATIC = ROOT / 'web' / 'public'
+DEFAULT_CACHE = Path.home() / '.cache' / 'shadex' / 'tiles'
+PREFLIGHT = ROOT / 'tools' / 'preflight' / 'preflight.py'
+TILE_URL = ('https://services.arcgisonline.com/ArcGIS/rest/services/'
+            'World_Imagery/MapServer/tile/{z}/{y}/{x}')
+RELAY_UNIT = 'shade-livepush'
+ALIVE_TIMEOUT = 3.0
+
+PROXY_EXACT = ('/api/live/state', '/api/state', '/api/link', '/api/recordings')
+PROXY_PREFIX = ('/api/playback/', '/api/play')
+
+MIME = {
+    '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml',
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon',
+    '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.woff2': 'font/woff2',
+    '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
+}
+
+
+# ---------- GCS 하트비트 ----------
+
+class Heartbeat:
+    """alive 가 3초 안에 와 있을 때만 tick() 이 하트비트를 보낸다."""
+
+    def __init__(self, send, clock=time.monotonic):
+        self._send = send
+        self._clock = clock
+        self._last_alive = None
+        self.sent = 0
+        self._lock = threading.Lock()
+
+    def alive(self):
+        with self._lock:
+            self._last_alive = self._clock()
+
+    def age(self):
+        with self._lock:
+            return None if self._last_alive is None else self._clock() - self._last_alive
+
+    def sending(self):
+        age = self.age()
+        return age is not None and age <= ALIVE_TIMEOUT
+
+    def tick(self):
+        if not self.sending():
+            return False
+        self._send()
+        self.sent += 1
+        return True
+
+    def run(self, stop, period=1.0):
+        while not stop.wait(period):
+            try:
+                self.tick()
+            except Exception as e:  # 소켓 오류가 스레드를 죽이면 안 된다
+                print('heartbeat error:', e, file=sys.stderr)
+
+
+def udp_gcs_sender(host='127.0.0.1', port=14561):
+    """MAV_TYPE_GCS 하트비트를 sysid 255 / comp 190 으로 UDP 전송하는 함수를 만든다."""
+    import socket
+    from pymavlink import mavutil
+    mav = mavutil.mavlink.MAVLink(None, srcSystem=255, srcComponent=190)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def send():
+        msg = mav.heartbeat_encode(
+            mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID,
+            0, 0, mavutil.mavlink.MAV_STATE_ACTIVE)
+        sock.sendto(msg.pack(mav), (host, port))
+    return send
+
+
+# ---------- 중계 (systemd user) ----------
+
+def _run(args, timeout=10):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout.strip()
+
+
+def relay_status(run=_run):
+    rc, _ = run(['systemctl', '--user', 'is-active', RELAY_UNIT])
+    return rc == 0
+
+
+def relay_set(on, run=_run):
+    rc, out = run(['systemctl', '--user', 'start' if on else 'stop', RELAY_UNIT])
+    if rc != 0:
+        raise RuntimeError(out or f'systemctl rc={rc}')
+    return relay_status(run)
+
+
+# ---------- 타일 ----------
+
+def http_fetch(url, timeout=8):
+    req = urllib.request.Request(url, headers={'User-Agent': 'SHADEX/1'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def get_tile(cache, z, x, y, fetch=http_fetch):
+    """캐시 → 없으면 받아 저장. 못 받으면 None."""
+    f = Path(cache) / str(z) / str(x) / f'{y}.jpg'
+    if f.is_file():
+        return f.read_bytes()
+    try:
+        data = fetch(TILE_URL.format(z=z, x=x, y=y))
+    except Exception:
+        return None
+    if not data:
+        return None
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + f'.{os.getpid()}.{threading.get_ident()}.tmp')
+    tmp.write_bytes(data)
+    os.replace(tmp, f)
+    return data
+
+
+# ---------- 서버 ----------
+
+class Ctx:
+    def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
+                 hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
+                 fetch=http_fetch, run=_run, preflight_cmd=None):
+        self.static = Path(static).resolve()
+        self.tracker = tracker.rstrip('/')
+        self.hb = Heartbeat(hb_send or (lambda: None), clock)
+        self.cache = Path(cache)
+        self.fetch = fetch
+        self.run = run
+        self.preflight_cmd = preflight_cmd or (
+            lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
+        self.pf_lock = threading.Lock()
+
+
+def make_handler(ctx):
+    class H(BaseHTTPRequestHandler):
+        server_version = 'SHADEX'
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body=b'', ctype='application/json', extra=None):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(body)
+
+        def _body(self):
+            n = int(self.headers.get('Content-Length') or 0)
+            return self.rfile.read(n) if n else b''
+
+        # --- 프록시 ---
+        def _tracker(self, pathq):
+            try:
+                with urllib.request.urlopen(ctx.tracker + pathq, timeout=5) as r:
+                    return r.status, r.read(), r.headers.get('Content-Type', 'application/json')
+            except urllib.error.HTTPError as e:
+                return e.code, e.read(), e.headers.get('Content-Type', 'application/json')
+            except Exception:
+                return None
+
+        def _proxy(self, pathq):
+            r = self._tracker(pathq)
+            if r is None:
+                return self._send(503, {'error': 'tracker unavailable'})
+            self._send(r[0], r[1], r[2])
+
+        def _logs(self, query):
+            r = self._tracker('/api/logs' + (('?' + query) if query else ''))
+            if r is None:
+                return self._send(503, {'error': 'tracker unavailable'})
+            if r[0] != 200:
+                return self._send(r[0], r[1], r[2])
+            try:
+                d = json.loads(r[1])
+            except ValueError:
+                return self._send(502, {'error': 'bad tracker response'})
+            if isinstance(d, dict):
+                d = d.get('logs', [])
+            self._send(200, d if isinstance(d, list) else [])
+
+        # --- 정적 ---
+        def _static(self, path):
+            if path in ('/', '/cockpit'):
+                path = '/cockpit.html'
+            rel = urllib.parse.unquote(path).lstrip('/')
+            f = (ctx.static / rel).resolve()
+            if f != ctx.static and ctx.static not in f.parents:
+                return self._send(403, {'error': 'forbidden'})
+            if not f.is_file():
+                return self._send(404, {'error': 'not found'})
+            self._send(200, f.read_bytes(), MIME.get(f.suffix.lower(), 'application/octet-stream'))
+
+        def _tile(self, path):
+            parts = path[len('/tiles/'):].split('/')
+            try:
+                if len(parts) != 3:
+                    raise ValueError
+                z, x, y = (int(p.split('.')[0]) for p in parts)
+                if min(z, x, y) < 0 or z > 23:
+                    raise ValueError
+            except ValueError:
+                return self._send(404, {'error': 'bad tile'})
+            data = get_tile(ctx.cache, z, x, y, ctx.fetch)
+            if data is None:
+                return self._send(404, {'error': 'tile unavailable'})
+            self._send(200, data, 'image/jpeg', {'Cache-Control': 'max-age=86400'})
+
+        def _preflight(self, query):
+            try:
+                t = float(urllib.parse.parse_qs(query).get('t', ['6'])[0])
+                if not 0 < t <= 120:
+                    raise ValueError
+            except ValueError:
+                return self._send(400, {'error': 'bad t'})
+            if not ctx.pf_lock.acquire(blocking=False):
+                return self._send(409, {'error': 'preflight running'})
+            try:
+                p = subprocess.Popen(ctx.preflight_cmd(t), stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, cwd=str(ROOT))
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.close_connection = True
+                try:
+                    for line in iter(p.stdout.readline, b''):
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    p.kill()
+                finally:
+                    p.stdout.close()
+                    p.wait()
+            finally:
+                ctx.pf_lock.release()
+
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path)
+            p = u.path
+            if p == '/api/hb':
+                age = ctx.hb.age()
+                return self._send(200, {'sending': ctx.hb.sending(),
+                                        'last_alive_age': None if age is None else round(age, 2),
+                                        'sent': ctx.hb.sent})
+            if p == '/api/logs':
+                return self._logs(u.query)
+            if p == '/api/relay':
+                try:
+                    return self._send(200, {'on': relay_status(ctx.run)})
+                except Exception as e:
+                    return self._send(500, {'error': str(e)})
+            if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
+                return self._proxy(self.path)
+            if p.startswith('/tiles/'):
+                return self._tile(p)
+            if p.startswith('/api/'):
+                return self._send(404, {'error': 'not found'})
+            self._static(p)
+
+        do_HEAD = do_GET
+
+        def do_POST(self):
+            u = urllib.parse.urlparse(self.path)
+            if u.path == '/api/alive':
+                self._body()
+                ctx.hb.alive()
+                return self._send(200, {'ok': True})
+            if u.path == '/api/preflight/stream':
+                self._body()
+                return self._preflight(u.query)
+            if u.path == '/api/relay':
+                try:
+                    on = bool(json.loads(self._body() or b'{}')['on'])
+                except (ValueError, KeyError, TypeError):
+                    return self._send(400, {'error': 'need {"on":bool}'})
+                try:
+                    return self._send(200, {'on': relay_set(on, ctx.run)})
+                except Exception as e:
+                    return self._send(500, {'error': str(e)})
+            self._send(404, {'error': 'not found'})
+
+    return H
+
+
+def make_server(ctx, host='127.0.0.1', port=4500):
+    srv = ThreadingHTTPServer((host, port), make_handler(ctx))
+    srv.daemon_threads = True
+    return srv
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--port', type=int, default=4500)
+    ap.add_argument('--cache', default=str(DEFAULT_CACHE))
+    ap.add_argument('--tracker', default='http://127.0.0.1:4400')
+    ap.add_argument('--hb-port', type=int, default=14561)
+    a = ap.parse_args()
+    ctx = Ctx(tracker=a.tracker, cache=a.cache, hb_send=udp_gcs_sender('127.0.0.1', a.hb_port))
+    stop = threading.Event()
+    threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
+    srv = make_server(ctx, '127.0.0.1', a.port)
+    print(f'SHADEX backend http://127.0.0.1:{a.port}', flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+
+
+if __name__ == '__main__':
+    main()
