@@ -27,6 +27,8 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 cd "$APP"
+# Claude Code·VS Code 터미널은 ELECTRON_RUN_AS_NODE=1 을 물려준다 — 그대로면 electron 이 창 없이 node 로 돈다.
+unset ELECTRON_RUN_AS_NODE
 
 if [ ! -x node_modules/.bin/electron ]; then
   echo "의존성 설치 중... (npm ci)"
