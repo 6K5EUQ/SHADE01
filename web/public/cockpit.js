@@ -1860,8 +1860,10 @@ addEventListener('keydown', (e) => {
 });
 
 // ── SHADEX 앱 모드 전용 — 미션 탭·중계·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
-const MIS = { items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, curDrawn: null };
-const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙' };
+const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, curDrawn: null };
+const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
+const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
+const LINK = { mode: 'auto', active: null, links: null };
 const MIS_STATE = { 3: '진행 중', 4: '일시정지' };
 const APP_ST = { hb: false, relay: false, push: 0, n: 0 };
 const misApi = async (path, body) => {
@@ -1886,24 +1888,35 @@ function appInit() {
 .dot.on { background: var(--ok); }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .pbbtn:disabled { color: var(--muted); cursor: default; }
-#misPanel { position: absolute; right: 18px; top: 100px; width: 360px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 6; scrollbar-width: none;
-  background: rgba(244,244,246,.97); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(23,26,32,.10); }
-#misPanel::-webkit-scrollbar { display: none; }
-#misPanel[hidden] { display: none; }
-#misPanel .mb { display: flex; gap: 8px; margin: 10px 0; }
+body.appmis .scr { grid-template-columns: minmax(300px, 26%) 1fr; }
+body.appmis .pane > :not(#misPane) { display: none; }
+#misPane { display: flex; flex-direction: column; gap: 10px; }
+#misPane[hidden] { display: none; }
+#misPane .mb { display: flex; gap: 8px; }
 #misSt { font-size: 15px; font-weight: 700; }
-.mt .r { display: grid; grid-template-columns: 24px 1fr 64px 64px; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; }
-.mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; }
-.mt input, .mt select, .mf input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; min-width: 0; }
-.mt input:disabled { background: none; border-color: transparent; }
-.mf { margin-top: 8px; }
+.mt .r { display: grid; grid-template-columns: 24px 1fr 56px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; cursor: pointer; }
+.mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; cursor: default; }
+.mt .r.on { background: #fff; }
+.mo { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mo[hidden] { display: none; }
+.mo > span { color: var(--dim); }
+.mo .pbbtn { grid-column: 1 / -1; justify-content: center; color: var(--bad); }
+.mo input, .mo select, .mf input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; min-width: 0; }
 .mf .n { display: flex; justify-content: space-between; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 7px 0; font-size: 13px; cursor: pointer; }
 .mf .n:hover { background: #fff; }
 .mf .s { display: flex; gap: 8px; margin-top: 8px; }
-#misMsg { font-size: 13px; margin-top: 8px; }
+#misMsg { font-size: 13px; }
 #misMsg .e { color: var(--bad); } #misMsg .w { color: var(--warn); } #misMsg .o { color: var(--ok); }
+#linkSt { position: relative; cursor: pointer; }
+#linkSt.off svg.i { opacity: .35; }
+#linkMenu { position: absolute; top: 30px; right: -8px; z-index: 50; background: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.05); padding: 6px; min-width: 130px; }
+#linkMenu[hidden] { display: none; }
+#linkMenu a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; color: var(--ink); cursor: pointer; }
+#linkMenu a:hover { background: #f0f2f6; }
+#linkMenu a.on { color: var(--acc); }
 .mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
-.mk.cur b { background: var(--acc); color: #fff; }`;
+.mk.cur b { background: var(--acc); color: #fff; }
+.mk.sel b { box-shadow: 0 0 0 3px rgba(62,106,225,.3); }`;
   document.head.append(st);
 
   const tb = document.createElement('button');
@@ -1914,6 +1927,22 @@ function appInit() {
     '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
     '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
     '<button class="pbbtn" id="relayBtn">중계</button>');
+  $('stSat').insertAdjacentHTML('afterend',
+    '<span class="st" id="errSt"><svg class="i"><use href="#i-pin"/></svg><span class="num" id="errV">—</span></span>' +
+    '<span class="st off" id="linkSt"><svg class="i"><use id="linkUse" href="#i-wifi"/></svg>' +
+    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div></span>');
+  document.querySelector('svg symbol').parentNode.insertAdjacentHTML('beforeend',
+    '<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16.3a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></symbol>' +
+    '<symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 4v14"/><path d="M10.2 5.8L12 3l1.8 2.8z"/><circle cx="12" cy="19.5" r="1.8"/><path d="M12 14.5L7.5 12V9.5"/><rect x="6" y="7" width="3" height="2.5"/><path d="M12 11.5l4.5-2.5V7.5"/><circle cx="16.5" cy="6" r="1.5"/></symbol>');
+  $('linkSt').addEventListener('click', async (e) => {
+    const a = e.target.closest('#linkMenu a');
+    if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
+    $('linkMenu').hidden = true;
+    const r = await misApi('/api/linkctl', { mode: a.dataset.m });
+    if (r.status === 200 && r.j.mode) Object.assign(LINK, r.j);
+    appRender();
+  });
+  addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
   $('relayBtn').addEventListener('click', async () => {
     const r = await misApi('/api/relay', { on: !APP_ST.relay });
     if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on;
@@ -1921,22 +1950,40 @@ function appInit() {
   });
 
   const p = document.createElement('div');
-  p.id = 'misPanel'; p.hidden = true;
+  p.id = 'misPane'; p.hidden = true;
   p.innerHTML = '<div id="misSt">미션 없음</div>' +
     '<div class="mb"><button class="pbbtn" id="misRead">FC 읽기</button><button class="pbbtn" id="misFile">파일</button><button class="pbbtn" id="misUp">업로드</button></div>' +
-    '<div class="mf" id="misMf" hidden></div><div class="mt" id="misTbl"></div><div id="misMsg"></div>';
-  document.querySelector('.main').append(p);
+    '<div class="mf" id="misMf" hidden></div><div class="mt" id="misTbl"></div><div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>';
+  document.querySelector('.pane').append(p);
 
   $('misRead').onclick = misRead;
   $('misFile').onclick = misFileToggle;
   $('misUp').onclick = misUpload;
-  $('misTbl').addEventListener('change', (e) => {
-    const el = e.target, i = Number(el.dataset.i), it = MIS.items[i];
+  $('misTbl').addEventListener('click', (e) => {
+    const r = e.target.closest('.r[data-i]');
+    if (r) misSelect(Number(r.dataset.i));
+  });
+  $('misOpt').addEventListener('change', (e) => {
+    const el = e.target, it = MIS.items[MIS.sel];
     if (!it) return;
-    if (el.dataset.f === 'cmd') { it.cmd = Number(el.value); if (it.cmd !== 19 && it.params) it.params[0] = null; misTable(); misDraw(); }
-    else if (el.dataset.f === 'alt') it.alt = Number(el.value);
-    else if (el.dataset.f === 'hold') { it.params = it.params || [null, null, null, null]; it.params[0] = el.value === '' ? null : Number(el.value); }
+    const f = el.dataset.f;
+    if (f === 'cmd') {
+      it.cmd = Number(el.value); it.params = it.params || [null, null, null, null];
+      it.params[0] = it.cmd === 19 ? (it.params[0] ?? 10) : null;
+      misTable(); misOpt(); misDraw();
+    } else if (f === 'alt') { it.alt = Number(el.value); misTable(); }
+    else if (f === 'hold') it.params[0] = el.value === '' ? null : Number(el.value);
+    else if (f === 'lat' || f === 'lon') {
+      const v = Number(el.value);
+      if (el.value === '' || !isFinite(v)) { misOpt(); return; }
+      it[f] = +v.toFixed(7); misDraw();
+    }
     misCheckSoon();
+  });
+  $('misOpt').addEventListener('click', (e) => {
+    if (!e.target.closest('#misDel') || MIS.sel < 0) return;
+    MIS.items.splice(MIS.sel, 1); MIS.sel = -1;
+    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
   });
 
   // 탭 전환 — 기본 탭 핸들러(tab·setView)가 먼저 돈 뒤에 실행된다
@@ -1944,6 +1991,7 @@ function appInit() {
     const on = misOnMap();
     document.querySelector('.main').classList.toggle('mismode', on);
     p.hidden = !on;
+    document.body.classList.toggle('appmis', on);
     if (!on) { if (MIS.layer && lmap) lmap.removeLayer(MIS.layer); return; }
     await ensureMap();
     misLayerInit();
@@ -1953,20 +2001,39 @@ function appInit() {
     misDraw();
   });
   setInterval(appPoll, 1000); appPoll();
+  setInterval(linkPoll, 2000); linkPoll();
   misTable();
 }
 
 function misLayerInit() {
   if (MIS.layer) return;
   MIS.layer = window.L.layerGroup();
-  lmap.on('click', (e) => {
-    if (!misOnMap()) return;
+  let lpT = 0, lpAt = 0, lpXY = null;
+  const add = (ll) => {
+    if (Date.now() - lpAt < 1000) return;   // 꾹 누름과 우클릭(contextmenu)이 한 동작에 겹쳐 들어오면 한 번으로
+    lpAt = Date.now();
     const items = MIS.items, last = items[items.length - 1];
     const ref = [...items].reverse().find((x) => x.cmd !== 21);
-    const it = { seq: 0, cmd: 16, frame: 3, lat: +e.latlng.lat.toFixed(7), lon: +e.latlng.lng.toFixed(7), alt: ref ? ref.alt : 10, params: [null, null, null, null] };
-    if (last && last.cmd === 21) items.splice(items.length - 1, 0, it); else items.push(it);
-    misRenum(); misTable(); misDraw(); misCheckSoon();
+    const it = { seq: 0, cmd: 16, frame: 3, lat: +ll.lat.toFixed(7), lon: +ll.lng.toFixed(7), alt: ref ? ref.alt : 10, params: [null, null, null, null] };
+    const at = last && last.cmd === 21 ? items.length - 1 : items.length;
+    items.splice(at, 0, it);
+    MIS.sel = at;
+    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
+  };
+  const box = lmap.getContainer();
+  box.addEventListener('pointerdown', (e) => {
+    if (!misOnMap() || e.button > 0 || e.target.closest('.leaflet-marker-icon, .leaflet-control')) return;
+    lpXY = [e.clientX, e.clientY];
+    clearTimeout(lpT);
+    lpT = setTimeout(() => {
+      const r = box.getBoundingClientRect();
+      add(lmap.containerPointToLatLng([lpXY[0] - r.left, lpXY[1] - r.top]));
+    }, 600);
   });
+  box.addEventListener('pointermove', (e) => { if (lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 8) clearTimeout(lpT); });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(t, () => clearTimeout(lpT));
+  lmap.on('contextmenu', (e) => { if (misOnMap()) add(e.latlng); });
+  lmap.on('click', () => { if (misOnMap() && MIS.sel >= 0) misSelect(-1); });
 }
 
 function misDraw() {
@@ -1977,9 +2044,9 @@ function misDraw() {
   if (pts.length > 1) L.polyline(pts, { color: '#3e6ae1', weight: 3, opacity: 0.9, interactive: false }).addTo(MIS.layer);
   const cur = S.d && S.d.wp_seq;
   MIS.items.forEach((it, i) => {
-    const mk = L.marker([it.lat, it.lon], { draggable: true, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
-    mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misDraw(); misCheckSoon(); });
-    mk.on('contextmenu', () => { MIS.items.splice(MIS.items.indexOf(it), 1); misRenum(); misTable(); misDraw(); misCheckSoon(); });
+    const mk = L.marker([it.lat, it.lon], { draggable: true, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
+    mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misSelect(i); misCheckSoon(); });
+    mk.on('click', () => setTimeout(() => misSelect(i), 0));
     mk.addTo(MIS.layer); MIS.markers.push(mk);
   });
   MIS.curDrawn = cur;
@@ -1990,17 +2057,31 @@ function misFit() {
   lmap.fitBounds(window.L.latLngBounds(MIS.items.map((it) => [it.lat, it.lon])), { padding: [60, 60], maxZoom: 18 });
 }
 
+function misSelect(i) {
+  MIS.sel = i;
+  misTable(); misOpt(); misDraw();
+}
+
 function misTable() {
-  const rows = MIS.items.map((it, i) => {
-    const opts = Object.entries(MIS_CMD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}>${c} ${n}</option>`).join('') +
-      (MIS_CMD[it.cmd] ? '' : `<option value="${it.cmd}" selected>${it.cmd}</option>`);
-    const hold = it.cmd === 19 && it.params && it.params[0] != null ? it.params[0] : '';
-    return `<div class="r"><b class="num">${i + 1}</b><select data-f="cmd" data-i="${i}">${opts}</select>` +
-      `<input type="number" step="0.5" data-f="alt" data-i="${i}" value="${it.alt ?? ''}">` +
-      `<input type="number" min="0" step="1" data-f="hold" data-i="${i}" value="${hold}"${it.cmd === 19 ? '' : ' disabled'}></div>`;
-  }).join('');
-  $('misTbl').innerHTML = `<div class="r h"><span>번호</span><span>명령</span><span>고도</span><span>호버초</span></div>${rows}`;
+  if (MIS.sel >= MIS.items.length) MIS.sel = -1;
+  const rows = MIS.items.map((it, i) =>
+    `<div class="r${i === MIS.sel ? ' on' : ''}" data-i="${i}"><b class="num">${i + 1}</b><span>${MIS_CMD[it.cmd] || it.cmd}</span><span class="num">${it.alt ?? ''}</span></div>`).join('');
+  $('misTbl').innerHTML = `<div class="r h"><span>번호</span><span>명령</span><span>고도</span></div>${rows}`;
   misUpState();
+}
+
+function misOpt() {
+  const box = $('misOpt'), it = MIS.items[MIS.sel];
+  box.hidden = !it;
+  if (!it) { box.innerHTML = ''; return; }
+  const opts = Object.entries(MIS_CMD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}${MIS_LOCK.includes(Number(c)) ? ' disabled' : ''}>${n}</option>`).join('') +
+    (MIS_CMD[it.cmd] ? '' : `<option value="${it.cmd}" selected disabled>${it.cmd}</option>`);
+  const hold = it.cmd === 19 ? `<span>호버초</span><input type="number" min="0" step="1" data-f="hold" value="${it.params && it.params[0] != null ? it.params[0] : ''}">` : '';
+  box.innerHTML = `<span>명령</span><select data-f="cmd">${opts}</select>` +
+    `<span>고도</span><input type="number" step="0.5" data-f="alt" value="${it.alt ?? ''}">${hold}` +
+    `<span>위도</span><input type="number" step="0.0000001" data-f="lat" value="${it.lat}">` +
+    `<span>경도</span><input type="number" step="0.0000001" data-f="lon" value="${it.lon}">` +
+    `<button class="pbbtn" id="misDel">삭제</button>`;
 }
 
 function misMsg(h) { $('misMsg').innerHTML = h; }
@@ -2031,7 +2112,7 @@ async function misRead() {
   const r = await misApi('/api/mission');
   if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '읽기 실패')}</div>`); return; }
   MIS.items = r.j.items || []; MIS.link = r.j.link || ''; MIS.name = null;
-  misRenum(); misTable(); misDraw(); misFit(); misCheckSoon();
+  MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
 }
 
 async function misFileToggle() {
@@ -2048,7 +2129,7 @@ async function misFileToggle() {
       const f = await misApi('/api/missions/' + encodeURIComponent(n.dataset.n));
       if (!f.j.ok) { misMsg(`<div class="e">${esc(f.j.error || '열기 실패')}</div>`); return; }
       MIS.items = f.j.items || []; MIS.name = f.j.name || n.dataset.n; MIS.link = '';
-      misRenum(); misTable(); misDraw(); misFit(); misCheckSoon();
+      MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
       box.hidden = true;
     } else if (e.target.id === 'misSave') {
       const name = $('misName').value.trim();
@@ -2079,6 +2160,14 @@ async function misUpload() {
   } finally { MIS.busy = false; misUpState(); }
 }
 
+async function linkPoll() {
+  try {
+    const r = await misApi('/api/linkctl');
+    if (r.status === 200 && r.j.mode) Object.assign(LINK, r.j); else LINK.active = null;
+  } catch { LINK.active = null; }
+  appRender();
+}
+
 async function appPoll() {
   const n = APP_ST.n++;
   try { APP_ST.hb = !!(await misApi('/api/hb')).j.sending; } catch { APP_ST.hb = false; }
@@ -2095,7 +2184,13 @@ function appRender() {
   $('relayBtn').classList.toggle('on', APP_ST.relay);
   $('pushSt').hidden = !(APP_ST.push > 0);
   txt('pushN', String(APP_ST.push));
-  const d = S.d || {}, total = d.wp_total, ms = d.mis_state, cur = d.wp_seq;
+  const d = S.d || {};
+  txt('sat', d.sats == null ? '—' : String(d.sats));   // 앱 모드는 위성·오차를 따로 보인다
+  txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
+  $('linkSt').classList.toggle('off', !LINK.active);
+  $('linkUse').setAttribute('href', (LINK.active || LINK.mode) === 'USB' ? '#i-usb' : '#i-wifi');
+  for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }
+  const total = d.wp_total, ms = d.mis_state, cur = d.wp_seq;
   let t = '미션 없음';
   if (total && ms === 5) t = `미션 ${total}/${total} · 완료`;
   else if (total && MIS_STATE[ms]) t = `미션 ${(cur || 0) + 1}/${total} · ${MIS_STATE[ms]}`;
