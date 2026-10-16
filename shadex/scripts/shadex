@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# SHADEX CLI — 저장소 .venv 의 python 으로 shadex/cli/shadex.py 를 실행한다.
+# ~/.local/bin/shadex 심볼릭 링크로 불려도 저장소를 찾는다 (install-cli.sh).
+set -euo pipefail
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+exec "$REPO/.venv/bin/python" "$REPO/shadex/cli/shadex.py" "$@"
