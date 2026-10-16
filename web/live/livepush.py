@@ -75,6 +75,7 @@ def _get_local(base, since):
 #    함께 403 이 돌아온다 (실측 2026-09-06). 키가 틀린 것처럼 보이는데
 #    키와 아무 상관이 없어서, 모르면 한참 헤맨다.
 USER_AGENT = 'shade01-livepush/1.0'
+_conn = {'c': None, 'host': None}
 
 
 def _conn_get(to):
