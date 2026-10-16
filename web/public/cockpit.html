@@ -81,12 +81,11 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .strip .sc.warn b { color: var(--warn); } .strip .sc.bad b { color: var(--bad); }
 
 /* ── 우: 무대 ── */
-.main.aeromode { background: radial-gradient(ellipse 70% 60% at 50% 55%, #26303f 0%, #151a23 70%, #0e1218 100%); }   /* 공력 — 해석 화면처럼 어두운 무대 */
-.main.aeromode .tabs button:not(.on) { color: #c4cad4; text-shadow: 0 0 6px #0e1218, 0 0 3px #0e1218; } .main.aeromode .bar { color: #cfd5de; }
 .main { position: relative; min-width: 0; min-height: 0; background: radial-gradient(ellipse 70% 60% at 50% 58%, #fbfbfc 0%, var(--stage) 70%, #e6e6ea 100%); overflow: hidden; }
 .bar { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 18px; padding: 0 22px; z-index: 3; font-size: 14px; color: var(--ink2); font-weight: 500; }
 .bar .grow { flex: 1; }
 .bar .st { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#linkSt.off svg.i { opacity: .35; }
 .bar .st svg.i { width: 18px; height: 18px; }
 .bar .st.warn { color: var(--warn); } .bar .st.bad { color: var(--bad); }
 .tabs { position: absolute; top: 56px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; z-index: 3; pointer-events: none; }
@@ -166,9 +165,6 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #info .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
 #info .row span { color: var(--dim); white-space: nowrap; }
 #info .row b { font-weight: 600; text-align: right; }
-.cpleg { margin-top: 12px; font-size: 11px; color: var(--dim); }
-.cpleg i { display: block; height: 8px; margin: 5px 0 3px; border-radius: 4px; background: linear-gradient(90deg, #2149cc, #1aa8db, #3dc773, #f5d638, #e0452b); }
-.cpleg div { display: flex; justify-content: space-between; } .cpleg em { font-style: normal; }
 #info .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink2); cursor: pointer; }
 .chip:hover { background: #fff; }
@@ -306,6 +302,8 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   <symbol id="i-volt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
   <symbol id="i-cur" viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></symbol>
   <symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 11v6"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16.3a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 4v14"/><path d="M10.2 5.8L12 3l1.8 2.8z"/><circle cx="12" cy="19.5" r="1.8"/><path d="M12 14.5L7.5 12V9.5"/><rect x="6" y="7" width="3" height="2.5"/><path d="M12 11.5l4.5-2.5V7.5"/><circle cx="16.5" cy="6" r="1.5"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
   <symbol id="i-time" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12"/><path d="M7 3c0 5 10 5 10 9s-10 4-10 9"/><path d="M17 3c0 5-10 5-10 9s10 4 10 9"/></symbol>
   <symbol id="i-count" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
@@ -377,12 +375,13 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
       <button class="pbbtn" id="pbBtn"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>재생</button>
       <span class="grow"></span>
       <span class="st" id="stSat"><svg class="i"><use href="#i-sat"/></svg><span class="num" id="sat">—</span></span>
+      <span class="st" id="errSt"><svg class="i"><use href="#i-pin"/></svg><span class="num" id="errV">—</span></span>
+      <span class="st off" id="linkSt"><svg class="i"><use id="linkUse" href="#i-wifi"/></svg></span>
       <span class="num" id="clk">--:--</span>
     </div>
     <nav class="tabs" id="tabs">
       <button data-t="fly">비행</button>
       <button data-t="sum">부품</button>
-      <button data-t="aero">공력</button>
       <button data-t="rec">기록</button>
       <button data-t="pf">점검</button>
     </nav>

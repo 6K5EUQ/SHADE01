@@ -98,9 +98,6 @@ const TAB_INFO = {
   sum: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps', 'wing', 'arm', 'tail', 'htail', 'servo'], rows: [
     ['익폭', '2,100 mm'], ['동체', '1,200 mm'], ['최대 이륙', '6.98 kg'], ['순항', '18–21 m/s'] ] },
   fly: null,
-  aero: { name: '공력', rows: [
-    ['날개 면적', '0.591 m² · 가로세로비 7.4'], ['정적 여유', '14.4% MAC · 세로 안정'], ['실속 속도', '12.4~13.6 m/s'],
-    ['최대 양항비', '약 18.5'], ['순항 19 m/s', '받음각 4.4° · 승강타 −4.8°'], ['해석', 'VLM · 제조사 평면도 실측 · 6.8 kg'] ] },
   rec: null,
   pf: null,
   mis: null,
@@ -210,192 +207,9 @@ if (renderer) {
 
 // 모델이 오기 전까지 비어 있다 — 없으면 해당 동작만 건너뛴다
 const rotors = {};          // LF/RF/LB/RB → { node, dir, v, disc }
-// ── 공력 — web/model/striver.py 형상으로 돌린 와류격자법(VLM)·AeroBuildup 결과 (AeroSandbox 4.2,
-// 2026-10-03, web/model/aero_vlm.py). 평면형은 제조사 평면도 실측, 익형은 NACA 2412·0009 가정, 무게 6.8 kg(전류 역산)·무게중심은 로터 중심(앞뒤 모터 출력 균형).
-// 실속 속도는 최대 양력계수 1.0~1.2 가정 — VLM 은 실속을 못 다룬다. 값은 해석 추정이지 실측이 아니다.
-const AERO = {
-  S: 0.591, AR: 7.4, MAC: 0.285, SM: 14.4, VS: [12.4, 13.6], LD: 18.5, M: 6.8, RHO: 1.225,
-  CL0: 0.125, CLA: 0.0878, A_STALL: 12, CL_TRIM: 0.51,   // 양력 기울기 /°, 실속 받음각(가정), 19 m/s 트림 양력계수
-  cg: -0.155, np: -0.114,                          // 모델 y(앞 −) — 무게중심·중립점
-  trim: [[14, 9.3], [16, 6.8], [18, 5.0], [19, 4.4], [21, 3.3], [24, 2.2]],   // 속도 → 트림 받음각
-  // 반날개 단위폭 양력 분포 (19 m/s 트림, 정규화) — 스팬 0~1.05 m 를 21등분
-  lift: [1.0, 0.983, 0.959, 0.942, 0.937, 0.931, 0.923, 0.917, 0.915, 0.912, 0.903, 0.888, 0.857, 0.806, 0.752, 0.719, 0.705, 0.683, 0.618, 0.488, 0.301, 0.0],
-};
-const aero = { g: null, flowG: null, flows: [], cfd: [], on: false, phase: 0, k: 0, sep: 0, kDrawn: -9, sepDrawn: -9, t: 1, flow: 1 };
-// 블렌더 좌표(x 스팬, y 앞−, z 위) → glTF(x, z, −y)
-const bz = (x, y, z) => new THREE.Vector3(x, z, -y);
-function aeroWing(ax) {   // striver.py wing_sec 과 같은 식 — 앞전 y, 시위, 높이
-  if (ax <= 0.93) return [-0.245, 0.300 - 0.038 * (ax / 0.93) ** 1.6, 0.080 + ax * 0.022];
-  const t = (ax - 0.93) / 0.12;
-  return [-0.245 + 0.093 * t ** 2.6, 0.262 - 0.10 * t ** 2.2, 0.080 + ax * 0.022 + 0.032 * t ** 2];
-}
-const liftAt = (ax) => { const L = AERO.lift, f = Math.min(1, ax / 1.05) * (L.length - 1), i = Math.min(L.length - 2, Math.floor(f)); return L[i] + (L[i + 1] - L[i]) * (f - i); };
-// CFD 색 — 파랑(흡입·느림) → 청록 → 초록 → 노랑 → 빨강(정체·빠름)
+// 색 지도 — 파랑 → 청록 → 초록 → 노랑 → 빨강
 const CMAP = [[0.13, 0.29, 0.80], [0.10, 0.66, 0.86], [0.24, 0.78, 0.45], [0.96, 0.84, 0.22], [0.88, 0.27, 0.17]];
 function cmap(t) { t = Math.max(0, Math.min(1, t)) * (CMAP.length - 1); const i = Math.min(CMAP.length - 2, Math.floor(t)), f = t - i, a = CMAP[i], b = CMAP[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
-const CP_MIN = -0.9, CP_MAX = 0.6;
-// 표면 압력계수 — 순항 트림의 양력 분포(VLM)에 얇은 날개 꼴의 시위 분포를 입힌 근사. 눈으로 읽는 그림이지 CFD 해가 아니다.
-// 표면 압력계수 cp = a·k + b. k = 지금 양력계수 / 순항 트림 양력계수(0.51) — 몸체 각에 따라 실시간으로 바뀐다.
-// 순항 트림의 양력 분포(VLM)에 얇은 날개 꼴의 시위 분포를 입힌 근사다. 눈으로 읽는 그림이지 CFD 해가 아니다.
-// 반환 [a, b, u] — u 는 날개 윗면의 시위 위치(실속 때 박리 표시용), 윗면이 아니면 −1.
-function cpAt(name, x, y, z) {
-  const ax = Math.abs(x);
-  if (/^(wing|aileron|center_panel|root_band|panel_seam|registration|name|servo_|hinge_)/.test(name)) {
-    const [le, c, zc] = aeroWing(Math.min(ax, 1.05)), u = Math.max(0, Math.min(1, (y - le) / c)), L = liftAt(ax);
-    if (z >= zc + 0.004) return [-(0.05 + 1.15 * L ** 1.6) * (1.3 * Math.exp(-u / 0.08) + 0.6) * (1 - u) ** 1.3, 0.15 * u ** 2, u];   // 뿌리 쪽 흡입이 크고 끝으로 갈수록 준다
-    return [(0.16 - 0.08 * L) * (1 - u) ** 2, Math.exp(-u / 0.012) - 0.02, -1];
-  }
-  if (/^(htail|elevator|ht_root)/.test(name)) {
-    const u = Math.max(0, Math.min(1, (y - 0.510) / 0.18));
-    return [0, 0.9 * Math.exp(-u / 0.015) - 0.32 * (1 - u) ** 1.4 * (1 - Math.exp(-u / 0.03)) + (z < 0.010 ? 0.06 : 0), -1];
-  }
-  if (/^(vtail|rudder)/.test(name)) {
-    const u = Math.max(0, Math.min(1, (y - 0.47) / 0.2));
-    return [0, 0.85 * Math.exp(-u / 0.02) - 0.3 * (1 - u) ** 1.5 * (1 - Math.exp(-u / 0.04)), -1];
-  }
-  if (/^(fuselage|belly|hatch|nose_mount|top_stub|gps)/.test(name)) {
-    return [0, Math.exp(-(y + 0.56) / 0.025) - 0.5 * Math.exp(-(((y + 0.36) / 0.12) ** 2)) - 0.12 + 0.18 * Math.exp(-(((y - 0.6) / 0.08) ** 2)) - (z > 0.09 ? 0.15 : 0), -1];
-  }
-  return null;
-}
-function buildAero(m) {
-  const g = new THREE.Group(); g.visible = false; m.add(g);
-  // ① 표면 압력 — 겉면 메시마다 정점 색을 굽고, 공력 탭에서만 재질을 바꿔 끼운다
-  m.updateMatrixWorld(true);
-  const p = new THREE.Vector3();
-  m.traverse((o) => {
-    if (!o.isMesh || !o.geometry.attributes.position) return;
-    const pos = o.geometry.attributes.position, n = pos.count, col = new Float32Array(n * 3);
-    const A = new Float32Array(n), B = new Float32Array(n), U = new Float32Array(n).fill(-2);   // −2 = 압력 없음(회색)
-    let hit = false;
-    for (let i = 0; i < n; i++) {
-      p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      const r = cpAt(o.name, p.x, -p.z, p.y);        // glTF → 블렌더
-      col.set([0.62, 0.64, 0.67], i * 3);
-      if (r == null) continue;
-      hit = true; A[i] = r[0]; B[i] = r[1]; U[i] = r[2];
-    }
-    if (!hit && !/^(arm_|pod_|mount_|motor|fold|rotor_|prop_|spinner|nose_motor|boom_|clamp_)/.test(o.name)) return;
-    o.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    aero.cfd.push({ mesh: o, orig: o.material, col, A, B, U, mat: new THREE.MeshLambertMaterial({ vertexColors: true, toneMapped: false }) });
-  });
-  // ② 유선 — 상류에서 출발해 날개 위로 빨라지고, 뒷전 뒤로 내리흐르고(내리흐름), 날개끝에서 감긴다
-  const lines = [], te = (ax) => { const [le, c] = aeroWing(Math.min(ax, 1.05)); return le + c; };
-  const Y0 = -1.9, Y1 = 3.4, N = 170;   // 기체 앞 1.6 m 부터 뒤 3 m 까지
-  const seed = (x0, dz) => {
-    const ax = Math.abs(x0), span = ax < 1.0, [le, c, zc] = aeroWing(Math.min(ax, 1.05)), L = span ? liftAt(ax) : 0, pts = [], spd = [];
-    for (let k = 0; k <= N; k++) {
-      const y = Y0 + (Y1 - Y0) * k / N, s = (y - le) / c;
-      let x = x0, z = zc + dz, v = 1;
-      const over = Math.exp(-(((y - (le + 0.3 * c)) / (0.55 * c)) ** 2));
-      if (span) {
-        z += 0.025 * L * Math.exp(-(((y - le + 0.12) / 0.18) ** 2));                     // 앞전 앞 올림흐름
-        if (dz >= -0.01) { z += 0.03 * over * Math.exp(-Math.max(0, dz) / 0.12); v += 0.5 * L * over * Math.exp(-Math.max(0, dz) / 0.1); }
-        else { const f = Math.exp(dz / 0.15); z -= 0.012 * over * f; v -= 0.22 * L * over * f; }
-        const far = Math.exp(-Math.abs(dz) / 0.6);                                     // 멀수록 덜 휜다
-        if (y > le + c) z -= 0.075 * L * far * (1 - Math.exp(-(y - le - c) / 0.5));   // 내리흐름
-      }
-      if (ax < 0.16) { x += Math.sign(x0 || 1) * 0.07 * Math.exp(-(((y + 0.15) / 0.55) ** 2)); if (y < -0.45) v -= 0.4 * Math.exp(-(((y + 0.56) / 0.08) ** 2)); }
-      pts.push(bz(x, y, z)); spd.push(v);
-    }
-    lines.push({ pts, spd });
-  };
-  // 기체 둘레를 넓게 — 날개폭의 2.5배, 위아래 1.3 m 범위에 씨앗을 깐다
-  for (let i = 0; i <= 34; i++) for (const dz of [-0.62, -0.38, -0.2, -0.09, 0.0, 0.07, 0.16, 0.3, 0.5, 0.75]) seed(-2.6 + 5.2 * i / 34, dz);
-  // 날개끝 와류 — 끝 뒷전 둘레에서 출발해 축을 감으며 말려 든다
-  for (const sgn of [-1, 1]) {
-    const [le, c, zt] = aeroWing(1.03), yt = le + 0.3 * c;
-    const NT = 480;   // 나선은 촘촘히 — 성기게 찍으면 지그재그로 보인다
-    for (let j = 0; j < 14; j++) {
-      const r0 = 0.05 + 0.09 * (j % 2), ph0 = j / 14 * Math.PI * 2, pts = [], spd = [];
-      for (let k = 0; k <= NT; k++) {
-        const y = Y0 + (Y1 - Y0) * k / NT, d = Math.max(0, y - yt);
-        const cx = sgn * (1.03 - 0.05 * (1 - Math.exp(-d / 0.4))), cz = zt - 0.06 * (1 - Math.exp(-d / 0.8));
-        const r = y < yt ? r0 + 0.08 * Math.min(1, (yt - y) / 0.6) : r0 * (0.75 + 0.25 * Math.exp(-d / 0.5));
-        const ph = ph0 + sgn * 0.55 * d / (r + 0.03);   // 2.5 m 동안 약 3바퀴
-        pts.push(bz(cx + r * Math.cos(ph), y, cz + r * Math.sin(ph)));
-        spd.push(1 + 0.45 * Math.exp(-d / 1.2) * (y > yt ? 1 : 0));
-      }
-      lines.push({ pts, spd });
-    }
-  }
-  // 유선은 기체가 아니라 **바람**에 붙는다 — 롤·피치를 받는 자세 그룹 밖(기수 방향만 맞춘 수평 틀)에 둔다.
-  // 기수가 들려도 흐름은 그대로이고, 비행 경로 방향(상승각·옆미끄럼)으로만 기운다.
-  const flowG = new THREE.Group(); flowG.rotation.order = 'YXZ'; flowG.visible = false; flyG.add(flowG); aero.flowG = flowG;
-  for (const l of lines) {
-    const n = l.pts.length, geo = new THREE.BufferGeometry().setFromPoints(l.pts), col = new Float32Array(n * 4);
-    for (let k = 0; k < n; k++) { const c = cmap((l.spd[k] - 0.75) / 0.7); col.set([c[0], c[1], c[2], 0.2], k * 4); }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
-    line.renderOrder = 8; line.frustumCulled = false; flowG.add(line);
-    aero.flows.push({ col, n, off: Math.random() });
-  }
-  // 무게중심(검정)·중립점(파랑) — 동체 위 점, 라벨 자리
-  const dot = (y, color) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.018, 20, 14), new THREE.MeshBasicMaterial({ color, depthTest: false })); s.renderOrder = 9; s.position.copy(bz(0, y, 0.17)); g.add(s); return s; };
-  g.userData.cg = dot(AERO.cg, 0x171a20); g.userData.np = dot(AERO.np, 0x3e6ae1);
-  aero.g = g;
-  return g;
-}
-// 표면 색을 지금 k·박리로 다시 칠한다 (0.15초에 한 번, 바뀌었을 때만)
-function aeroPaint() {
-  const k = aero.k, sep = aero.sep;
-  for (const c of aero.cfd) {
-    const { col, A, B, U } = c;
-    for (let i = 0; i < A.length; i++) {
-      if (U[i] === -2) continue;
-      let cp = A[i] * k + B[i];
-      if (sep > 0 && U[i] >= 0) { const w = sep * Math.min(1, Math.max(0, (U[i] - 0.15) / 0.25)); cp = cp * (1 - w) - 0.25 * w; }   // 실속 — 뒤쪽 흡입이 무너져 평평해진다
-      col.set(cmap((cp - CP_MIN) / (CP_MAX - CP_MIN)), i * 3);
-    }
-    c.mesh.geometry.attributes.color.needsUpdate = true;
-  }
-  aero.kDrawn = k; aero.sepDrawn = sep;
-}
-// 매 화면 — 탭이면 재질을 바꿔 끼우고, 유선 위로 빛 뭉치가 흘러간다(속도만큼 빨리)
-function aeroStep(dt, d) {
-  if (!aero.g) return;
-  const an = aeroNow(d), v = an.v || 0;
-  const on = tab === 'aero' && !sel && mode === '3d';
-  if (on !== aero.on) { aero.on = on; aero.g.visible = on; aero.flowG.visible = on; for (const c of aero.cfd) c.mesh.material = on ? c.mat : c.orig; document.querySelector('.main').classList.toggle('aeromode', on); }
-  if (!on) return;
-  aero.phase = (aero.phase + dt * (0.22 + Math.min(30, v) * 0.012)) % 1;
-  // 몸체 각 → 양력 배율 k·박리 정도. 느리면(호버) 날개가 일을 안 한다 — k 가 0 으로 내려간다.
-  const kGoal = an.cl != null ? Math.max(-0.6, Math.min(2.6, an.cl / AERO.CL_TRIM)) : S.live ? 0 : 1;   // 연결이 없으면 순항 트림 그림을 보여 준다
-  const sepGoal = an.aoa != null ? Math.max(0, Math.min(1, (an.aoa - AERO.A_STALL) / 4)) : 0;
-  const e = 1 - Math.exp(-dt * 6);
-  aero.k += (kGoal - aero.k) * e; aero.sep += (sepGoal - aero.sep) * e;
-  aero.t += dt;
-  if (aero.t > 0.15 && (Math.abs(aero.k - aero.kDrawn) > 0.02 || Math.abs(aero.sep - aero.sepDrawn) > 0.02)) { aeroPaint(); aero.t = 0; }
-  // 유선 방향 = 비행 경로의 반대. 오르면 위에서 내려오듯, 옆으로 미끄러지면 옆에서 온다.
-  // 기체 자세(피치·롤)는 유선을 돌리지 않는다 — 그래서 기수를 들면 받음각이 화면에 그대로 보인다.
-  const gam = an.gam != null ? Math.max(-45, Math.min(45, an.gam)) : 0;
-  aero.flowG.rotation.x += (THREE.MathUtils.degToRad(-gam) - aero.flowG.rotation.x) * e;
-  aero.flowG.rotation.y += (THREE.MathUtils.degToRad(-(an.beta || 0)) - aero.flowG.rotation.y) * e;
-  // 바람이 없으면 흐름도 없다 — 연결 중 느리면(호버) 유선이 옅어지고 2 m/s 아래면 멈춘다. 연결이 없으면 순항 그림.
-  const fGoal = !S.live ? 1 : Math.max(0, Math.min(1, (v - 2) / 6));
-  aero.flow += (fGoal - aero.flow) * e;
-  for (const f of aero.flows) {
-    for (let k = 0; k < f.n; k++) {
-      const s = k / (f.n - 1), d = ((aero.phase + f.off - s) % 1 + 1) % 1, d2 = (d + 0.5) % 1;
-      const head = (q) => q < 0.16 ? (1 - q / 0.16) : 0;
-      f.col[k * 4 + 3] = (0.22 + 0.78 * Math.max(head(d), head(d2))) * aero.flow;
-    }
-  }
-  for (const l of aero.flowG.children) l.geometry.attributes.color.needsUpdate = true;
-}
-// 공력 탭 — 지금 속도로 필요한 양력계수와 트림 받음각, 실속까지의 여유
-// 지금 몸체 각에서의 공력 — 받음각 = 피치 − 비행경로각(상승률/속도), 옆미끄럼 = 진행 방향 − 기수.
-// 바람을 모르므로 대지속도 기준이면 바람만큼 틀린다. 피토가 살아 있으면 대기속도를 쓴다.
-function aeroNow(d) {
-  const v = d.airspeed > 1 ? d.airspeed : d.groundspeed;
-  if (v == null || v < 5 || d.pitch == null) return { v };   // 호버 속도에서는 날개가 일을 안 한다 — 받음각이 뜻이 없다
-  const gam = Math.atan2(d.climb || 0, v) * 180 / Math.PI, aoa = d.pitch - gam;
-  const cl = AERO.CL0 + AERO.CLA * Math.min(aoa, AERO.A_STALL);
-  const need = AERO.M * 9.81 / (0.5 * AERO.RHO * v * v * AERO.S);
-  const yaw = d.yaw != null ? d.yaw : d.hdg, crs = d.vx != null && Math.hypot(d.vx, d.vy) > 2 ? Math.atan2(d.vy, d.vx) * 180 / Math.PI : null;
-  const beta = yaw != null && crs != null ? Math.max(-25, Math.min(25, unwrap(crs - yaw))) : 0;
-  return { v, aoa, cl, need, beta, gam, stall: aoa > AERO.A_STALL };
-}
 let nose = null, anchors = {};
 const surfaces = {};        // AL/AR/EL/ER/R → { node, base }
 const hatches = {};         // hatch_F/R → { node, base, t }
@@ -510,7 +324,6 @@ function loadParts() {
   new GLTFLoader().load('/model/striver_parts.glb', (g) => {
     const cur = active;
     partsCtx = setupModel(g.scene);
-    partsCtx.anchors.cg = extCtx.anchors.cg; partsCtx.anchors.np = extCtx.anchors.np;
     attitude.add(g.scene);
     useModel(cur);
     bar.remove(); partsLoading = false;
@@ -520,8 +333,6 @@ function loadParts() {
 new GLTFLoader().load('/model/striver.glb', (g) => {
   const m = g.scene;
   extCtx = setupModel(m);
-  const ag = buildAero(m);
-  extCtx.anchors.cg = ag.userData.cg; extCtx.anchors.np = ag.userData.np;
   attitude.add(m);
   useModel(extCtx);
   $('loading').remove();
@@ -534,7 +345,6 @@ const VIEWS = {
   intro: { yaw: 4.0, tilt: 0.6, dist: 6.2 },
   sum: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
   fly: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
-  aero: { yaw: 4.35, tilt: 0.42, dist: 6.4 },
   pwr: { yaw: -2.75, tilt: 0.78, dist: 4.9 },
   rec: { yaw: 4.0, tilt: 0.55, dist: 4.7 },
   pf: { yaw: -2.1, tilt: 0.75, dist: 4.1 },
@@ -655,7 +465,6 @@ const CALLS = {
             ['nose', '크루즈', d.cruise != null ? `${Math.round(d.cruise)}%` : '—', thr(d.cruise)],
             ['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
             ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]]; },
-  aero: () => [['cg', '무게중심 · 중립점', '정적 여유 14.4%']],   // 두 점이 5 cm 떨어져 라벨 하나로
   rec: () => [],
   pf: () => [],
   mis: () => [],
@@ -1001,7 +810,7 @@ function satBuild(lat, lon) {
   return mesh;
 }
 function satStep() {
-  grid.visible = !sat.on && !aero.on;   // 지도일 때는 격자를 걷어 사진만, 공력은 어두운 무대에
+  grid.visible = !sat.on;   // 지도일 때는 격자를 걷어 사진만
   if (!sat.on) { if (sat.mesh) sat.mesh.visible = false; return; }
   const ref = geo.hs || SAT_FIELD, key = ref.join(',');
   if (!sat.mesh || sat.key !== key) {
@@ -1168,7 +977,6 @@ function frame() {
   attitude.rotation.z += (tr - attitude.rotation.z) * ka;
   attitude.rotation.x += (-tp - attitude.rotation.x) * ka;
 
-  aeroStep(dt, d);
   // 로터 — ARM 이고 출력이 있으면 돈다. 빨라지면 날 대신 원판이 보인다.
   const mt = d.motors || {};
   for (const [k, r] of Object.entries(rotors)) {
@@ -1198,7 +1006,7 @@ function frame() {
   // 분해도 — 부품 탭에서만. 부품마다 조금씩 늦게 출발한다 (EXPLODE 순서)
   const inParts = tab === 'sum' && !intro;
   if (inParts && partsCtx && active !== partsCtx) useModel(partsCtx);
-  else if (!inParts && partsCtx && active === partsCtx && (ex.t < 0.01 || tab === 'aero')) useModel(extCtx);   // 공력은 가벼운 모델에만 압력 색이 있다
+  else if (!inParts && partsCtx && active === partsCtx && ex.t < 0.01) useModel(extCtx);
   ex.t += ((inParts && partsCtx && active === partsCtx ? 1 : 0) - ex.t) * ease(2.2);
   parts.forEach((p, i) => {
     const d = i / parts.length * 0.35, f = Math.min(1, Math.max(0, (ex.t - d) / (1 - d)));
@@ -1249,8 +1057,7 @@ function renderInfo() {
   if (!t) { box.hidden = true; return; }
   box.hidden = false;
   const chips = (t.bays || []).map((k) => `<button class="chip" data-bay="${k}">${esc(BAYS[k].name)}</button>`).join('');
-  const leg = tab === 'aero' ? `<div class="cpleg"><span>압력 계수</span><i></i><div><em>−0.9</em><em>0</em><em>+0.6</em></div></div>` : '';
-  box.innerHTML = `<div class="ih"><b>${esc(t.name)}</b></div>${rowsHtml(t.rows)}${leg}${chips ? `<div class="chips">${chips}</div>` : ''}`;
+  box.innerHTML = `<div class="ih"><b>${esc(t.name)}</b></div>${rowsHtml(t.rows)}${chips ? `<div class="chips">${chips}</div>` : ''}`;
 }
 $('info').addEventListener('click', (e) => {
   const c = e.target.closest('[data-bay]');
@@ -1306,14 +1113,6 @@ const TILES = {
     // EKF 방위 불일치(hdg_test_ratio). 0.5 를 넘으면 PX4 가 arm 을 거부한다 (EKF2.cpp:1855)
     ['mag', '나침반', num(d.ekf_ratio && d.ekf_ratio.mag, 2), '', lvl(d.ekf_ratio && d.ekf_ratio.mag, 0.5, 1, false)],
   ],
-  aero: (d) => { const a = aeroNow(d), fw = d.vtol === 'FW';
-    return [
-      ['spd', d.airspeed > 1 ? '대기속도' : '대지속도', num(a.v, 1), 'm/s'],
-      ['aoa', '받음각', num(a.aoa, 1), '°', fw && a.aoa != null ? (a.stall ? 'bad' : a.aoa > AERO.A_STALL - 3 ? 'warn' : '') : ''],
-      ['cl', '양력계수', num(a.cl, 2), ''],
-      ['need', '필요 양력계수', num(a.need, 2), '', fw && a.need != null && a.need > 1.0 ? 'warn' : ''],
-      ['beta', '옆미끄럼', num(a.beta, 0), '°'],
-    ]; },
   rec: () => [
     ['count', '비행 횟수', R ? String(R.n) : '—', '회'],
     ['time', '누적 비행', num(R && R.min), '분'],
@@ -1808,8 +1607,14 @@ function render() {
   $('batBox').className = 'bat ' + lvl(d.batt_pct, 35, 20);
   $('batFill').setAttribute('width', d.batt_pct != null ? (21 * Math.max(0, Math.min(100, d.batt_pct)) / 100).toFixed(1) : 0);
 
-  txt('sat', d.sats == null ? '—' : d.eph != null ? `${d.sats} (${d.eph.toFixed(1)})` : String(d.sats));   // 위성 수 (수평 오차 m)
+  txt('sat', d.sats == null ? '—' : String(d.sats));
+  txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
   $('stSat').className = 'st ' + (d.fix != null && d.fix < 3 ? 'bad' : lvl(d.sats, 8, 5));
+  if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'ELRS'/'LOG')
+    const lk = S.live && (S.link === 'USB' || S.link === 'ELRS') ? S.link : null;
+    $('linkSt').classList.toggle('off', !lk);
+    $('linkUse').setAttribute('href', lk === 'USB' ? '#i-usb' : '#i-wifi');
+  }
 
 
   renderTiles();
@@ -1933,13 +1738,8 @@ body.appmis .pane > :not(#misPane) { display: none; }
       '<button class="pbbtn" id="shareBtn">공유</button>' +
       '<button class="pbbtn" id="relayBtn">중계</button>');
   }
-  $('stSat').insertAdjacentHTML('afterend',
-    '<span class="st" id="errSt"><svg class="i"><use href="#i-pin"/></svg><span class="num" id="errV">—</span></span>' +
-    '<span class="st off" id="linkSt"><svg class="i"><use id="linkUse" href="#i-wifi"/></svg>' +
-    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div></span>');
-  document.querySelector('svg symbol').parentNode.insertAdjacentHTML('beforeend',
-    '<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.5a14 14 0 0 1 19 0"/><path d="M5.5 13a9.5 9.5 0 0 1 13 0"/><path d="M8.7 16.3a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></symbol>' +
-    '<symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 4v14"/><path d="M10.2 5.8L12 3l1.8 2.8z"/><circle cx="12" cy="19.5" r="1.8"/><path d="M12 14.5L7.5 12V9.5"/><rect x="6" y="7" width="3" height="2.5"/><path d="M12 11.5l4.5-2.5V7.5"/><circle cx="16.5" cy="6" r="1.5"/></symbol>');
+  $('linkSt').insertAdjacentHTML('beforeend',
+    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
   $('linkSt').addEventListener('click', async (e) => {
     if (VIEWER) return;                  // 보기 전용 — 링크는 rim3 가 고른다
     const a = e.target.closest('#linkMenu a');
