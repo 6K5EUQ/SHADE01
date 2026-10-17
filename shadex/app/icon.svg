@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- SHADEX 앱 아이콘. S 는 직선 + 반원 한 획 (두께 7.0). 윗·아랫 획 끝은 고리보다 3.5 안쪽에서 끊는다 -->
+  <!-- SHADEX 앱 아이콘. S 는 직선 + 타원호 한 획 (두께 7). 자연스럽게 보이도록 위 고리를 아래보다 작고(46:54) 좁게,
+       고리는 높이보다 1.25 배 넓게, 윗·아랫 획 끝은 고리보다 안쪽에서 끊는다. -->
   <rect width="64" height="64" rx="12" fill="#000"/>
-  <path d="M47.5 14.500 H25.175 A8.675 8.675 0 0 0 25.175 31.850 H38.825 A8.675 8.675 0 0 1 38.825 49.200 H16.5" fill="none" stroke="#fff" stroke-width="7.0" stroke-linecap="butt" stroke-linejoin="round"/>
+  <path d="M46.000 14.500 H27.976 A9.976 7.981 0 0 0 27.976 30.462 H35.789 A11.711 9.369 0 0 1 35.789 49.200 H16.500" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="butt" stroke-linejoin="round"/>
 </svg>
