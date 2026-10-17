@@ -17,9 +17,15 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
 ## 지금 걸려 있는 제한
 
 🔴 **기체와 양방향인 것은 rim3 하나다** (2026-10-16). 기체 ↔ 조종기(ELRS) ↔ rim3, 기체 ↔ USB ↔ rim3 만 있다.
-ku·gram·웹에는 rim3 가 **보내기만** 한다 — 브리지·트래커·링크 서비스는 localhost 에만 열려 있고, 웹 점검·웹→rim3
-링크 지정(pin)은 없앴다. ku·gram 의 SHADEX 는 **보기 전용**(하트비트·미션 쓰기·링크 변경 없음)이고, rim3 앱의
-「공유」를 켰을 때만 MAVLink 원본을 받는다(끄면 바깥 상행 0). 이 구조를 되돌려 바깥에서 기체로 가는 입구를 만들지 마라.
+**웹은 읽기 전용, 제어는 rim3 의 SHADEX 앱만** 한다 (2026-10-17). 다른 PC 는 웹으로 본다 — 앱의 보기 전용 모드와
+ku·gram 으로 MAVLink 원본을 보내던 공유는 없앴다. 앱의 「공유」 버튼은 웹 중계(`shade-livepush`)를 켜고 끈다.
+브리지·트래커·링크 서비스·앱 백엔드는 localhost 에만 열려 있고, 앱 백엔드·링크 서비스는 남의 웹페이지가 보내는
+요청(CSRF)을 거부한다. 웹 점검·웹→rim3 링크 지정(pin)은 없앴다. 이 구조를 되돌려 바깥에서 기체로 가는 입구를 만들지 마라.
+
+🔴 **SHADEX 앱은 이 저장소의 [`shadex/`](shadex/README.md) 다** (2026-10-17, 별도 SHADEX 저장소를 합쳤다 — 그 저장소는 없다).
+웹과 앱은 같은 콕핏 [`web/public/cockpit.*`](web/public/cockpit.js) 을 쓰고, `?app=1` 일 때만 미션 편집·공유·하트비트·로그
+업로드가 켜진다 — 화면을 고치면 웹과 앱이 함께 바뀐다. 앱이 FC 에서 읽거나 올린 미션은 `~/.cache/shadex/fc_mission.json`
+→ 트래커 → 웹 미션 탭으로 간다. DRONE01 에는 반영하지 않는다 (요청할 때만).
 
 🔴 **지상국 하트비트는 SHADEX 앱만 보낸다** (2026-10-16 배포). 앱(또는 QGC)이 꺼져 있으면 **시동이 안 걸리고**
 (`NAV_DLL_ACT=2`), 비행 중 앱을 끄면 **약 10초 뒤 RTL** 이다 — 비가시권 비행을 위한 의도된 동작이다.
@@ -56,9 +62,10 @@ ku·gram·웹에는 rim3 가 **보내기만** 한다 — 브리지·트래커·�
 | [`FLIGHT-SYNC.md`](FLIGHT-SYNC.md) | **비행 직후 한 줄** — `./qgc sync` 로 FC → 웹 |
 | [`PARSING.md`](PARSING.md) | 🔴 **로그 파싱 정본 — 읽기 작업 전 필독** |
 | [`PROCEDURE.md`](PROCEDURE.md) | 로그 수집 → 분석 → 기록 절차 (손으로 할 때) |
+| [`shadex/`](shadex/README.md) | **SHADEX 지상국 앱** (rim3) — 실행·CLI·구조. 설계는 [`DESIGN.md`](shadex/DESIGN.md) |
 | [`docs/firmware/`](docs/firmware/BUILD.md) | **펌웨어 빌드·플래시** — `.px4` 는 git 에 없다, 절차가 정본 |
 | [`skills/shade01-test/`](skills/shade01-test/SKILL.md) | **비행 전 점검** — `./shade01 test` (읽기 전용, 3~6초) |
-| [`tools/preflight/`](tools/preflight/README.md) | 점검의 **정본**(임계값·판정) 과 웹(콕핏 점검 탭) 배포 |
+| [`tools/preflight/`](tools/preflight/README.md) | 점검의 **정본**(임계값·판정). 콕핏 점검 탭은 앱에만 있다 (웹에서는 없앴다) |
 | [`docs/emergency/`](docs/emergency/README.md) | **현장 체크리스트** (이륙 전·직후·비상) — FC 값을 바꿨으면 여기 표도 같이 고쳐라 |
 | [`missions/`](missions/README.md) | **미션 `.plan` 정본** — 번호로 관리. 올리는 법·금지 명령 |
 | [`config/SETTINGS.md`](config/SETTINGS.md) | 9/2 스냅샷의 **구조** 정리본 — 값은 낡았다, 인용 금지 |
