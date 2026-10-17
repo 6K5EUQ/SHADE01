@@ -12,7 +12,7 @@
 
 - 해발은 EGM2008 기준이다. 이륙장에서 30 m 격자 값 약 36 m, 10/13 실비행 GNSS 40.2 m (`log_69`).
 - 레이더(X밴드)로 잰 지표면이라 숲에서는 땅보다 높고 나무 꼭대기보다 낮게 나온다. 전선·철탑은 없다.
-  그래서 기준(`MIS_CLEAR`, 30 m)을 넉넉히 둔다.
+  기준은 `MIS_CLEAR` (10 m).
 - 30 m 격자 하나 안에서도 경사면은 수십 m 차이가 난다 (이륙장 바로 옆 30~51 m).
 
 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS

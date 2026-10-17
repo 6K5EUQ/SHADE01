@@ -1693,7 +1693,7 @@ const misPos = (it) => it.lat != null && it.lon != null && (it.lat !== 0 || it.l
 // ── 미션 지형 — Copernicus GLO-30 (30 m 격자, terrain/dem.*, tools/terrain/make_dem.py 로 만든다).
 //    미션 고도는 홈 기준 상대고도라 지면 위 = 홈 지면 + 고도 − 그 점의 지면. 홈은 이륙 항목(없으면 첫 지점)이다.
 //    지형은 나무·건물 윗면을 일부만 담는다 — 전선·철탑은 없다. 그래서 기준을 넉넉히 둔다.
-const MIS_CLEAR = 30;   // 지면 위 이보다 낮으면 빨갛게, 업로드 전 경고
+const MIS_CLEAR = 10;   // 지면 위 이보다 낮으면 빨갛게, 업로드 전 경고
 const DEM = { st: 0, m: null, h: null };   // st 0 안 받음 · 1 받는 중 · 2 있음 · 3 없음
 function demLoad() {
   if (DEM.st) return;
