@@ -200,10 +200,10 @@ body.replay .ident .replay { display: inline-block; }
 #recPane .up.bad { color: var(--bad); }
 @keyframes upSpin { to { transform: rotate(360deg); } }
 .pbmsg { color: var(--dim); font-size: 13px; padding: 8px 0; }
-.pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto 50px 38px; gap: 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
+.pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 50px 38px; gap: 3px 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
 .pbl button:hover, .pbl button.on { background: #fff; }
 .pbl button.on .w { color: var(--acc); }
-.pbl .w { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pbl .w { grid-column: 1 / -1; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 좌측 패널 폭에 맞춰 두 줄 — 이름 / 배지·시간·고도 */
 .pbl .b { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--card); color: var(--dim); white-space: nowrap; }
 .pbl .b.flight { background: #e3eafc; color: var(--acc); }
 .pbl .b.misn, .pbl .b.rtl { background: #fbefd9; color: #8a5a00; }
@@ -226,7 +226,6 @@ body.replay .ident .replay { display: inline-block; }
 .scr:has(.main.pbmode) #info { max-height: calc(100% - 300px); }
 
 /* 좌측 패널을 탭의 목록으로 바꾼다 — 기록 탭은 로그 파일, 미션 탭은 미션 항목 */
-body.recpane .scr, body.mispane .scr { grid-template-columns: minmax(320px, 28%) 1fr; }
 body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recPane, #misPane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 #recPane[hidden], #misPane[hidden] { display: none; }
