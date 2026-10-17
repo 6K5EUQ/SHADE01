@@ -20,23 +20,20 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+HOME = Path(__file__).resolve().parents[1]          # shadex/
+ROOT = Path(os.environ.get('SHADE01_ROOT') or Path(__file__).resolve().parents[2]).expanduser()   # SHADE01 저장소 — 트래커·.venv
 PYTHON = str(ROOT / '.venv' / 'bin' / 'python') if (ROOT / '.venv' / 'bin' / 'python').exists() else sys.executable
-SERVER = str(ROOT / 'shadex' / 'backend' / 'server.py')
-TRACKER = str(ROOT / 'web' / 'live' / 'mav_live.py')
-PREFETCH = str(ROOT / 'shadex' / 'tools' / 'prefetch_tiles.py')
-RIM3 = os.environ.get('SHADEX_MASTER_IP', '100.117.47.105')
-VIEW_HTTP = 4420                      # 보기 트래커 — main.js 와 같다
+SERVER = str(HOME / 'backend' / 'server.py')
+PREFETCH = str(HOME / 'tools' / 'prefetch_tiles.py')
 WAIT_BACKEND = 15.0
 ALIVE_PERIOD = 1.0
 STATUS_PERIOD = 5.0
 
 LINK_ARG = {'auto': 'auto', 'usb': 'USB', 'wifi': 'ELRS', 'elrs': 'ELRS'}
-LINK_NAME = {'auto': '자동', 'USB': 'USB', 'ELRS': 'WiFi', 'view': '보기'}
+LINK_NAME = {'auto': '자동', 'USB': 'USB', 'ELRS': 'WiFi'}
 MIS_STATE = {2: '시작 전', 3: '진행 중', 4: '일시정지', 5: '완료'}
 CMD_NAME = {16: '경유', 19: '호버', 21: '착륙', 22: '이륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙'}
 ERRORS = {
-    'viewer': '보기 전용 — 이 PC 에서는 할 수 없다',
     'tracker unavailable': '트래커 없음',
     'link service unavailable': '링크 서비스 없음',
     'no heartbeat': 'FC 하트비트 없음',
@@ -88,8 +85,6 @@ def call(method, path, body=None, timeout=10):
 
 def err_text(code, j):
     e = (j or {}).get('error') if isinstance(j, dict) else None
-    if code == 403:
-        return ERRORS['viewer']
     return ERRORS.get(e, e or 'HTTP %d' % code)
 
 
@@ -102,30 +97,19 @@ def need(code, j, ok=(200,)):
 
 def backend_up():
     try:
-        code, j = call('GET', '/api/role', timeout=2)
+        code, _ = call('GET', '/api/hb', timeout=2)
     except Down:
-        return None
-    return j.get('role') if code == 200 and isinstance(j, dict) else None
-
-
-def env_role():
-    return 'viewer' if os.environ.get('SHADEX_ROLE') == 'viewer' else 'master'
+        return False
+    return code == 200
 
 
 def port():
     return urllib.parse.urlparse(base()).port or 4500
 
 
-def backend_env(role):
-    env = dict(os.environ, SHADEX_ROLE=role)
-    if role == 'viewer':
-        env['SHADEX_TRACKER'] = 'http://127.0.0.1:%d' % VIEW_HTTP
-    return env
-
-
-def spawn_backend(role):
+def spawn_backend():
     return subprocess.Popen([PYTHON, SERVER, '--port', str(port())], cwd=str(ROOT),
-                            env=backend_env(role), stdin=subprocess.DEVNULL,
+                            stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -153,17 +137,15 @@ def stop_proc(p):
 
 @contextlib.contextmanager
 def backend():
-    """떠 있는 백엔드의 role. 없으면 임시 백엔드를 이 블록 동안만 띄운다 (alive 없음 = 하트비트 없음)."""
-    role = backend_up()
-    if role:
-        yield role
+    """떠 있는 백엔드를 쓴다. 없으면 임시 백엔드를 이 블록 동안만 띄운다 (alive 없음 = 하트비트 없음)."""
+    if backend_up():
+        yield
         return
-    role = env_role()
-    p = spawn_backend(role)
+    p = spawn_backend()
     try:
         if not wait_backend(p, WAIT_BACKEND):
             raise Fail('백엔드를 못 띄웠다 (%s)' % base())
-        yield role
+        yield
     finally:
         stop_proc(p)
 
@@ -202,8 +184,7 @@ def mission_line(d):
 
 
 def status_rows(s):
-    rows = [('역할', s['role'])]
-    rows.append(('링크', link_line(s.get('link'))))
+    rows = [('링크', link_line(s.get('link')))]
     st = s.get('state')
     if not isinstance(st, dict) or not st.get('live'):
         rows.append(('텔레메트리', '없음' if isinstance(st, dict) else '트래커 없음'))
@@ -219,17 +200,14 @@ def status_rows(s):
             ('속도', '대지 %s · 대기 %s m/s' % (_f(d.get('groundspeed')), _f(d.get('airspeed')))),
             ('미션', mission_line(d)),
         ]
-    if s['role'] == 'master':
-        hb, share, relay = s.get('hb'), s.get('share'), s.get('relay')
-        rows.append(('하트비트', '—' if not isinstance(hb, dict) else ('송신 중' if hb.get('sending') else '멈춤')))
-        sh = (share or {}).get('share') if isinstance(share, dict) else None
-        rows.append(('공유', '—' if not isinstance(sh, dict) else ('켬' if sh.get('on') else '끔')))
-        rows.append(('중계', '—' if not isinstance(relay, dict) or 'on' not in relay
-                     else ('켬' if relay['on'] else '끔')))
+    hb, share = s.get('hb'), s.get('share')
+    rows.append(('하트비트', '—' if not isinstance(hb, dict) else ('송신 중' if hb.get('sending') else '멈춤')))
+    rows.append(('공유', '—' if not isinstance(share, dict) or 'on' not in share
+                 else ('켬' if share['on'] else '끔')))
     return rows
 
 
-def gather_status(role):
+def gather_status():
     def get(path):
         try:
             code, j = call('GET', path, timeout=5)
@@ -239,10 +217,7 @@ def gather_status(role):
     st = get('/api/live/state?track=0')
     if isinstance(st, dict):
         st = {k: v for k, v in st.items() if k not in ('track', 'messages')}
-    s = {'role': role, 'state': st, 'link': get('/api/linkctl')}
-    if role == 'master':       # viewer 는 백엔드가 403 — 묻지도 않는다
-        s.update(hb=get('/api/hb'), share=get('/api/share'), relay=get('/api/relay'))
-    return s
+    return {'state': st, 'link': get('/api/linkctl'), 'hb': get('/api/hb'), 'share': get('/api/share')}
 
 
 def _width(s):
@@ -255,9 +230,9 @@ def print_rows(rows):
         print('%s  %s' % (k + ' ' * (w - _width(k)), v))
 
 
-def cmd_status(a, role):
+def cmd_status(a):
     while True:
-        s = gather_status(role)
+        s = gather_status()
         if a.json:
             out_json(s)
         else:
@@ -270,9 +245,9 @@ def cmd_status(a, role):
         time.sleep(a.watch)
 
 
-# ---------- link · share · relay ----------
+# ---------- link · share ----------
 
-def cmd_link(a, role):
+def cmd_link(a):
     if a.mode is None:
         code, j = call('GET', '/api/linkctl')
     else:
@@ -285,13 +260,13 @@ def cmd_link(a, role):
     return 0
 
 
-def cmd_toggle(a, role, path, label):
+def cmd_toggle(a, path, label):
     if a.on is None:
         code, j = call('GET', path)
     else:
         code, j = call('POST', path, {'on': a.on == 'on'})
     j = need(code, j)
-    on = (j.get('share') or {}).get('on') if path == '/api/share' else j.get('on')
+    on = j.get('on')
     if a.json:
         out_json(j)
     else:
@@ -374,7 +349,7 @@ def print_check(c):
     print('검사 통과' if c.get('ok') else '검사 실패')
 
 
-def cmd_mission(a, role):
+def cmd_mission(a):
     sub = a.msub
     if sub == 'read':
         code, j = call('GET', '/api/mission', timeout=90)
@@ -423,11 +398,11 @@ def cmd_mission(a, role):
             print('저장 missions/%s.plan' % j['name'])
         return 0
     if sub == 'upload':
-        return mission_upload(a, role)
+        return mission_upload(a)
     raise Fail('미션 명령: read · list · show · check · upload · save')
 
 
-def mission_upload(a, role):
+def mission_upload(a):
     items, name = resolve(a.target)
     c = check_items(items)
     if not a.json:
@@ -473,7 +448,7 @@ def mission_upload(a, role):
 V_CODE = {'GO': 0, 'NO-GO': 1}
 
 
-def cmd_check(a, role):
+def cmd_check(a):
     req = urllib.request.Request('%s/api/preflight/stream?t=%g' % (base(), a.t), data=b'{}', method='POST',
                                  headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
     try:
@@ -515,19 +490,42 @@ def cmd_check(a, role):
 
 # ---------- logs · tiles ----------
 
-def cmd_logs(a, role):
+def cmd_logs(a):
+    if a.action == 'sync':
+        return cmd_logs_sync(a)
     code, j = call('GET', '/api/logs', timeout=30)
     j = need(code, j)
     if a.json:
         out_json(j)
         return 0
     for it in j:
-        print('%-16s  %-40s %6.1f MB' % (it.get('when') or '—', it.get('disp') or it.get('name'),
-                                         (it.get('size') or 0) / 1e6))
+        print('%-28s %6.1f MB' % (it.get('title') or it.get('disp') or it.get('name'), (it.get('size') or 0) / 1e6))
     return 0
 
 
-def cmd_tiles(a, role):
+def cmd_logs_sync(a, poll=1.0):
+    """FC 로그 → 랩서버. 백엔드 작업을 시작하고 끝날 때까지 기다린다 (임시 백엔드여도 그동안 살아 있다)."""
+    code, st = call('POST', '/api/logs/sync', {'dry': bool(a.dry)}, timeout=30)
+    st = need(code, st)
+    while st.get('state') == 'running':
+        time.sleep(poll)
+        code, st = call('GET', '/api/logs/sync')
+        st = need(code, st)
+    if a.json:
+        out_json(st)
+    elif st.get('state') == 'error':
+        print('업로드 불가 · ' + (st.get('reason') or '오류'), file=sys.stderr)
+    elif a.dry:
+        for l in st.get('want') or []:
+            name, mb, d = (l.split('\t') + ['', ''])[:3]
+            print('%s_%s  %sMB' % (d, name, mb))
+        print('받을 것 %d개' % len(st.get('want') or []))
+    else:
+        print('올라감 %d개' % st.get('uploaded', 0))
+    return 1 if st.get('state') == 'error' else 0
+
+
+def cmd_tiles(a):
     args = [sys.executable, PREFETCH, '--lat', str(a.lat), '--lon', str(a.lon),
             '--radius-km', str(a.radius_km), '--zoom', a.zoom]
     return subprocess.call(args, cwd=str(ROOT))
@@ -535,42 +533,22 @@ def cmd_tiles(a, role):
 
 # ---------- run (창 없는 앱) ----------
 
-def tailscale_ip():
-    try:
-        return subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True,
-                              timeout=5).stdout.split()[0]
-    except (OSError, IndexError, subprocess.SubprocessError):
-        return None
-
-
-def spawn_tracker():
-    """보기 전용 트래커 — main.js startTracker 와 같은 인자·환경."""
-    ip = tailscale_ip()
-    if not ip:
-        raise Fail('Tailscale 주소를 못 찾았다 — rim3 공유를 받을 수 없다')
-    env = dict(os.environ, LIVE_ALLOW_SRC=RIM3, LIVE_BACKPACK_AUTOBIND='0', LIVE_ELRS_PORTS='14552')
-    return subprocess.Popen([PYTHON, TRACKER, '--http', str(VIEW_HTTP), '--listen', '%s:14551' % ip,
-                             '--listen', '%s:14552' % ip], cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL)
-
-
-def spawn_run_backend(role):
+def spawn_run_backend():
     """main.js startBackend 와 같은 인자·환경. 출력은 그대로 터미널로."""
     return subprocess.Popen([PYTHON, SERVER, '--port', str(port())], cwd=str(ROOT),
-                            env=backend_env(role), stdin=subprocess.DEVNULL)
+                            stdin=subprocess.DEVNULL)
 
 
 class Runner:
-    """백엔드(+viewer 면 보기 트래커)를 띄우고, master 면 ALIVE_PERIOD 마다 alive 를 보낸다.
+    """백엔드를 띄우고 ALIVE_PERIOD 마다 alive 를 보낸다.
 
-    🔴 stop 요청이 와도 master 가 시동 중이면 한 번은 경고만 하고 계속한다 — 두 번째에 끝낸다.
+    🔴 stop 요청이 와도 시동 중이면 한 번은 경고만 하고 계속한다 — 두 번째에 끝낸다.
        끝나면 alive 가 멈추고 백엔드가 꺼져 지상국 하트비트가 끊긴다 (FC 는 약 10초 뒤 RTL).
     """
 
-    def __init__(self, role, spawn_backend=spawn_run_backend, spawn_tracker=spawn_tracker,
+    def __init__(self, spawn_backend=spawn_run_backend,
                  alive_period=None, status_period=None, wait=None, out=print):
-        self.role = role
         self.spawn_backend = spawn_backend
-        self.spawn_tracker = spawn_tracker
         self.alive_period = alive_period or ALIVE_PERIOD
         self.status_period = status_period or STATUS_PERIOD
         self.wait = wait or WAIT_BACKEND
@@ -596,7 +574,7 @@ class Runner:
     def _should_stop(self):
         if not self.stops:
             return False
-        if self.role != 'master' or self.warned and self.stops >= 2:
+        if self.warned and self.stops >= 2:
             return True
         if not self.armed():
             return True
@@ -618,7 +596,7 @@ class Runner:
                 return
 
     def status_line(self):
-        s = gather_status(self.role)
+        s = gather_status()
         st = s.get('state') or {}
         d = st.get('d') or {}
         lk = s.get('link') or {}
@@ -626,8 +604,7 @@ class Runner:
         parts = [time.strftime('%H:%M:%S'),
                  '링크 ' + (LINK_NAME.get(act, act) if act else '없음'),
                  '시동 ' + ('—' if not st.get('live') else ('켜짐' if d.get('armed') else '꺼짐'))]
-        if self.role == 'master':
-            parts.append('하트비트 ' + ('송신 중' if (s.get('hb') or {}).get('sending') else '멈춤'))
+        parts.append('하트비트 ' + ('송신 중' if (s.get('hb') or {}).get('sending') else '멈춤'))
         return ' · '.join(parts), s
 
     def run(self, json_out=False):
@@ -635,16 +612,13 @@ class Runner:
             raise Fail('백엔드가 이미 떠 있다 (앱 실행 중?) — %s' % base())
         alive = None
         try:
-            if self.role == 'viewer':
-                self.procs.append(self.spawn_tracker())
-            be = self.spawn_backend(self.role)
+            be = self.spawn_backend()
             self.procs.append(be)
             if not wait_backend(be, self.wait):
                 raise Fail('백엔드가 %g초 안에 뜨지 않았다' % self.wait)
-            self.out('SHADEX %s · %s' % (self.role, base()))
-            if self.role == 'master':
-                alive = threading.Thread(target=self._alive_loop, daemon=True)
-                alive.start()
+            self.out('SHADEX %s' % base())
+            alive = threading.Thread(target=self._alive_loop, daemon=True)
+            alive.start()
             next_status = 0.0
             while True:
                 if self._should_stop():
@@ -668,8 +642,7 @@ class Runner:
 
 
 def cmd_run(a):
-    role = 'viewer' if a.viewer else env_role()
-    r = Runner(role)
+    r = Runner()
     old = {s: signal.signal(s, r.request_stop) for s in (signal.SIGINT, signal.SIGTERM)}
     try:
         return r.run(a.json)
@@ -691,9 +664,8 @@ def parser():
     p.add_argument('-w', '--watch', nargs='?', type=float, const=2.0, default=None, metavar='초')
     p = sp.add_parser('link', parents=[common], help='링크 보기·선택')
     p.add_argument('mode', nargs='?', choices=sorted(LINK_ARG))
-    for n in ('share', 'relay'):
-        p = sp.add_parser(n, parents=[common], help={'share': '외부 공유', 'relay': '웹 중계'}[n])
-        p.add_argument('on', nargs='?', choices=('on', 'off'))
+    p = sp.add_parser('share', parents=[common], help='웹 실시간 공유')
+    p.add_argument('on', nargs='?', choices=('on', 'off'))
 
     p = sp.add_parser('mission', parents=[common], help='미션')
     ms = p.add_subparsers(dest='msub', required=True)
@@ -712,7 +684,9 @@ def parser():
 
     p = sp.add_parser('check', parents=[common], help='비행 전 점검 (0 GO · 1 NO-GO · 2 확인 필요)')
     p.add_argument('-t', type=float, default=6.0, metavar='초')
-    sp.add_parser('logs', parents=[common], help='로그 목록')
+    p = sp.add_parser('logs', parents=[common], help='로그 목록 · sync = FC → 랩서버')
+    p.add_argument('action', nargs='?', choices=('sync',))
+    p.add_argument('--dry', action='store_true', help='받을 목록만')
     p = sp.add_parser('tiles', parents=[common], help='지도 타일')
     ts = p.add_subparsers(dest='tsub', required=True)
     q = ts.add_parser('prefetch', parents=[common], help='비행장 타일 미리 저장')
@@ -720,15 +694,13 @@ def parser():
     q.add_argument('--lon', type=float, default=128.5538)
     q.add_argument('--radius-km', type=float, default=2.0)
     q.add_argument('--zoom', default='14-19')
-    p = sp.add_parser('run', parents=[common], help='창 없이 앱 실행 (master 면 지상국 하트비트)')
-    p.add_argument('--viewer', action='store_true')
+    p = sp.add_parser('run', parents=[common], help='창 없이 앱 실행 (지상국 하트비트)')
     return ap
 
 
 CMDS = {
     'status': cmd_status, 'link': cmd_link, 'mission': cmd_mission, 'check': cmd_check, 'logs': cmd_logs,
-    'share': lambda a, r: cmd_toggle(a, r, '/api/share', '공유'),
-    'relay': lambda a, r: cmd_toggle(a, r, '/api/relay', '중계'),
+    'share': lambda a: cmd_toggle(a, '/api/share', '공유'),
 }
 
 
@@ -739,9 +711,9 @@ def main(argv=None):
         if a.cmd == 'run':
             return cmd_run(a)
         if a.cmd == 'tiles':
-            return cmd_tiles(a, None)
-        with backend() as role:
-            return CMDS[a.cmd](a, role)
+            return cmd_tiles(a)
+        with backend():
+            return CMDS[a.cmd](a)
     except Fail as e:
         print(str(e), file=sys.stderr)
         return e.code

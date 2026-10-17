@@ -51,7 +51,6 @@ WATCH_SEC = 3.0         # 백팩 AP 를 다시 보는 주기
 LOCK_SEC = 10.0         # 미션 잠금 유지 시간 (잠금을 쥔 쪽의 마지막 미션 프레임 기준)
 ALIVE_SEC = 3.0         # 링크 「살아 있음」 — 이 안에 그 링크에서 바이트를 받았다
 FALLBACK_SEC = 5.0      # 고정한 링크가 이만큼 끊기면 다른 링크로 넘어간다 (살아나면 되돌아온다)
-SHARE_PORTS = {'USB': 14551, 'ELRS': 14552}   # 공유 대상 PC 의 트래커가 듣는 포트 (경로를 포트로 가른다)
 DROP_LOG_SEC = 5.0      # 링크가 없어 버린 명령의 로그 간격
 
 MODES = ('auto', 'USB', 'ELRS')
@@ -347,7 +346,7 @@ def frames(parser, data):
 
 
 class Service:
-    def __init__(self, links, consumers, clients, wake=b'', clock=time.monotonic, share_targets=None,
+    def __init__(self, links, consumers, clients, wake=b'', clock=time.monotonic,
                  lock_sec=LOCK_SEC):
         """links: [Link]. consumers: {'tracker'|'app'|'qgc': (host, port)} 하행 대상.
         clients: {'app'|'qgc': (host, port)} 상행을 받으려고 서비스가 바인딩하는 주소."""
@@ -369,12 +368,6 @@ class Service:
         self.stats = {'down': 0, 'up': 0, 'dropped': 0, 'nolink': 0}
         self.mode = 'auto'               # 제어 HTTP 스레드가 바꾼다 (문자열 대입 하나라 락 없음)
         self.t0 = clock()
-        # 외부 공유 — 켜면 받은 하행 원본을 공유 대상 PC 로 **보내기만** 한다 (그 소켓은 읽지 않는다).
-        # 꺼 두면 상행(이 PC → 바깥) 트래픽이 0 이다. 기본은 끔.
-        self.share = False
-        self.share_targets = list(share_targets or [])
-        self.share_ports = dict(SHARE_PORTS)
-        self.share_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.last_drop_log = -1e9
 
     # ── 링크 선택 ──
@@ -428,14 +421,7 @@ class Service:
                            'age': None if t is None else round(now - t, 1)}
         sel = self.selected(now)
         fb = self.mode != 'auto' and sel is not None and sel.kind != self.mode
-        return {'mode': self.mode, 'active': sel.kind if sel else None, 'fallback': fb, 'links': links,
-                'share': {'on': self.share, 'targets': [t for t in self.share_targets]}}
-
-    def set_share(self, on):
-        on = bool(on)
-        if on != self.share:
-            log('외부 공유 %s → %s (%s)' % ('켬' if self.share else '끔', '켬' if on else '끔', ', '.join(self.share_targets) or '대상 없음'))
-        self.share = on
+        return {'mode': self.mode, 'active': sel.kind if sel else None, 'fallback': fb, 'links': links}
 
     def _to_consumer(self, name, data):
         addr = self.consumers.get(name)
@@ -452,12 +438,6 @@ class Service:
         link.last_rx = self.clock()
         for name in link.consumers:
             self._to_consumer(name, data)
-        if self.share and link.kind in self.share_ports:
-            for ip in self.share_targets:
-                try:
-                    self.share_sock.sendto(data, (ip, self.share_ports[link.kind]))
-                except OSError:
-                    pass
         if self.lock.held():
             p = self.dparsers.setdefault(id(link), _parser())
             for m, _ in frames(p, data):
@@ -545,7 +525,7 @@ def _local_host(host):
 
 
 def make_ctl_server(svc, addr):
-    """GET /state · POST /select {"mode":"auto|USB|ELRS"} · POST /share {"on":bool} → 셋 다 svc.state()."""
+    """GET /state · POST /select {"mode":"auto|USB|ELRS"} → 둘 다 svc.state()."""
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -573,18 +553,13 @@ def make_ctl_server(svc, addr):
             if self.headers.get('Origin') or not _local_host(self.headers.get('Host')):
                 self.rfile.read(n)
                 return self._send(403, {'error': 'forbidden'})
-            if path not in ('/select', '/share'):
+            if path != '/select':
                 return self._send(404, {'error': 'not found'})
             try:
                 d = json.loads(self.rfile.read(n) or b'{}')
-                if path == '/select':
-                    svc.select(d['mode'])
-                else:
-                    if not isinstance(d.get('on'), bool):
-                        raise ValueError
-                    svc.set_share(d['on'])
+                svc.select(d['mode'])
             except (ValueError, KeyError, TypeError):
-                return self._send(400, {'error': 'need {"mode":"%s"} or {"on":bool}' % '|'.join(MODES)})
+                return self._send(400, {'error': 'need {"mode":"%s"}' % '|'.join(MODES)})
             self._send(200, svc.state())
 
     srv = ThreadingHTTPServer(addr, H)
@@ -620,8 +595,6 @@ def main(argv=None):
     ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', '127.0.0.1:14570'))
     ap.add_argument('--qgc-in', default=env('SHADEX_LINK_QGC_IN', '127.0.0.1:14571'))
     ap.add_argument('--lock-sec', type=float, default=float(env('SHADEX_LINK_LOCK_SEC', LOCK_SEC)))
-    ap.add_argument('--share-to', default=env('SHADEX_LINK_SHARE_TO', '100.99.120.110,100.99.245.29'),
-                    help='외부 공유 대상 IP (쉼표). 기본 ku-dgs1·gram. 공유는 기본 꺼짐 — 제어 HTTP 로 켠다')
     ap.add_argument('--ctl', default=env('SHADEX_LINK_CTL', '127.0.0.1:4590'),
                     help="링크 선택 제어 HTTP. 'off' 면 끈다")
     a = ap.parse_args(argv)
@@ -645,8 +618,7 @@ def main(argv=None):
     clients = {k: hostport(v) for k, v in (('app', a.app_in), ('qgc', a.qgc_in))}
     clients = {k: v for k, v in clients.items() if v}
 
-    svc = Service(links, consumers, clients, wake=wake_packet(a.wake), lock_sec=a.lock_sec,
-                  share_targets=[x.strip() for x in a.share_to.split(',') if x.strip()])
+    svc = Service(links, consumers, clients, wake=wake_packet(a.wake), lock_sec=a.lock_sec)
     log('깨우기 %s (GCS 하트비트 아님) · 하행 → %s · 상행 ← %s'
         % (a.wake,
            ' '.join('%s=%s:%d' % (k, v[0], v[1]) for k, v in consumers.items() if v),

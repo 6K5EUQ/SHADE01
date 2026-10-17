@@ -27,8 +27,6 @@ const pb = { on: false, t: 0, dur: 0, rate: 1, playing: false, last: 0, name: ''
 const D = () => (S.live ? (S.d || {}) : {});
 // SHADEX 데스크톱 앱 모드(?app=1) — 앱 전용 요소·타일 주소는 전부 이것으로 가른다. 웹은 그대로.
 const APP = new URLSearchParams(location.search).get('app') === '1';
-// ku·gram 의 보기 전용 앱 — rim3 가 공유로 보내 주는 것을 보기만 한다. 쓰기·링크 변경·하트비트 UI 를 아예 안 만든다.
-const VIEWER = APP && new URLSearchParams(location.search).get('role') === 'viewer';
 let appOn = false;   // appInit 이 끝났나 — 첫 render() 는 앱 상태(LINK 등)가 만들어지기 전에 돈다
 
 // ── 부품 — components/*/README.md 에서 옮긴 요약 ─────────────────────
@@ -1397,13 +1395,13 @@ async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
   if (!rec.rows) txt('recMsg', '불러오는 중');
   try {
-    const r = await fetch('/api/logs', { cache: 'no-store' });
+    const r = await fetch('/api/logs' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
     if (!r.ok) throw new Error();
     const lj = await r.json();
-    // 웹은 목록을 배열로, 이 PC 의 트래커(:4400)는 {logs:[…], when:'YYYY-MM-DD HH:MM'} 로 준다
+    // 백엔드가 배열로 정규화해 준다 — title `log_98 · 2026-08-25 18:11`, utc(한국시간), 일시 내림차순
     rec.rows = (Array.isArray(lj) ? lj : (lj.logs || []).map((x) => ({ ...x, utc: x.utc || (x.when || '').replace(' ', 'T') })))
       .filter((x) => !x.error && !x.corrupt)
-      .sort((a, b) => (b.utc || '').localeCompare(a.utc || '') || b.name.localeCompare(a.name));
+      .sort((a, b) => (b.utc || '').localeCompare(a.utc || '') || (b.num ?? -1) - (a.num ?? -1));
     rec.at = Date.now(); rec.err = false;
   } catch { rec.err = true; }
   recDraw();
@@ -1413,8 +1411,41 @@ function recDraw() {
   txt('recMsg', rec.err ? '목록 오류' : rec.rows.length ? '' : '기록 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
   html('recList', rec.rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
-      <span class="w">${esc(fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
+      <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
       <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`).join(''));
+}
+// 업로드 — FC 로그 → 랩서버 (백엔드 /api/logs/sync). 도는 중 · 올라간 개수 · 불가(빨강)
+const sync = { st: null, timer: 0 };
+function upPaint() {
+  const b = $('pbUp');
+  if (!b) return;
+  const s = sync.st || {};
+  b.className = 'up' + (s.state === 'running' ? ' run' : s.state === 'error' ? ' bad' : '');
+  b.title = s.state === 'error' ? s.reason || '오류' : '업로드';
+  b.lastChild.textContent = s.state === 'done' ? String(s.uploaded || 0) : '';
+}
+function upNext(was) {
+  clearTimeout(sync.timer);
+  if (sync.st.state === 'running') sync.timer = setTimeout(upPoll, 1500);
+  else if (was === 'running' && sync.st.state === 'done') { rec.at = 0; if (tab === 'rec') recLoad(true); }
+}
+async function upPoll() {
+  try {
+    const r = await fetch('/api/logs/sync', { cache: 'no-store' });
+    if (!r.ok) return;
+    const was = sync.st && sync.st.state;
+    sync.st = await r.json();
+    upPaint(); upNext(was);
+  } catch {}
+}
+async function upStart() {
+  if (sync.st && sync.st.state === 'running') return;
+  sync.st = { state: 'running' }; upPaint();
+  try {
+    const r = await fetch('/api/logs/sync', { method: 'POST', cache: 'no-store', body: '{}', headers: { 'Content-Type': 'application/json', 'X-SHADEX': '1' } });
+    sync.st = r.ok ? await r.json() : { state: 'error', reason: '서버 불가' };
+  } catch { sync.st = { state: 'error', reason: '서버 불가' }; }
+  upPaint(); upNext('running');
 }
 $('recList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-log]');
@@ -1626,7 +1657,7 @@ function render() {
   txt('sat', d.sats == null ? '—' : String(d.sats));
   txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
   $('stSat').className = 'st ' + (d.fix != null && d.fix < 3 ? 'bad' : lvl(d.sats, 8, 5));
-  if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'ELRS'/'LOG')
+  if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'ELRS'/'LOG'). 앱은 appRender 가 링크를 고른다
     const lk = S.live && (S.link === 'USB' || S.link === 'ELRS') ? S.link : null;
     $('linkSt').classList.toggle('off', !lk);
     $('linkUse').setAttribute('href', lk === 'USB' ? '#i-usb' : '#i-wifi');
@@ -1677,7 +1708,7 @@ tick(); setInterval(tick, 5000);
 renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
 // 웹에서는 점검 탭이 없다 (2026-10-16 제거) — 점검은 rim3 의 SHADEX 앱(마스터)에서만.
-if (!APP || VIEWER) document.querySelector('[data-t=pf]')?.remove();
+if (!APP) document.querySelector('[data-t=pf]')?.remove();
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
@@ -1685,10 +1716,9 @@ addEventListener('keydown', (e) => {
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
 });
 
-// ── 미션 탭 — 좌측 패널에 항목, 지도에 경로. 웹·보기 전용 앱은 FC 미션(S.mission)을 보기만,
+// ── 미션 탭 — 좌측 패널에 항목, 지도에 경로. 웹은 FC 미션(S.mission)을 보기만,
 //    rim3 앱은 편집·업로드한다(MIS). 그리기·탭 전환은 한 벌이다.
-if (VIEWER) document.querySelector('[data-t=mis]')?.remove();   // 보기 전용 앱에는 미션 탭이 없다
-const MIS_EDIT = APP && !VIEWER;
+const MIS_EDIT = APP;   // 웹은 보기만, 앱(rim3)은 편집·업로드
 const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false };
 const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
 const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
@@ -1708,7 +1738,7 @@ async function paneSync() {
   document.querySelector('.main').classList.toggle('mismode', mis);
   resize();
   if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다
-  if (recT) recLoad();
+  if (recT) { recLoad(); if (APP) { upPaint(); upPoll(); } }
   if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
   await ensureMap();
   if (tab !== 'mis') return;
@@ -1810,9 +1840,9 @@ function misTable() {
   if (MIS_EDIT) misUpState();
 }
 
-// ── SHADEX 앱 모드 전용 — 미션 편집·중계·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
+// ── SHADEX 앱 모드 전용 — 미션 편집·공유·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
 const LINK = { mode: 'auto', active: null, links: null };
-const APP_ST = { hb: false, relay: false, share: false, push: 0, n: 0 };
+const APP_ST = { hb: false, share: false, push: 0, n: 0 };
 // 🔴 X-SHADEX — 백엔드는 이 헤더 없는 쓰기를 거부한다 (남의 웹페이지가 보내는 요청 차단)
 const misApi = async (path, body) => {
   const h = { 'X-SHADEX': '1' };
@@ -1851,17 +1881,13 @@ function appInit() {
 #linkMenu a.on { color: var(--acc); }`;
   document.head.append(st);
 
-  if (!VIEWER) {
-    $('stSat').insertAdjacentHTML('beforebegin',
-      '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
-      '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
-      '<button class="pbbtn" id="shareBtn">공유</button>' +
-      '<button class="pbbtn" id="relayBtn">중계</button>');
-  }
+  $('stSat').insertAdjacentHTML('beforebegin',
+    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
+    '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
+    '<button class="pbbtn" id="shareBtn">공유</button>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
   $('linkSt').addEventListener('click', async (e) => {
-    if (VIEWER) return;                  // 보기 전용 — 링크는 rim3 가 고른다
     const a = e.target.closest('#linkMenu a');
     if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
     $('linkMenu').hidden = true;
@@ -1870,18 +1896,14 @@ function appInit() {
     appRender();
   });
   addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
-  if (!VIEWER) {
-    $('relayBtn').addEventListener('click', async () => {
-      const r = await misApi('/api/relay', { on: !APP_ST.relay });
-      if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on; else btnFail('relayBtn');
-      appRender();
-    });
-    $('shareBtn').addEventListener('click', async () => {
-      const r = await misApi('/api/share', { on: !APP_ST.share });
-      if (r.status === 200 && r.j.share) APP_ST.share = !!r.j.share.on; else btnFail('shareBtn');
-      appRender();
-    });
-  }
+  $('shareBtn').addEventListener('click', async () => {
+    const r = await misApi('/api/share', { on: !APP_ST.share });
+    if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareBtn');
+    appRender();
+  });
+  // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
+  document.querySelector('#recPane .ih').insertAdjacentHTML('beforeend', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><span></span></button>');
+  $('pbUp').onclick = upStart;
   appOn = true;
   appLoop(); linkLoop();
   if (MIS_EDIT) misEditInit();
@@ -2030,11 +2052,9 @@ async function linkPoll() {
 
 async function appPoll() {
   const n = APP_ST.n++;
-  if (VIEWER) { appRender(); return; }
-  try { const r = await misApi('/api/share'); if (r.j.share) APP_ST.share = !!r.j.share.on; } catch { /* 다음 주기 */ }
   try { APP_ST.hb = !!(await misApi('/api/hb')).j.sending; } catch { APP_ST.hb = false; }
   if (n % 3 === 0) {
-    try { const r = await misApi('/api/relay'); if (typeof r.j.on === 'boolean') APP_ST.relay = r.j.on; } catch { /* 다음 주기 */ }
+    try { const r = await misApi('/api/share'); if (typeof r.j.on === 'boolean') APP_ST.share = r.j.on; } catch { /* 다음 주기 */ }
     try { APP_ST.push = (await misApi('/api/push')).j.pending || 0; } catch { /* 다음 주기 */ }
   }
   appRender();
@@ -2045,7 +2065,6 @@ function appRender() {
   const dot = $('hbDot');
   if (dot) {
     dot.className = 'dot' + (APP_ST.hb ? ' on' : '');
-    $('relayBtn').classList.toggle('on', APP_ST.relay);
     $('shareBtn').classList.toggle('on', APP_ST.share);
     $('pushSt').hidden = !(APP_ST.push > 0);
     txt('pushN', String(APP_ST.push));

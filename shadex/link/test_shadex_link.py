@@ -16,7 +16,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'web', 'live'))
+sys.path.insert(0, os.path.join(os.environ.get('SHADE01_ROOT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'), 'web', 'live'))
 
 import shadex_link as sl                                    # noqa: E402
 
@@ -294,37 +294,12 @@ class TestSelect(Rig):
         st = self.svc.state()
         self.assertEqual((st['mode'], st['active'], st['fallback']), ('USB', 'USB', False))
 
-    def test_share_off_sends_nothing_on_sends_raw(self):
-        rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(0.3)
-        rx2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx2.bind(('127.0.0.1', 0)); rx2.settimeout(0.3)
-        self.svc.share_targets = ['127.0.0.1']
-        self.svc.share_ports = {'USB': rx.getsockname()[1], 'ELRS': rx2.getsockname()[1]}
-        self.alive('USB')                                        # 공유 꺼짐 → 아무것도 안 간다
-        with self.assertRaises(socket.timeout):
-            rx.recvfrom(4096)
-        self.svc.set_share(True)
-        self.assertTrue(self.svc.state()['share']['on'])
-        self.alive('USB'); self.alive('ELRS')
-        self.assertTrue(rx.recvfrom(4096)[0])                    # USB 원본 → USB 포트
-        self.assertTrue(rx2.recvfrom(4096)[0])                   # ELRS 원본 → ELRS 포트
-        self.svc.set_share(False)
-        while True:
-            try:
-                rx.recvfrom(4096)
-            except socket.timeout:
-                break
-        self.alive('USB')
-        with self.assertRaises(socket.timeout):
-            rx.recvfrom(4096)
-        rx.close(); rx2.close()
-
     def test_state_shape_and_bad_mode(self):
         self.clock.t += 1.25
         st = self.svc.state()
         self.assertEqual(st, {'mode': 'auto', 'active': 'USB', 'fallback': False,
                               'links': {'USB': {'up': True, 'age': 1.2},
-                                        'ELRS': {'up': True, 'age': 1.2}},
-                              'share': {'on': False, 'targets': []}})
+                                        'ELRS': {'up': True, 'age': 1.2}}})
         for bad in ('usb', 'Pi', None, ''):
             with self.assertRaises(ValueError):
                 self.svc.select(bad)

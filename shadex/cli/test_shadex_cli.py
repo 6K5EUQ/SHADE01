@@ -26,20 +26,18 @@ LIVE = {'live': True, 'link': 'USB', 'track': [1], 'messages': ['x'],
         'd': {'armed': False, 'mode': 'HOLD', 'volt': 16.2, 'batt_pct': 85, 'sats': 28, 'fix': 3, 'eph': 0.9,
               'alt': 12.3, 'groundspeed': 5.1, 'airspeed': 4.0, 'wp_total': 3, 'wp_seq': 1, 'mis_state': 3}}
 LINK = {'mode': 'USB', 'active': 'ELRS', 'fallback': True,
-        'links': {'USB': {'up': False, 'age': 9.0}, 'ELRS': {'up': True, 'age': 0.2}},
-        'share': {'on': False, 'targets': []}}
+        'links': {'USB': {'up': False, 'age': 9.0}, 'ELRS': {'up': True, 'age': 0.2}}}
 
 
 class Fake:
     """경로별 응답을 정해 두고 받은 요청을 기록하는 백엔드."""
 
-    def __init__(self, role='master', port=0):
-        self.role = role
+    def __init__(self, port=0):
         self.reqs = []
         self.routes = {}
         self.state = json.loads(json.dumps(LIVE))
         self.link = json.loads(json.dumps(LINK))
-        self.relay = False
+        self.share = False
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -82,25 +80,16 @@ class Fake:
     def handle(self, method, path, body, full):
         if (method, path) in self.routes:
             return self.routes[(method, path)]
-        if path == '/api/role':
-            return 200, {'role': self.role}
-        if self.role != 'master' and (method == 'POST' or path in ('/api/hb', '/api/relay', '/api/share')
-                                      or path.startswith('/api/mission')):
-            return 403, {'error': 'viewer'}
         if path == '/api/live/state':
             return 200, self.state
         if path == '/api/linkctl':
             if method == 'POST':
                 self.link['mode'] = body['mode']
-            return 200, self.link if self.role == 'master' else {'mode': 'view', 'active': 'USB', 'links': {}}
+            return 200, self.link
         if path == '/api/share':
             if method == 'POST':
-                self.link['share']['on'] = body['on']
-            return 200, self.link
-        if path == '/api/relay':
-            if method == 'POST':
-                self.relay = body['on']
-            return 200, {'on': self.relay}
+                self.share = body['on']
+            return 200, {'on': self.share}
         if path == '/api/hb':
             return 200, {'sending': True, 'last_alive_age': 0.4, 'sent': 9}
         if path == '/api/alive':
@@ -127,14 +116,6 @@ def fake(monkeypatch):
     f.close()
 
 
-@pytest.fixture
-def viewer(monkeypatch):
-    f = Fake('viewer')
-    monkeypatch.setenv('SHADEX_URL', f.url)
-    yield f
-    f.close()
-
-
 def free_port():
     s = socket.socket()
     s.bind(('127.0.0.1', 0))
@@ -149,23 +130,15 @@ def test_status_master(fake, capsys):
     assert cli.main(['status']) == 0
     out = capsys.readouterr().out
     for s in ('USB · WiFi (폴백)', 'WiFi ●', 'USB ○', '꺼짐', 'HOLD', '16.2 V · 85 %', '28기 · fix 3 · 오차 0.9 m',
-              '12.3 m', '대지 5.1 · 대기 4.0 m/s', '2/3 · 진행 중', '송신 중', '공유', '중계'):
+              '12.3 m', '대지 5.1 · 대기 4.0 m/s', '2/3 · 진행 중', '송신 중', '공유      끔'):
         assert s in out, s
 
 
 def test_status_json_drops_track(fake, capsys):
     assert cli.main(['status', '--json']) == 0
     j = json.loads(capsys.readouterr().out)
-    assert j['role'] == 'master' and j['hb']['sending'] and j['relay'] == {'on': False}
+    assert j['hb']['sending'] and j['share'] == {'on': False}
     assert 'track' not in j['state'] and 'messages' not in j['state']
-
-
-def test_status_viewer_asks_only_visible(viewer, capsys):
-    assert cli.main(['status']) == 0
-    out = capsys.readouterr().out
-    assert '보기 · USB' in out and '하트비트' not in out and '공유' not in out
-    asked = {p for _, p, _ in viewer.reqs}
-    assert not asked & {'/api/hb', '/api/share', '/api/relay'}
 
 
 def test_status_no_telemetry(fake, capsys):
@@ -183,7 +156,7 @@ def test_mission_line_states():
     assert cli.mission_line({'wp_total': 3, 'mis_state': 2}) == '3개 · 시작 전'
 
 
-# ---------- link · share · relay ----------
+# ---------- link · share ----------
 
 def test_link_view_and_set(fake, capsys):
     assert cli.main(['link']) == 0
@@ -195,22 +168,14 @@ def test_link_view_and_set(fake, capsys):
     assert '자동 ·' in capsys.readouterr().out.splitlines()[-1]
 
 
-def test_share_relay(fake, capsys):
-    assert cli.main(['share']) == 0 and cli.main(['relay']) == 0
-    assert capsys.readouterr().out.split('\n')[:2] == ['공유 끔', '중계 끔']
-    assert cli.main(['share', 'on']) == 0 and cli.main(['relay', 'on']) == 0
-    assert capsys.readouterr().out.split('\n')[:2] == ['공유 켬', '중계 켬']
-    assert ('POST', '/api/share', {'on': True}) in fake.reqs and fake.relay is True
-    assert cli.main(['relay', 'off', '--json']) == 0
+def test_share(fake, capsys):
+    assert cli.main(['share']) == 0
+    assert capsys.readouterr().out.split('\n')[0] == '공유 끔'
+    assert cli.main(['share', 'on']) == 0
+    assert capsys.readouterr().out.split('\n')[0] == '공유 켬'
+    assert ('POST', '/api/share', {'on': True}) in fake.reqs and fake.share is True
+    assert cli.main(['share', 'off', '--json']) == 0
     assert json.loads(capsys.readouterr().out) == {'on': False}
-
-
-@pytest.mark.parametrize('argv', [['link', 'usb'], ['share', 'on'], ['relay'], ['mission', 'read'],
-                                  ['mission', 'upload', '02', '--yes'], ['mission', 'check', '02'], ['check']])
-def test_viewer_write_refused(viewer, capsys, argv):
-    assert cli.main(argv) == 1
-    assert '보기 전용' in capsys.readouterr().err
-    assert viewer.count('POST', '/api/mission/upload') == 0
 
 
 # ---------- mission ----------
@@ -350,8 +315,8 @@ def test_logs(fake, capsys):
 class FakeProc:
     """spawn_backend 가 돌려주는 Popen 흉내 — 가짜 백엔드를 띄우고 terminate 로 끈다."""
 
-    def __init__(self, role, port, armed=False):
-        self.f = Fake(role, port)
+    def __init__(self, port, armed=False):
+        self.f = Fake(port)
         self.f.state['d']['armed'] = armed
         self.returncode = None
 
@@ -369,22 +334,22 @@ class FakeProc:
         return self.returncode
 
 
-def start_runner(monkeypatch, role='master', armed=False):
+def start_runner(monkeypatch, armed=False):
     port = free_port()
     monkeypatch.setenv('SHADEX_URL', 'http://127.0.0.1:%d' % port)
     procs = []
 
-    def spawn(r):
-        procs.append(FakeProc(r, port, armed))
+    def spawn():
+        procs.append(FakeProc(port, armed))
         return procs[-1]
     lines = []
-    r = cli.Runner(role, spawn_backend=spawn, spawn_tracker=lambda: FakeProc('viewer', 0),
+    r = cli.Runner(spawn_backend=spawn,
                    alive_period=0.05, status_period=0.2, out=lines.append)
     res = {}
     t = threading.Thread(target=lambda: res.setdefault('rc', r.run()), daemon=True)
     t.start()
     end = time.time() + 5
-    while not procs or procs[0].f.count('POST', '/api/alive') < 1 and role == 'master' or not lines:
+    while not procs or procs[0].f.count('POST', '/api/alive') < 1 or not lines:
         assert time.time() < end, 'runner 가 안 떴다'
         time.sleep(0.02)
     return r, t, procs, lines, res
@@ -434,19 +399,9 @@ def test_run_armed_needs_second_stop(monkeypatch):
     assert not t.is_alive() and procs[0].returncode is not None
 
 
-def test_run_viewer_no_alive_and_tracker(monkeypatch):
-    r, t, procs, lines, res = start_runner(monkeypatch, role='viewer')
-    time.sleep(0.3)
-    assert procs[0].f.count('POST', '/api/alive') == 0
-    assert len(r.procs) == 2                    # 보기 트래커 + 백엔드
-    r.request_stop()
-    t.join(3)
-    assert all(p.poll() is not None for p in r.procs)
-
-
 def test_run_refuses_when_backend_up(fake, capsys):
     called = []
-    r = cli.Runner('master', spawn_backend=lambda role: called.append(role))
+    r = cli.Runner(spawn_backend=lambda: called.append(1))
     with pytest.raises(cli.Fail, match='이미 떠 있다'):
         r.run()
     assert not called and fake.count('POST', '/api/alive') == 0
@@ -458,12 +413,11 @@ FAKE_SERVER = textwrap.dedent('''
     import json, os, sys
     from http.server import BaseHTTPRequestHandler, HTTPServer
     port = int(sys.argv[sys.argv.index('--port') + 1])
-    open(os.environ['PIDFILE'], 'w').write('%d %s' % (os.getpid(), os.environ.get('SHADEX_ROLE')))
+    open(os.environ['PIDFILE'], 'w').write('%d' % os.getpid())
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
-            body = {'/api/role': {'role': os.environ['SHADEX_ROLE']},
-                    '/api/missions': [{'name': '01-a', 'count': 1}]}.get(self.path, {})
+            body = {'/api/missions': [{'name': '01-a', 'count': 1}]}.get(self.path, {})
             if self.path == '/api/alive':
                 open(os.environ['PIDFILE'] + '.alive', 'w').write('x')
             d = json.dumps(body).encode()
@@ -481,17 +435,15 @@ def test_temp_backend_started_and_stopped(tmp_path, monkeypatch, capsys):
     port = free_port()
     monkeypatch.setenv('SHADEX_URL', 'http://127.0.0.1:%d' % port)
     monkeypatch.setenv('PIDFILE', str(pidfile))
-    monkeypatch.setenv('SHADEX_ROLE', 'viewer')
     monkeypatch.setattr(cli, 'PYTHON', sys.executable)
     monkeypatch.setattr(cli, 'SERVER', str(script))
     assert cli.main(['mission', 'list']) == 0
     assert '01-a' in capsys.readouterr().out
-    pid, role = pidfile.read_text().split()
-    assert role == 'viewer'
+    pid = pidfile.read_text()
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid), 0)                    # 명령이 끝나면 꺼져 있다
     assert not (tmp_path / 'pid.alive').exists()  # 임시 백엔드에는 alive 를 안 보낸다
-    assert cli.backend_up() is None
+    assert not cli.backend_up()
 
 
 def test_temp_backend_fails(tmp_path, monkeypatch, capsys):
@@ -502,3 +454,38 @@ def test_temp_backend_fails(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, 'SERVER', str(script))
     assert cli.main(['status']) == 1
     assert '백엔드를 못 띄웠다' in capsys.readouterr().err
+
+
+# ---------- logs sync ----------
+
+def test_logs_sync_waits_until_done(fake, capsys, monkeypatch):
+    monkeypatch.setattr(cli.time, 'sleep', lambda s: None)
+    fake.routes[('POST', '/api/logs/sync')] = (200, {'state': 'running', 'uploaded': 0, 'reason': ''})
+    fake.routes[('GET', '/api/logs/sync')] = (200, {'state': 'done', 'uploaded': 3, 'reason': ''})
+    assert cli.main(['logs', 'sync']) == 0
+    assert '올라감 3개' in capsys.readouterr().out
+    assert [b for m, p, b in fake.reqs if (m, p) == ('POST', '/api/logs/sync')] == [{'dry': False}]
+    assert fake.count('GET', '/api/logs/sync') == 1
+
+
+def test_logs_sync_zero_is_success(fake, capsys):
+    fake.routes[('POST', '/api/logs/sync')] = (200, {'state': 'done', 'uploaded': 0, 'reason': ''})
+    assert cli.main(['logs', 'sync']) == 0
+    assert '올라감 0개' in capsys.readouterr().out
+
+
+def test_logs_sync_refused(fake, capsys):
+    fake.routes[('POST', '/api/logs/sync')] = (200, {'state': 'error', 'uploaded': 0, 'reason': '시동 중'})
+    assert cli.main(['logs', 'sync']) == 1
+    assert '시동 중' in capsys.readouterr().err
+
+
+def test_logs_sync_dry_json(fake, capsys):
+    st = {'state': 'done', 'uploaded': 0, 'reason': '', 'want': ['09_00_00.ulg\t5.00\t2026-10-13']}
+    fake.routes[('POST', '/api/logs/sync')] = (200, st)
+    assert cli.main(['logs', 'sync', '--dry']) == 0
+    out = capsys.readouterr().out
+    assert '2026-10-13_09_00_00.ulg  5.00MB' in out and '받을 것 1개' in out
+    assert cli.main(['logs', 'sync', '--dry', '--json']) == 0
+    assert json.loads(capsys.readouterr().out) == st
+    assert [b for m, p, b in fake.reqs if (m, p) == ('POST', '/api/logs/sync')][-1] == {'dry': True}

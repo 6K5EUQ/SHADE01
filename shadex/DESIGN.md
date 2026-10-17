@@ -8,7 +8,7 @@
 목표는 **QGC 를 대체하는 리눅스 데스크톱 앱 SHADEX** 다.
 - rim3 에 설치하고 BEWEX 처럼 아이콘으로 실행한다. 인터넷 없이 로컬에서 지연 없이 돈다.
 - 화면은 지금 웹 콕핏과 같고 **미션 탭**을 더한다. 미션 탭에서는 웨이포인트 보기·지도 편집·업로드를 한다.
-- 웹은 로그 분석·비행 후 보기와, 원할 때 켜는 실시간 중계로 남는다.
+- 웹은 로그 분석·비행 후 보기와, 원할 때 켜는 실시간 공유로 남는다.
 
 **사용자 결정 (2026-10-15)**
 
@@ -20,7 +20,7 @@
 | 업로드 | **시동 꺼짐에서만** (어느 링크든) |
 | 편집 | 지도 편집까지 (점 추가·이동·삭제, 고도·호버시간, `missions/NN-*.plan` 저장) |
 | 오프라인 지도 | 비행장 미리 저장 + 본 만큼 자동 캐시 |
-| 웹 중계 | 앱의 버튼으로 켜고 끔 |
+| 웹 공유 | 앱의 버튼으로 켜고 끔 |
 | 기록 | 업로드하면 `FC_CHANGELOG.md` 자동 기록 + 커밋. 푸시는 인터넷 될 때 |
 | QGC | 평소 끔. 필요할 때만 켬 (아래 「QGC 와 하트비트」) |
 | 대상 | SHADE01 만, rim3 에만 설치 |
@@ -55,7 +55,7 @@
                                  ├─ 텔레메트리: 트래커 /api/state 를 그대로 씀 (localhost:4400)
                                  ├─ 미션: 다운로드·검사·업로드·되읽기 (shadex-link 경유)
                                  ├─ 지도 타일: 디스크 캐시 프록시 /tiles/{z}/{x}/{y}
-                                 └─ 점검·기록·중계 버튼
+                                 └─ 점검·기록·공유 버튼
 ```
 
 ### 1. `shadex-link` — 링크 서비스 (항상 켜짐, systemd user)
@@ -102,7 +102,7 @@
   3. `git commit` 한다 (`fc: mission upload <파일>`).
   4. 인터넷이 될 때 `git push` 를 재시도한다. 앱 상단에 「푸시 대기 n」 을 표시한다.
 - **점검**: `POST /api/preflight/stream` 은 `tools/preflight/preflight.py --stream` 을 직접 실행한다. 로컬에선 비밀번호가 없다.
-- **중계 버튼**: `POST /api/relay {on}` 은 `systemctl --user start|stop shade-livepush` 를 실행한다. 상태는 `GET /api/relay`.
+- **공유 버튼**: `POST /api/share {on}` 은 `systemctl --user start|stop shade-livepush` 를 실행한다. 상태는 `GET /api/share` → `{on}`.
 - **지도 타일**: `/tiles/{z}/{x}/{y}` 는 `~/.cache/shadex/tiles` 를 먼저 보고, 없으면 arcgis 에서 받아 저장한다.
   `shadex/tools/prefetch_tiles.py --lat --lon --radius 2km --zoom 14-19` 로 비행장을 미리 저장한다
   (기본값: 이륙점 35.1811, 128.5538).
@@ -119,7 +119,7 @@ BEWEX 패턴을 그대로 따른다 (`~/BEWEX/scripts/bewe-run.sh`, `install-des
 
 ### 4. 화면 (cockpit.html / cockpit.js — 웹과 같은 파일)
 
-- **앱 모드** (`?app=1`)에서만 상단 탭에 「미션」(`data-t="mis"`)과 「중계」 토글이 보인다. 웹 화면은 바뀌지 않는다.
+- **앱 모드** (`?app=1`)에서만 상단 탭에 「미션」(`data-t="mis"`)과 「공유」 토글이 보인다. 웹 화면은 바뀌지 않는다.
 - **미션 탭**
   - 지도(Leaflet, 앱 모드에선 `/tiles` 를 씀) 위에 웨이포인트·경로를 그린다. 현재 항목(`wp_seq`)을 강조한다.
   - 상태는 「미션 2/3 · 진행 중」 처럼 한 줄로 보인다.
@@ -136,7 +136,7 @@ BEWEX 패턴을 그대로 따른다 (`~/BEWEX/scripts/bewe-run.sh`, `install-des
 | 단계 | 내용 | 끝났다는 기준 |
 |---|---|---|
 | P0 | `shadex-link` + mav_live 포트 구분, `backpack_poke` 퇴역, 「깨우기」 패킷 선정 | 백팩·USB 모두 트래커·웹이 지금과 같다. 앱이 없을 때 FC 는 지상국 끊김(`gcs_connection_lost=1`)이다 |
-| P1 | Electron 셸 + 백엔드(GCS 하트비트 포함) + 로컬 기록·점검·타일 캐시·중계 버튼 | 인터넷 끊고 아이콘으로 실행하면 3D·지도·점검이 뜬다. 앱을 켜면 지상국 연결, 끄면 10초 뒤 끊김 |
+| P1 | Electron 셸 + 백엔드(GCS 하트비트 포함) + 로컬 기록·점검·타일 캐시·공유 버튼 | 인터넷 끊고 아이콘으로 실행하면 3D·지도·점검이 뜬다. 앱을 켜면 지상국 연결, 끄면 10초 뒤 끊김 |
 | P2 | 미션 보기 (다운로드·지도 표시·진행 상태) | FC 의 02 미션 3항목이 지도에 보이고 진행 표시가 맞다 |
 | P3 | 미션 편집·업로드·자동 기록 | 시동 꺼짐에서 USB·ELRS 로 업로드, 되읽기 일치, FC_CHANGELOG 행·커밋이 생긴다 |
 
@@ -148,7 +148,6 @@ BEWEX 패턴을 그대로 따른다 (`~/BEWEX/scripts/bewe-run.sh`, `install-des
 - 고침: `web/live/mav_live.py` (백팩 자동 바인딩 끄기, 포트 기반 경로 구분, MISSION_CURRENT 필드 추가),
   `tools/fc/mission_push.py` (missionlib 사용), `web/public/cockpit.html`·`cockpit.js` (앱 모드·미션 탭·타일 URL·loadRec)
 - 문서: `OPERATIONS.md` 링크 구성, `missions/README.md` 올리는 법, `CLAUDE.md` 문서 지도, `shadex/README.md`
-- DRONE01: 웹 화면이 바뀌는 공용 수정(`loadRec`)만 같은 방식으로 반영한다. 앱 전용 기능은 SHADE01 만 한다.
 
 ## 검증
 

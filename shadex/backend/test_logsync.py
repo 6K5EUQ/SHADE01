@@ -1,0 +1,296 @@
+"""로그 업로드(logsync)·목록 정규화 시험 — FC·랩서버 없이 전송 계층을 가짜로 바꾼다."""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import logsync as L  # noqa: E402
+import server as S  # noqa: E402
+
+CONF = {'SERVER': 'user@lab', 'SERVER_LOGS': '/srv/data/logs', 'SERVER_VENV': '~/venv/bin/python',
+        'SERVER_REPO': '~/SHADE01', 'PRUNED_FILE': '/srv/data/pruned.txt', 'JUDGED_FILE': '/srv/data/judged.txt',
+        'KEEP_FILE': '/srv/data/always-keep.txt', 'SERVER_UNIT': 'lab-unit'}
+
+
+# ---------- 목록 정규화 ----------
+
+def test_title_and_order_with_duplicate_numbers():
+    tracker = [   # 트래커가 주는 순서·모양 그대로 (번호 내림차순, 같은 번호가 두 날짜에)
+        {'name': 'log_98_2026-8-25-18-11-28.ulg', 'disp': 'log_98_2026-8-25-18-11-28.ulg', 'num': 98, 'size': 5094960},
+        {'name': 'log_77_2026-8-22-13-34-07.ulg', 'disp': 'log_77_2026-8-22-13-34-07.ulg', 'num': 77, 'size': 574307},
+        {'name': 'log_75_2026-10-13-17-35-03.ulg', 'disp': 'log_75_2026-10-13-17-35-03.ulg', 'num': 75},
+        {'name': 'log_71_2026-10-13-17-32-11.ulg', 'disp': 'log_71_2026-10-13-17-32-11.ulg', 'num': 71},
+        {'name': 'log_71_2026-8-22-13-29-25.ulg', 'disp': 'log_71_2026-8-22-13-29-25.ulg', 'num': 71},
+    ]
+    out = S.normalize_logs(tracker)
+    assert [x['title'] for x in out] == [
+        'log_75 · 2026-10-13 17:35',
+        'log_71 · 2026-10-13 17:32',
+        'log_98 · 2026-08-25 18:11',
+        'log_77 · 2026-08-22 13:34',
+        'log_71 · 2026-08-22 13:29',
+    ]
+    assert out[2]['utc'] == '2026-08-25T18:11:28' and out[2]['size'] == 5094960
+    assert out[2]['name'] == 'log_98_2026-8-25-18-11-28.ulg'      # 재생에 쓰는 이름은 그대로
+
+
+def test_other_name_forms():
+    out = S.normalize_logs([
+        {'name': '2026-10-13_08_35_03.ulg'},                       # FC 이름 = UTC → +9
+        {'name': 'REF_other.ulg', 'when': '2026-09-01 10:00'},      # 번호 없음 — 트래커 when
+        {'name': 'RECOVERED_x.ulg'},                                # 시각 없음 — 맨 아래
+        {'name': 'web.ulg', 'utc': '2026-10-14T09:00:00', 'badge': 'flight'},   # 웹 목록 모양
+        'junk', {'size': 1},
+    ])
+    assert [x['title'] for x in out] == ['web · 2026-10-14 09:00', '2026-10-13_08_35_03 · 2026-10-13 17:35',
+                                         'REF_other · 2026-09-01 10:00', 'RECOVERED_x']
+    assert out[0]['badge'] == 'flight' and out[1]['utc'] == '2026-10-13T17:35:03'
+
+
+def test_same_time_orders_by_number():
+    out = S.normalize_logs([{'name': 'log_5_2026-9-1-10-0-0.ulg'}, {'name': 'log_6_2026-9-1-10-0-0.ulg'}])
+    assert [x['num'] for x in out] == [6, 5]
+
+
+# ---------- 가짜 전송 계층 ----------
+
+class FakeT:
+    def __init__(self, tmp, fc_ok=True, holder_forever=False, verdict='keep\tflight (위성 30)'):
+        self.tmp = tmp
+        self.calls = []
+        self.bridge_on = True
+        self.fc_ok = fc_ok
+        self.holder_forever = holder_forever
+        self.verdict = verdict
+        self.inputs = {}
+
+    def fc_present(self):
+        return True
+
+    def bridge(self, verb):
+        self.calls.append(('bridge', verb))
+        if verb == 'is-active':
+            return self.bridge_on
+        self.bridge_on = verb == 'start'
+        return True
+
+    def port_holder(self):
+        return '1234' if self.holder_forever else ''
+
+    def fc(self, *args, timeout=900):
+        self.calls.append(('fc',) + args)
+        assert args[0] in ('fcfetch.py', 'fclist.py')            # FC 에는 읽기 도구만
+        assert args[0] != 'fcfetch.py' or args[1] in ('ls', 'get')
+        if not self.fc_ok:
+            return 1, 'HEARTBEAT 없음'
+        if args[:2] == ('fcfetch.py', 'ls') and len(args) == 2:
+            return 0, ('[/fs/microsd/log] err=0  3개\n  DIR 2026-10-01\n  DIR 2026-10-12\n  DIR 2026-10-13\n')
+        if args[:2] == ('fcfetch.py', 'ls'):
+            if args[2].endswith('2026-10-13'):
+                return 0, ('[x] err=0  3개\n      08_35_03.ulg              2.34M\n'
+                           '      09_00_00.ulg              5.00M\n      09_10_00.ulg              0.50M\n')
+            return 0, '[x] err=0  0개\n'
+        if args[:2] == ('fcfetch.py', 'get'):
+            with open(args[3], 'wb') as f:
+                f.write(b'x')
+            return 0, 'ok err=0'
+        if args[0] == 'fclist.py':
+            with open(args[2], 'w') as f:
+                f.write('[]')
+            return 0, ''
+        return 1, ''
+
+    def logcheck(self, p):
+        self.calls.append(('logcheck', os.path.basename(p)))
+        return True
+
+    def srv(self, cmd, input=None, timeout=300):
+        self.calls.append(('srv', cmd))
+        if 'stat -c' in cmd:
+            return 0, 'log_75_2026-10-13-17-35-03.ulg\t2342502\nlog_70_2026-10-12-10-00-00.ulg\t9000000\n'
+        if 'uploadable.py' in cmd:
+            return 0, '__TODO__1\n%s\t2026-10-13_09_00_00.ulg\n' % self.verdict
+        if 'rm -f --' in cmd:
+            self.inputs['delete'] = input
+            return 0, '1\n'
+        if "seen[$1]" in cmd:
+            self.inputs['judged'] = input
+            return 0, ''
+        if 'renumber.py' in cmd:
+            self.inputs['entries'] = input
+            return 0, 'RENAME\t2026-10-13_09_00_00.ulg\tlog_76_2026-10-13-18-00-00.ulg\n'
+        return 0, ''
+
+    def put(self, paths, remote_dir):
+        self.calls.append(('put', [os.path.basename(p) for p in paths], remote_dir))
+        return True
+
+    def health(self):
+        return True
+
+
+def run(t, tmp, **kw):
+    return L.run_sync(t, CONF, tmp / 'logs', log=lambda m: None, sleep=lambda s: None, **kw)
+
+
+def test_sync_fetches_only_missing_and_uploads(tmp_path):
+    t = FakeT(tmp_path)
+    r = run(t, tmp_path)
+    gets = [c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]
+    assert [c[3] for c in gets] == ['/fs/microsd/log/2026-10-13/09_00_00.ulg']   # 서버에 있는 것·1MB 미만 제외
+    lss = [c[3] for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'ls') and len(c) > 3]
+    assert lss == ['/fs/microsd/log/2026-10-12', '/fs/microsd/log/2026-10-13']   # 최근 폴더만
+    assert ('put', ['2026-10-13_09_00_00.ulg'], '/srv/data/logs') in t.calls
+    assert ('logcheck', '2026-10-13_09_00_00.ulg') in t.calls
+    assert r['uploaded'] == 1
+    assert t.inputs['judged'].startswith('2026-10-13_09_00_00.ulg\tflight')
+    assert t.inputs['entries'] == '[]'
+    br = [c[1] for c in t.calls if c[0] == 'bridge']
+    assert br == ['is-active', 'stop', 'start']
+    # 브리지는 업로드 전에 되살린다 — FC 일이 끝나면 바로
+    i_start = t.calls.index(('bridge', 'start'))
+    assert i_start < next(i for i, c in enumerate(t.calls) if c[0] == 'put')
+    assert any('systemctl restart lab-unit' in c[1] for c in t.calls if c[0] == 'srv')
+
+
+def test_sync_ground_is_deleted_and_not_counted(tmp_path):
+    t = FakeT(tmp_path, verdict='keep\tground (위성 3)')
+    r = run(t, tmp_path)
+    assert r['uploaded'] == 0
+    assert t.inputs['delete'].startswith('2026-10-13_09_00_00.ulg\tground')
+
+
+def test_sync_auto_tag_kept(tmp_path):
+    t = FakeT(tmp_path, verdict='keep\tground+misn (위성 3)')
+    assert run(t, tmp_path)['uploaded'] == 1 and 'delete' not in t.inputs
+
+
+def test_sync_already_local_is_uploaded_without_refetch(tmp_path):
+    (tmp_path / 'logs').mkdir()
+    (tmp_path / 'logs' / '2026-10-13_09_00_00.ulg').write_bytes(b'x')
+    t = FakeT(tmp_path)
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert not [c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]
+
+
+def test_sync_dry_touches_nothing(tmp_path):
+    t = FakeT(tmp_path)
+    r = run(t, tmp_path, dry=True)
+    assert r == {'uploaded': 0, 'want': ['09_00_00.ulg\t5.00\t2026-10-13']}
+    assert not [c for c in t.calls if c[0] == 'put' or c[:3] == ('fc', 'fcfetch.py', 'get')]
+    assert t.bridge_on
+
+
+def test_sync_fc_failure_restores_bridge(tmp_path):
+    t = FakeT(tmp_path, fc_ok=False)
+    with pytest.raises(L.SyncError, match='FC 없음'):
+        run(t, tmp_path)
+    assert t.bridge_on and t.calls[-1] == ('bridge', 'start')
+
+
+def test_sync_port_busy_restores_bridge(tmp_path):
+    t = FakeT(tmp_path, holder_forever=True)
+    clock = iter(range(0, 100))
+    with pytest.raises(L.SyncError, match='링크 점유'):
+        L.run_sync(t, CONF, tmp_path / 'logs', log=lambda m: None, sleep=lambda s: None,
+                   clock=lambda: next(clock))
+    assert t.bridge_on
+    assert not [c for c in t.calls if c[0] == 'fc']
+
+
+def test_keep_badge():
+    assert L.keep_badge('hover+rtl (위성 30 · eph 0.17m)')
+    assert not L.keep_badge('abort (2초)') and not L.keep_badge('indoor')
+
+
+def test_read_conf(tmp_path):
+    f = tmp_path / 'hosts.conf'
+    f.write_text('SOURCES=(\n  "a@b"\n)\nSERVER="u@lab"\nSERVER_LOGS="/d/x/logs"\nSERVER_VENV="~/v/bin/python"\n')
+    c = L.read_conf(f)
+    assert c['SERVER'] == 'u@lab' and c['PRUNED_FILE'] == '/d/x/pruned.txt' and c['SERVER_VENV'] == '~/v/bin/python'
+    with pytest.raises(L.SyncError):
+        L.read_conf(tmp_path / 'none.conf')
+
+
+def test_rq_keeps_tilde():
+    assert L.rq('~/a b/py') == "~/'a b/py'" and L.rq('/x y') == "'/x y'"
+
+
+# ---------- 작업 상태 ----------
+
+def ls(armed, runner=None, present=True, tmp=None):
+    t = FakeT(tmp)
+    t.fc_present = lambda: present
+    return L.LogSync(armed=lambda: armed, transport=t, conf=CONF, local_dir=tmp,
+                     runner=runner or (lambda *a, **k: {'uploaded': 3, 'want': []}))
+
+
+def test_logsync_refuses_when_armed_or_unknown(tmp_path):
+    assert ls(True, tmp=tmp_path).start() == {'state': 'error', 'uploaded': 0, 'reason': '시동 중'}
+    assert ls(None, tmp=tmp_path).start()['reason'] == '상태 불명'
+    assert ls(False, present=False, tmp=tmp_path).start()['reason'] == 'FC 없음'
+
+
+def test_logsync_done_and_error(tmp_path):
+    s = ls(False, tmp=tmp_path)
+    assert s.start(wait=True) == {'state': 'done', 'uploaded': 3, 'reason': ''}
+
+    def boom(*a, **k):
+        raise L.SyncError('서버 없음')
+    s = ls(False, runner=boom, tmp=tmp_path)
+    assert s.start(wait=True) == {'state': 'error', 'uploaded': 0, 'reason': '서버 없음'}
+
+
+def test_logsync_second_start_returns_running(tmp_path):
+    import threading
+    gate = threading.Event()
+    s = ls(False, runner=lambda *a, **k: (gate.wait(5), {'uploaded': 1, 'want': []})[1], tmp=tmp_path)
+    assert s.start()['state'] == 'running'
+    assert s.start()['state'] == 'running'
+    gate.set()
+    s.thread.join(5)
+    assert s.status()['state'] == 'done'
+
+
+# ---------- HTTP ----------
+
+def _req(url, method='GET', body=None):
+    req = urllib.request.Request(url, data=body, method=method,
+                                 headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def _serve(tmp_path, logsync=None):
+    import threading
+    (tmp_path / 'pub').mkdir(exist_ok=True)
+    ctx = S.Ctx(static=tmp_path / 'pub', tracker='http://127.0.0.1:1', cache=tmp_path / 'tiles',
+                linkctl='http://127.0.0.1:1', mission=object(), logsync=logsync)
+    srv = S.make_server(ctx, '127.0.0.1', 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, 'http://127.0.0.1:%d' % srv.server_address[1]
+
+
+def test_http_master(tmp_path):
+    srv, base = _serve(tmp_path, ls(False, tmp=tmp_path))
+    try:
+        assert _req(base + '/api/logs/sync') == (200, {'state': 'idle', 'uploaded': 0, 'reason': ''})
+        code, st = _req(base + '/api/logs/sync', 'POST', b'{}')
+        assert code == 200 and st['state'] in ('running', 'done')
+    finally:
+        srv.shutdown()
+
+
+def test_http_master_tracker_down_is_unknown(tmp_path):
+    srv, base = _serve(tmp_path)        # 실제 LogSync — 트래커가 없으니 시동 상태를 모른다
+    try:
+        assert _req(base + '/api/logs/sync', 'POST', b'{}')[1]['reason'] == '상태 불명'
+    finally:
+        srv.shutdown()

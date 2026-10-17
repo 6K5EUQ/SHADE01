@@ -22,7 +22,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get('SHADE01_ROOT') or Path(__file__).resolve().parents[2]).expanduser()   # SHADE01 — missions/·tools/fc
 sys.path.insert(1, str(ROOT / 'tools' / 'fc'))
 import missionlib as ml  # noqa: E402
 

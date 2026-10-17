@@ -20,11 +20,12 @@ import pytest
 
 os.environ.setdefault('MAVLINK20', '1')
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import mission as M  # noqa: E402
 import server as S  # noqa: E402
 from pymavlink import mavutil  # noqa: E402
+
+ROOT = M.ROOT
 
 MAV = mavutil.mavlink
 PLAN02 = ROOT / 'missions' / '02-hover-test.plan'
