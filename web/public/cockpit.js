@@ -1684,7 +1684,6 @@ const MIS_EDIT = APP;   // 웹은 보기만, 앱(rim3)은 편집·업로드
 const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false };
 const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
 const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
-const MIS_STATE = { 3: '진행 중', 4: '일시정지' };
 const misOnMap = () => tab === 'mis';
 // 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
 const misView = () => MIS_EDIT ? MIS.items
@@ -1723,16 +1722,7 @@ function misSync() {
   if (sig === misSig) return;
   misSig = sig;
   if (!MIS_EDIT && !MIS.fitted && lmap && misView().some(misPos)) { MIS.fitted = true; misFit(); }
-  misStatus(); misTable(); misDraw();
-}
-function misStatus() {
-  const d = D(), total = d.wp_total, ms = d.mis_state, cur = d.wp_seq, n = misView().length;
-  let t = '미션 없음';
-  if (total && ms === 5) t = `미션 ${total}/${total} · 완료`;
-  else if (total && MIS_STATE[ms]) t = `미션 ${(cur || 0) + 1}/${total} · ${MIS_STATE[ms]}`;
-  else if (total && ms === 2) t = `미션 ${total}항목 · 대기`;
-  else if (!MIS_EDIT && n) t = `미션 ${n}항목`;
-  txt('misSt', t);
+  misTable(); misDraw();
 }
 
 function misLayerInit() {
@@ -1835,7 +1825,6 @@ function appInit() {
 @keyframes lostBlink { to { opacity: .35; } }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .pbbtn:disabled { color: var(--muted); cursor: default; }
-#misPane .mb { display: flex; gap: 8px; }
 .mo { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
 .mo[hidden] { display: none; }
 .mo > span { color: var(--dim); }
@@ -1900,9 +1889,10 @@ function appInit() {
 
 // rim3 앱의 미션 편집 — 좌측 미션 패널에 버튼·편집 칸을 더한다
 function misEditInit() {
-  $('misSt').insertAdjacentHTML('afterend',
-    '<div class="mb"><button class="pbbtn" id="misRead">FC 읽기</button><button class="pbbtn" id="misFile">파일</button><button class="pbbtn" id="misUp">업로드</button></div>' +
-    '<div class="mf" id="misMf" hidden></div>');
+  $('misH').innerHTML = '<div class="rf"><button id="misFile">파일</button></div>' +
+    '<button class="up" id="misRead" title="FC 읽기"><svg class="i"><use href="#i-down"/></svg></button>' +
+    '<button class="up" id="misUp" title="업로드"><svg class="i"><use href="#i-up"/></svg></button>';
+  $('misH').insertAdjacentHTML('afterend', '<div class="mf" id="misMf" hidden></div>');
   $('misTbl').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
   $('misRead').onclick = misRead;
   $('misFile').onclick = misFileToggle;
@@ -1986,6 +1976,7 @@ async function misRead() {
 async function misFileToggle() {
   const box = $('misMf');
   box.hidden = !box.hidden;
+  $('misFile').classList.toggle('on', !box.hidden);
   if (box.hidden) return;
   const r = await misApi('/api/missions');
   MIS.names = Array.isArray(r.j) ? r.j : [];
@@ -1998,12 +1989,12 @@ async function misFileToggle() {
       if (!f.j.ok) { misMsg(`<div class="e">${esc(f.j.error || '열기 실패')}</div>`); return; }
       MIS.items = f.j.items || []; MIS.name = f.j.name || n.dataset.n; MIS.link = '';
       MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
-      box.hidden = true;
+      box.hidden = true; $('misFile').classList.remove('on');
     } else if (e.target.id === 'misSave') {
       const name = $('misName').value.trim();
       if (!name || !MIS.items.length) return;
       const s = await misApi('/api/missions/save', { name, items: MIS.items });
-      if (s.j.ok) { MIS.name = s.j.name; misMsg(`<div class="o">${esc(s.j.name)}</div>`); box.hidden = true; }
+      if (s.j.ok) { MIS.name = s.j.name; misMsg(`<div class="o">${esc(s.j.name)}</div>`); box.hidden = true; $('misFile').classList.remove('on'); }
       else misMsg(`<div class="e">${esc(s.j.error || '저장 실패')}</div>`);
     }
   };
