@@ -51,6 +51,17 @@ shadex/scripts/install-cli.sh       # ~/.local/bin/shadex 링크
 백엔드가 `127.0.0.1:14561` 로 1 Hz 송신. 창의 alive 가 3초 끊기면 멈춘다 (FC 는 10초 뒤 RTL).
 상태: `GET /api/hb`.
 
+## 디버깅 (다른 PC 에서 앱 창 보기)
+
+앱은 원격 디버깅을 `127.0.0.1:9222` (rim3 루프백)에만 연다. gram 등에서:
+
+```
+ssh -N -L 9222:127.0.0.1:9222 rim3@rim3
+```
+
+크롬 `chrome://inspect` → Configure 에 `localhost:9222` → 「SHADE01」 아래 inspect. 실제 앱 창의 화면·콘솔·네트워크가 보인다.
+🔴 DevTools 는 앱 창 그대로라 버튼·콘솔 명령이 실기에 간다 (미션 업로드 등). 보기·디버깅만 한다.
+
 ## 시험
 
 ```
