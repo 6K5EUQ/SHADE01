@@ -1608,12 +1608,13 @@ const SPREAD_WARN = 10, SPREAD_BAD = 20;
 function renderStrip(d) {
   const sc = (id, c) => { $(id).className = 'sc' + (c ? ' ' + c : ''); };
   const u = (v, n, unit) => v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(n)}<small>${unit}</small>`;
-  html('st-cur', u(d.cur, 1, 'A'));
+  const z = (v) => Number.isFinite(v) ? v : 0;   // 전류·편차는 데이터가 없으면 0
+  html('st-cur', u(z(d.cur), 1, 'A'));
   sc('sc-cur', d.cur > 60 ? 'bad' : d.cur > 45 ? 'warn' : '');
   const mt = d.motors || {}, vs = ['LF', 'RF', 'LB', 'RB'].map((k) => mt[k]).filter((v) => v != null);
   const spread = vs.length ? Math.max(...vs) - Math.min(...vs) : null;
   const avg = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
-  html('st-mspread', u(spread, 1, '%p'));
+  html('st-mspread', u(z(spread), 1, '%'));
   sc('sc-mspread', spread == null ? '' : spread > SPREAD_BAD ? 'bad' : spread > SPREAD_WARN ? 'warn' : '');
   html('st-mavg', u(avg, 0, '%'));
   sc('sc-mavg', avg == null ? '' : avg > 90 ? 'bad' : avg > 85 ? 'warn' : '');
@@ -1888,14 +1889,14 @@ function appInit() {
 #shareSt { cursor: pointer; }
 #shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
-  background: rgba(255,255,255,.72); border: 3px solid var(--bad); border-radius: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  background: rgba(255,255,255,.82); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.12); }
 #lost[hidden] { display: none; }
 #lost > div { display: flex; flex-direction: column; align-items: center; gap: 4vh; }
-#rtlBtn { pointer-events: auto; font: inherit; font-size: clamp(20px, 2.4vw, 34px); font-weight: 800; letter-spacing: .06em; padding: .5em 2.2em; border-radius: 14px; cursor: pointer;
-  border: 3px solid var(--bad); background: #fff; color: var(--bad); }
+#rtlBtn { pointer-events: auto; font: inherit; font-size: clamp(16px, 1.6vw, 22px); font-weight: 600; letter-spacing: .1em; padding: .6em 2.4em; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--bad); background: #fff; color: var(--bad); }
 #rtlBtn.arm { background: var(--bad); color: #fff; }
 #rtlBtn:disabled { cursor: default; opacity: .7; }
-#lost b { color: var(--bad); font-size: clamp(48px, 11vw, 180px); font-weight: 800; letter-spacing: .04em; animation: lostBlink 1s steps(2, start) infinite; }
+#lost b { color: var(--bad); font-size: clamp(44px, 9vw, 150px); font-weight: 300; letter-spacing: .12em; animation: lostBlink 1s steps(2, start) infinite; }
 @keyframes lostBlink { to { opacity: .35; } }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .pbbtn:disabled { color: var(--muted); cursor: default; }
@@ -1919,9 +1920,9 @@ function appInit() {
 #linkMenu a.on { color: var(--acc); }`;
   document.head.append(st);
 
-  $('stSat').insertAdjacentHTML('beforebegin',
-    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>');
-  $('linkSt').insertAdjacentHTML('beforebegin', '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
+  $('linkSt').insertAdjacentHTML('beforebegin',
+    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
+    '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
   document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b>LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
