@@ -1870,7 +1870,7 @@ function misTable() {
 
 // ── SHADEX 앱 모드 전용 — 미션 편집·공유·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
 const LINK = { mode: 'auto', active: null, links: null };
-const APP_ST = { hb: false, share: false, push: 0, n: 0 };
+const APP_ST = { share: false, push: 0, n: 0, seen: false };
 // 🔴 X-SHADEX — 백엔드는 이 헤더 없는 쓰기를 거부한다 (남의 웹페이지가 보내는 요청 차단)
 const misApi = async (path, body) => {
   const h = { 'X-SHADEX': '1' };
@@ -1885,8 +1885,13 @@ function appInit() {
   const st = document.createElement('style');
   st.textContent = `
 #pushSt[hidden] { display: none; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
-.dot.on { background: var(--ok); }
+#shareSt { cursor: pointer; }
+#shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
+#lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
+  background: rgba(255,255,255,.72); border: 3px solid var(--bad); border-radius: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+#lost[hidden] { display: none; }
+#lost b { color: var(--bad); font-size: clamp(48px, 11vw, 180px); font-weight: 800; letter-spacing: .04em; animation: lostBlink 1s steps(2, start) infinite; }
+@keyframes lostBlink { to { opacity: .35; } }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .pbbtn:disabled { color: var(--muted); cursor: default; }
 #misPane .mb { display: flex; gap: 8px; }
@@ -1910,9 +1915,9 @@ function appInit() {
   document.head.append(st);
 
   $('stSat').insertAdjacentHTML('beforebegin',
-    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
-    '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
-    '<button class="pbbtn" id="shareBtn">공유</button>');
+    '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>');
+  $('linkSt').insertAdjacentHTML('beforebegin', '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
+  document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><b>LINK LOST</b></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
   $('linkSt').addEventListener('click', async (e) => {
@@ -1924,9 +1929,9 @@ function appInit() {
     appRender();
   });
   addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
-  $('shareBtn').addEventListener('click', async () => {
+  $('shareSt').addEventListener('click', async () => {
     const r = await misApi('/api/share', { on: !APP_ST.share });
-    if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareBtn');
+    if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareSt');
     appRender();
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
@@ -2081,7 +2086,6 @@ async function linkPoll() {
 
 async function appPoll() {
   const n = APP_ST.n++;
-  try { APP_ST.hb = !!(await misApi('/api/hb')).j.sending; } catch { APP_ST.hb = false; }
   if (n % 3 === 0) {
     try { const r = await misApi('/api/share'); if (typeof r.j.on === 'boolean') APP_ST.share = r.j.on; } catch { /* 다음 주기 */ }
     try { APP_ST.push = (await misApi('/api/push')).j.pending || 0; } catch { /* 다음 주기 */ }
@@ -2091,13 +2095,11 @@ async function appPoll() {
 
 function appRender() {
   if (!appOn) return;
-  const dot = $('hbDot');
-  if (dot) {
-    dot.className = 'dot' + (APP_ST.hb ? ' on' : '');
-    $('shareBtn').classList.toggle('on', APP_ST.share);
-    $('pushSt').hidden = !(APP_ST.push > 0);
-    txt('pushN', String(APP_ST.push));
-  }
+  $('shareSt').classList.toggle('on', APP_ST.share);
+  $('pushSt').hidden = !(APP_ST.push > 0);
+  txt('pushN', String(APP_ST.push));
+  if (LINK.active) APP_ST.seen = true;
+  $('lost').hidden = !(APP_ST.seen && !LINK.active);   // 한 번 붙었다가 끊긴 때만
   $('linkSt').classList.toggle('off', !LINK.active);
   $('linkUse').setAttribute('href', (LINK.active || LINK.mode) === 'USB' ? '#i-usb' : '#i-wifi');
   for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }
