@@ -165,6 +165,9 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #info .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
 #info .row span { color: var(--dim); white-space: nowrap; }
 #info .row b { font-weight: 600; text-align: right; }
+#info .row .num:first-child { min-width: 18px; }
+.mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
+.mk.cur b { background: var(--acc); color: #fff; }
 #info .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink2); cursor: pointer; }
 .chip:hover { background: #fff; }
@@ -383,6 +386,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
       <button data-t="fly">비행</button>
       <button data-t="sum">부품</button>
       <button data-t="rec">기록</button>
+      <button data-t="mis">미션</button>
       <button data-t="pf">점검</button>
     </nav>
     <div id="loading"><i></i></div>
