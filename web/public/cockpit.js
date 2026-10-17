@@ -1414,7 +1414,8 @@ const fmtWhen = (kst) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.
 const PB_BADGE = { flight: '실비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
 const PB_AUTO = { misn: '미션', rtl: 'RTL' };
 
-const rec = { rows: null, at: 0, err: false };
+const rec = { rows: null, at: 0, err: false, f: null };
+const REC_F = [['flight', '실비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만
 async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
   if (!rec.rows) txt('recMsg', '불러오는 중');
@@ -1432,9 +1433,11 @@ async function recLoad(force) {
 }
 function recDraw() {
   if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : '불러오는 중'); return; }
-  txt('recMsg', rec.err ? '목록 오류' : rec.rows.length ? '' : '기록 없음');
+  const rows = rec.f ? rec.rows.filter((x) => x.badge === rec.f || (x.auto || []).includes(rec.f)) : rec.rows;
+  html('recF', REC_F.map(([k, n]) => `<button data-f="${k}"${rec.f === k ? ' class="on"' : ''}>${n}</button>`).join(''));
+  txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
-  html('recList', rec.rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
+  html('recList', rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
       <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
       <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`).join(''));
 }
@@ -1471,6 +1474,10 @@ async function upStart() {
   } catch { sync.st = { state: 'error', reason: '서버 불가' }; }
   upPaint(); upNext('running');
 }
+$('recF').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]');
+  if (b) { rec.f = rec.f === b.dataset.f ? null : b.dataset.f; recDraw(); }
+});
 $('recList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-log]');
   if (b) pbStart(b.dataset.log, b.dataset.utc);
@@ -1956,7 +1963,7 @@ function appInit() {
     b._t = setTimeout(rtlReset, 4000);
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
-  document.querySelector('#recPane .ih').insertAdjacentHTML('beforeend', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><span></span></button>');
+  document.querySelector('#recPane .ih').insertAdjacentHTML('beforeend', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><i class="spin"></i><span></span></button>');
   $('pbUp').onclick = upStart;
   appOn = true;
   appLoop(); linkLoop();
