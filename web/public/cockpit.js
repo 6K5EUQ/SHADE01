@@ -504,6 +504,7 @@ function renderCalls() {
   for (const [a, el] of callEls) if (!keep.has(a)) { el.remove(); callEls.delete(a); }
 }
 const tmpV = new THREE.Vector3();
+const CALL_LINE = 44;   // 라벨에서 기체까지 선 길이 (cockpit.html .call i)
 function placeCalls() {
   const r = canvas.getBoundingClientRect();
   const top = $('tabs').getBoundingClientRect().bottom - r.top;   // 탭 밑까지만 — 넘으면 탭에 가린다
@@ -512,6 +513,7 @@ function placeCalls() {
   // 한데 뭉쳐 겹친다. 화면에서 같은 거리(px)만큼 밀어 줌과 상관없이 떨어져 보이게.
   attitude.getWorldPosition(tmpC); tmpV.copy(tmpC).project(camera);
   const cx = (tmpV.x + 1) / 2 * r.width, cy = (1 - tmpV.y) / 2 * r.height;
+  const placed = [];   // 이미 놓은 라벨 상자 — 좁은 화면에서 라벨끼리 겹치면 선을 늘려 위로 쌓는다
   for (const [a, el] of callEls) {
     const o = anchors[a];
     if (!o) { el.style.opacity = 0; continue; }
@@ -525,6 +527,22 @@ function placeCalls() {
       x = (tmpV.x + 1) / 2 * r.width; y = (1 - tmpV.y) / 2 * r.height;
       const dx = x - cx, dy = y - cy, n = Math.hypot(dx, dy) || 1;
       x += dx / n * CALL_OUT; y += dy / n * CALL_OUT;
+    }
+    const w = el.offsetWidth;
+    if (MOTOR_OUT.has(a)) {
+      const h = el.offsetHeight;
+      placed.push([x - w / 2, y - h / 2, x + w / 2, y + h / 2]);
+    } else {
+      const line = el.lastElementChild, lh = CALL_LINE, bh = el.offsetHeight - line.offsetHeight;   // 라벨(선 빼고) 높이
+      let lift = 0;
+      for (let k = 0; k < 6; k++) {
+        const top = y - lh - lift - bh, bot = y - lh - lift;
+        const hit = placed.find((p) => x - w / 2 < p[2] && x + w / 2 > p[0] && top < p[3] && bot > p[1]);
+        if (!hit) break;
+        lift += bot - hit[1] + 4;
+      }
+      line.style.height = `${lh + lift}px`;
+      placed.push([x - w / 2, y - lh - lift - bh, x + w / 2, y - lh - lift]);
     }
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${MOTOR_OUT.has(a) ? '-50%' : '-100%'})`;   // 모터 라벨은 선 없이 그 자리에
     el.style.opacity = moving || y - el.offsetHeight < top ? 0 : 1;   // 시점이 크게 바뀌는 동안은 숨긴다
@@ -1246,6 +1264,7 @@ let viewMode = '3d';
 function pickView(v) {
   viewMode = v;
   sat.on = v === 'sat';
+  document.querySelector('.main').classList.toggle('satmode', v === 'sat');
   if ((v === 'map') !== (mode === 'map')) setMode(v === 'map' ? 'map' : '3d');
   for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === v);
 }
@@ -1746,6 +1765,8 @@ async function paneSync() {
   resize();
   if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다
   if (recT) { recLoad(); if (APP) { upPaint(); upPoll(); } }
+  // 앱에서 처음 미션 탭을 열 때 편집 목록이 비어 있으면 FC 미션을 한 번 읽어 채운다 (빈 표 대신)
+  if (mis && MIS_EDIT && !MIS.items.length && !MIS.autoRead && S.live && !pb.on) { MIS.autoRead = true; misRead(); }
   if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
   await ensureMap();
   if (tab !== 'mis') return;

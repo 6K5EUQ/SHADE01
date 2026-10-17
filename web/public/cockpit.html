@@ -101,9 +101,9 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .call .k:empty { display: none; }
 .call .v { margin-top: 3px; background: var(--track); color: #262628; font-weight: 600; font-size: 15px; padding: 5px 10px; border-radius: 3px; white-space: nowrap; }
 .call .v.warn { background: #f6d77a; } .call .v.bad { background: var(--bad); color: #fff; }
-.call i { width: 1px; height: 44px; background: var(--dim); opacity: .7; }
+.call i { position: relative; width: 1px; height: 44px; background: var(--dim); opacity: .7; }   /* 겹치면 placeCalls 가 길이를 늘린다 */
 .call.m i { display: none; }
-.call i::after { content: ""; display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--dim); margin: 42px 0 0 -2px; }
+.call i::after { content: ""; position: absolute; left: -2px; bottom: -2px; width: 5px; height: 5px; border-radius: 50%; background: var(--dim); }
 
 /* 홈 — 멀면 패드 위에, 화면 밖이면 그쪽 가장자리에 */
 #htag { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; display: flex; align-items: center; gap: 6px; transform: translate(-50%, -50%);
@@ -200,7 +200,7 @@ body.replay .ident .replay { display: inline-block; }
 #recPane .up.bad { color: var(--bad); }
 @keyframes upSpin { to { transform: rotate(360deg); } }
 .pbmsg { color: var(--dim); font-size: 13px; padding: 8px 0; }
-.pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 50px 38px; gap: 3px 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
+.pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
 .pbl button:hover, .pbl button.on { background: #fff; }
 .pbl button.on .w { color: var(--acc); }
 .pbl .w { grid-column: 1 / -1; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 좌측 패널 폭에 맞춰 두 줄 — 이름 / 배지·시간·고도 */
@@ -208,7 +208,7 @@ body.replay .ident .replay { display: inline-block; }
 .pbl .b.flight { background: #e3eafc; color: var(--acc); }
 .pbl .b.misn, .pbl .b.rtl { background: #fbefd9; color: #8a5a00; }
 .pbl .t { display: flex; flex-wrap: wrap; gap: 4px; }
-.pbl .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.pbl .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #pbBar { position: absolute; left: 18px; right: 18px; bottom: 16px; z-index: 5; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 8px;
   background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 #pbBar[hidden] { display: none; }
@@ -235,8 +235,9 @@ body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane,
 .main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
 .main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
 .main.mapmode.mismode .tabs { display: flex; }
-.main.mismode .tabs button { background: rgba(244,244,246,.88); }
-.main.mismode .tabs button.on { background: #fff; }
+.main.mismode .tabs button, .main.satmode .tabs button { background: rgba(244,244,246,.88); }   /* 사진 위에서도 탭 글자가 보이게 */
+.main.mismode .tabs button.on, .main.satmode .tabs button.on { background: #fff; }
+.main.satmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
 #misSt { font-size: 15px; font-weight: 700; }
 .mt .r { display: grid; grid-template-columns: 24px 1fr 56px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
 .mt .r[data-i] { cursor: pointer; }

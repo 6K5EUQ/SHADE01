@@ -82,7 +82,8 @@ def env(tmp_path, tracker):
                 cache=tmp_path / 'tiles', fetch=lambda url: b'', run=run,
                 preflight_cmd=lambda t: [sys.executable, '-c',
                                          'import time;print("{\\"a\\":1}",flush=True);time.sleep(0.5);print("{\\"b\\":2}")'],
-                linkctl='http://127.0.0.1:1')
+                linkctl='http://127.0.0.1:1', web='http://127.0.0.1:9')
+    S._web_logs.update(at=0.0, info={})
     srv = serve(S.make_server(ctx, '127.0.0.1', 0))
     base = f'http://127.0.0.1:{srv.server_address[1]}'
     yield type('E', (), dict(base=base, ctx=ctx, clock=clock, sent=sent, runs=runs, state=state,
@@ -410,3 +411,11 @@ def test_remote_role_master_down(tmp_path):
         assert get(f'http://127.0.0.1:{rsrv.server_address[1]}/api/live/state')[0] == 503
     finally:
         rsrv.shutdown()
+
+
+def test_logs_filled_from_web(env):
+    """트래커 목록에 없는 판정·시간·고도를 웹 목록에서 이름으로 채운다."""
+    S._web_logs.update(at=__import__('time').monotonic(), info={'a.ulg': {'badge': 'flight', 'duration': 61.0, 'alt_max': 12.3}})
+    rows = {r['name']: r for r in json.loads(get(env.base + '/api/logs')[1])}
+    assert rows['a.ulg']['badge'] == 'flight' and rows['a.ulg']['alt_max'] == 12.3
+    assert 'badge' not in rows['b.ulg']

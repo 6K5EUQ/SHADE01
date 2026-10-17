@@ -333,7 +333,13 @@ def make_handler(ctx, peer=False):
                 return self._send(502, {'error': 'bad tracker response'})
             if isinstance(d, dict):
                 d = d.get('logs', [])
-            self._send(200, normalize_logs(d) if isinstance(d, list) else [])
+            d = d if isinstance(d, list) else []
+            # 트래커 목록에는 판정(실비행·호버…)·시간·고도가 없다 — 웹 목록(랩서버 분석)에서 같은 이름으로 채운다.
+            # 웹에 못 붙으면(현장 오프라인) 트래커 목록 그대로.
+            info = web_log_info(ctx)
+            if info:
+                d = [{**info.get(x.get('name'), {}), **x} for x in d if isinstance(x, dict)]
+            self._send(200, normalize_logs(d))
 
         # --- 정적 ---
         def _static(self, path):
@@ -609,6 +615,31 @@ def make_server(ctx, host='127.0.0.1', port=4500, peer=False):
     srv = ThreadingHTTPServer((host, port), make_handler(ctx, peer))
     srv.daemon_threads = True
     return srv
+
+
+WEB_LOG_KEYS = ('badge', 'auto', 'duration', 'alt_max', 'speed_max', 'cur_max', 'flight', 'armed', 'corrupt', 'error')
+WEB_LOG_TTL = 300.0
+_web_logs = {'at': 0.0, 'info': {}}
+
+
+def web_log_info(ctx):
+    """웹(랩서버) 로그 목록의 판정·요약 — 이름 → 칸. 5분 묵혀 쓴다(기록 탭을 열 때만 묻는다)."""
+    now = time.monotonic()
+    if now - _web_logs['at'] < WEB_LOG_TTL:
+        return _web_logs['info']
+    _web_logs['at'] = now
+    try:
+        req = urllib.request.Request(ctx.web + '/api/logs', headers={'User-Agent': 'Mozilla/5.0 (SHADEX)', 'Accept-Encoding': 'gzip'})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = r.read()
+            if (r.headers.get('Content-Encoding') or '') == 'gzip':
+                data = gzip.decompress(data)
+        rows = json.loads(data)
+        _web_logs['info'] = {x['name']: {k: x[k] for k in WEB_LOG_KEYS if k in x}
+                             for x in rows if isinstance(x, dict) and x.get('name')}
+    except Exception:
+        _web_logs['at'] = now - WEB_LOG_TTL + 30      # 못 붙으면 30초 뒤 다시
+    return _web_logs['info']
 
 
 def tailscale_ip():
