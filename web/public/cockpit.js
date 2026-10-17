@@ -1174,7 +1174,9 @@ function renderMap() {
     const el = acMarker.getElement();
     if (el) el.firstChild.style.transform = `rotate(${d.hdg || 0}deg)`;
     // 손으로 끈 뒤 8초는 따라가지 않는다 (live.js 와 같은 규칙)
-    if (tab !== 'mis' && Date.now() - followAt > 8000) lmap.setView([d.lat, d.lon], Math.max(lmap.getZoom(), 17), { animate: false });
+    // 가운데 50% 안이면 그대로 둔다 — 매번 setView 하면 Leaflet 이 받는 중인 타일을 버려 바탕이 하얗게 깜빡인다
+    if (tab !== 'mis' && Date.now() - followAt > 8000 && (lmap.getZoom() < 17 || !lmap.getBounds().pad(-0.25).contains([d.lat, d.lon])))
+      lmap.setView([d.lat, d.lon], Math.max(lmap.getZoom(), 17), { animate: false });
   } else if (track.length && tab !== 'mis' && Date.now() - followAt > 8000) {
     // 위치가 없으면 항적에 맞춘다 — 항적이 바뀌었을 때 한 번만 (매번 맞추면 지도를 못 움직인다)
     const k = `${track.length}|${track[0][0]}|${track[0][1]}`;
