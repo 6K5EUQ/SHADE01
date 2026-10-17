@@ -165,9 +165,6 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 :is(#info, #spec) .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
 :is(#info, #spec) .row span { color: var(--dim); white-space: nowrap; }
 :is(#info, #spec) .row b { font-weight: 600; text-align: right; }
-:is(#info, #spec) .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.chip { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink2); cursor: pointer; }
-.chip:hover { background: #fff; }
 .verdict { font-size: 26px; font-weight: 800; letter-spacing: .02em; padding: 6px 0 10px; }
 .verdict.ok { color: var(--ok); } .verdict.blk { color: var(--bad); }
 .pferr { color: var(--bad); font-size: 13px; padding: 4px 0 10px; }
@@ -231,7 +228,7 @@ body.replay .ident .replay { display: inline-block; }
 body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recPane, #misPane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 #recPane[hidden], #misPane[hidden] { display: none; }
-#recPane { border-top: 1px solid var(--line); padding-top: 14px; }
+#recPane, #misPane { border-top: 1px solid var(--line); padding-top: 14px; }
 #recPane .ih { display: flex; align-items: center; gap: 8px; }
 .rf { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
 .rf button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; color: var(--dim); cursor: pointer; }

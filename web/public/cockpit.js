@@ -97,14 +97,6 @@ const EXPLODE = [
 ];
 const parts = [];           // { node, off, base }
 const ex = { t: 0 };        // 0 조립 ~ 1 분해
-const TAB_INFO = {
-  pf: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps', 'wing', 'arm', 'tail', 'htail', 'servo'], rows: [
-    ['익폭', '2,100 mm'], ['동체', '1,200 mm'], ['최대 이륙', '6.98 kg'], ['순항', '18–21 m/s'] ] },
-  fly: null,
-  rec: null,
-  mis: null,
-};
-
 // 점검 묶음 → 기체 부위. 소프트웨어 설정(failsafe·미션 등)은 부위가 없다.
 const PF_BAY = {
   'GPS·추정': ['gps'], '전원': ['battery', 'power'], '센서': ['fc'], '링크': ['fc'],
@@ -389,7 +381,7 @@ canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId);
   if (!p) {   // 끌지 않는 중 — 칸 위면 손 모양
     const mouse = e.pointerType === 'mouse';
-    hover = mouse && !intro && tab === 'pf' ? pickBay(e) : null;   // 부위 강조는 점검 탭에서만
+    hover = mouse && !intro && tab === 'pf' ? pickBay(e) : null;   // 누를 수 있는 부위 — 점검 탭에서만 (커서만 바뀐다)
     canvas.style.cursor = (intro ? mouse && fly.t < 0 && hitCraft(e) : hover) ? 'pointer' : '';
     return;
   }
@@ -442,30 +434,22 @@ function selectBay(k) {
   renderCalls();
 }
 
-/** 칸마다 지금 칠할 색과 세기. 고른 칸은 파랑, 점검 탭이면 문제(차단·주의) 칸은 빨강, 나머지는 누를 수 있는 칸을 옅게. */
+/** 칸마다 지금 칠할 색과 세기. 점검 탭에서 문제(차단·주의)가 난 칸만 빨강 — 다른 덧칠은 없다. */
 function bayLook(k) {
-  if (sel) return { color: 0x3e6ae1, a: k === sel ? 1 : 0 };
-  if (tab !== 'pf') return { color: 0x3e6ae1, a: 0 };
-  const lv = pf.bayLevel[k];
-  if (lv === 'blk' || lv === 'warn') return { color: LV_COLOR.blk, a: 1 };
-  return { color: 0x3e6ae1, a: k === hover ? 0.7 : BAYS[k].wide || BAYS[k].view === 'explode' ? 0 : 0.3 };   // 누를 수 있는 칸을 옅게 — 큰 구조는 손을 올렸을 때만
-  return { color: 0x3e6ae1, a: 0 };
+  const lv = tab === 'pf' && !sel ? pf.bayLevel[k] : null;
+  return { color: LV_COLOR.blk, a: lv === 'blk' || lv === 'warn' ? 1 : 0 };
 }
 
 // ── 부위 표시 ────────────────────────────────────────────────────────
-const ROT_DIR = { LF: 'CW', RF: 'CCW', LB: 'CCW', RB: 'CW' };
 const CALLS = {
   // 비행 — 모터마다 부하만. 한쪽으로 쏠리면 바로 보이게 색은 thr 그대로.
   fly: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}%` : '—';
     return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
             ...(d.cruise ? [['nose', '크루즈', `${Math.round(d.cruise)}%`, thr(d.cruise)]] : [])]; },
-  // 회전 방향은 OPERATIONS.md 「모터 지오메트리」 기준
-  // 부품 — 모터 부하와 회전 방향, 크루즈, GPS, 배터리
-  pf: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}% · ${ROT_DIR[k]}` : ROT_DIR[k];
-    return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
-            ['nose', '크루즈', d.cruise != null ? `${Math.round(d.cruise)}%` : '—', thr(d.cruise)],
+  // 점검 — GPS, 배터리 (모터 출력은 비행 탭에서 본다)
+  pf: (d) => [
             ['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
-            ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]]; },
+            ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]],
   rec: () => [],
   mis: () => [],
 };
@@ -1069,23 +1053,15 @@ function renderInfo() {
   const box = $('info'), spec = $('spec');
   const on = mode === '3d' && tab === 'pf';
   box.hidden = !(on && APP);
-  spec.hidden = !on;
+  spec.hidden = !(on && sel);
   if (!on) return;
   if (APP) renderPf();
   if (sel) {
     const b = BAYS[sel];
     spec.innerHTML = `<div class="ih"><b>${esc(b.name)}</b><button class="x" id="infoX" aria-label="닫기">×</button></div>${rowsHtml(b.rows)}`;
     $('infoX').onclick = () => selectBay(null);
-    return;
   }
-  const t = TAB_INFO.pf;
-  const chips = t.bays.map((k) => `<button class="chip" data-bay="${k}">${esc(BAYS[k].name)}</button>`).join('');
-  spec.innerHTML = `<div class="ih"><b>${esc(t.name)}</b></div>${rowsHtml(t.rows)}<div class="chips">${chips}</div>`;
 }
-$('spec').addEventListener('click', (e) => {
-  const c = e.target.closest('[data-bay]');
-  if (c) selectBay(c.dataset.bay);
-});
 
 // ── 탭·타일 ──────────────────────────────────────────────────────────
 // 이동 거리 — 시동 뒤 실제로 움직인 길이(수평). 제자리 GPS 흔들림은 빼려고 0.5 m/s 넘게 움직일 때만 더한다.
