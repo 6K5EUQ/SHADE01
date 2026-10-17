@@ -1,12 +1,11 @@
 {
     "fileType": "Plan",
-    "version": 1,
-    "groundStation": "QGroundControl",
     "geoFence": {
         "circles": [],
         "polygons": [],
         "version": 2
     },
+    "groundStation": "QGroundControl",
     "mission": {
         "cruiseSpeed": 15,
         "firmwareType": 12,
@@ -19,9 +18,9 @@
                 "doJumpId": 1,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1810871,
                     128.5538216,
@@ -35,9 +34,9 @@
                 "doJumpId": 2,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1809392,
                     128.5539346,
@@ -51,9 +50,9 @@
                 "doJumpId": 3,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1805049,
                     128.5538287,
@@ -67,9 +66,9 @@
                 "doJumpId": 4,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1805582,
                     128.5535262,
@@ -83,9 +82,9 @@
                 "doJumpId": 5,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1809775,
                     128.5536296,
@@ -99,9 +98,9 @@
                 "doJumpId": 6,
                 "frame": 6,
                 "params": [
-                    0.0,
-                    0.0,
-                    0.0,
+                    0,
+                    0,
+                    0,
                     null,
                     35.1810927,
                     128.5537881,
@@ -121,5 +120,6 @@
     "rallyPoints": {
         "points": [],
         "version": 2
-    }
+    },
+    "version": 1
 }

@@ -101,6 +101,7 @@ ssh rim3@rim3 'systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0'
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-17 14:23 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 3개 → **6개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-10-16 00:15 | `rim3` | USB (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-10-16 00:02 | `rim3` | direct (SHADEX) | 미션 `이름 없음` | 6개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-10-16 00:02 | `rim3` | direct (SHADEX) | 미션 `이름 없음` | 3개 → **6개** | SHADEX 업로드, 되읽기 일치 |
