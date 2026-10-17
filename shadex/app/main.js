@@ -63,6 +63,7 @@ function createWindow() {
     width: 1400,
     height: 900,
     backgroundColor: '#000000',
+    icon: path.join(__dirname, 'icon.png'),
     // 🔴 backgroundThrottling 을 끈다 — 최소화된 창은 타이머가 분당 1번으로 늦춰져 alive 가 끊기고,
     //    백엔드가 3초 뒤 지상국 하트비트를 멈춘다 → 비행 중이면 약 10초 뒤 RTL.
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },

@@ -10,8 +10,8 @@ DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
 
 chmod +x "$RUNNER"
 
-# 아이콘: web/public 의 png 중 가장 큰 것
-ICON="$(ls -S "$ROOT"/../web/public/*.png 2>/dev/null | head -1 || true)"
+# 아이콘: 모서리가 투명한 앱 전용 아이콘 (app/icon.svg 에서 만든 256px)
+ICON="$ROOT/app/icon.png"
 
 mkdir -p "$APPS_DIR"
 DESKTOP_FILE="$APPS_DIR/shadex.desktop"
