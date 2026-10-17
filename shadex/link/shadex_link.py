@@ -567,11 +567,10 @@ def make_ctl_server(svc, addr):
         def do_POST(self):
             path = self.path.split('?')[0]
             n = int(self.headers.get('Content-Length') or 0)
-            # 🔴 SHADEX 백엔드만 부른다. 브라우저에 열린 남의 페이지(CSRF)·DNS 재바인딩을 막는다 —
-            #    브라우저는 다른 출처로 보낼 때 Origin 을 붙이고, X-SHADEX 는 사전 확인 없이는 못 붙인다.
-            if (self.headers.get('Origin') or self.headers.get('X-SHADEX') != '1'
-                    or not _local_host(self.headers.get('Host'))
-                    or (self.headers.get('Content-Type') or '').split(';')[0].strip() != 'application/json'):
+            # 🔴 SHADEX 백엔드(파이썬)만 부른다. 브라우저에 열린 남의 페이지(CSRF)·DNS 재바인딩을 막는다 —
+            #    브라우저는 POST 에 늘 Origin 을 붙이고, 백엔드는 안 붙인다. Host 는 루프백이어야 한다.
+            #    (X-SHADEX 는 요구하지 않는다 — 그 헤더를 안 보내는 백엔드 사본도 아직 돈다)
+            if self.headers.get('Origin') or not _local_host(self.headers.get('Host')):
                 self.rfile.read(n)
                 return self._send(403, {'error': 'forbidden'})
             if path not in ('/select', '/share'):

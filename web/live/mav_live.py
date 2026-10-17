@@ -1561,6 +1561,7 @@ class Playback:
         self.ready = collections.OrderedDict()   # name -> load_flight() 결과
         self.busy = {}                           # name -> {'state': 'queued'|'loading', 'note'}
         self.err = {}                            # name -> 메시지
+        self.last = None                         # 마지막으로 연 이름 — 이름 없이 묻는 옛 화면용
         self.q = queue.Queue()
         self.cache_dir = cache_dir
         self.fp = self._fingerprint()
@@ -1583,6 +1584,7 @@ class Playback:
     def request(self, name, resolve):
         """name 을 굽게 한다(이미 있으면 그대로). resolve(name) 은 로컬 경로를 돌려준다."""
         with self.lock:
+            self.last = name
             if name in self.ready:
                 self.ready.move_to_end(name)
                 return
@@ -1868,6 +1870,9 @@ class Handler(BaseHTTPRequestHandler):
             # 🔴 재생은 이름으로만 찾는다 — 서버에는 「지금 열린 파일」이 없다.
             #    사람마다 다른 로그를 동시에 봐도 서로 안 밟는다.
             name = _qs(query, 'name')
+            if not name and path != '/api/playback/open':
+                # 이름 없이 묻는 옛 화면(옛 콕핏·SHADEX 앱 사본)은 마지막으로 연 것을 본다 — 예전 동작
+                name = self.pb.last
             if path == '/api/playback/close':
                 return self._send(200, '{"ok":true}', 'application/json')
             if not name:

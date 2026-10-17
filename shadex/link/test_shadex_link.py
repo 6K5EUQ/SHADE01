@@ -357,11 +357,12 @@ class TestControlHttp(Rig):
 
     def test_post_guard(self):
         # 백엔드 말고 브라우저(남의 페이지)가 보내는 쓰기는 거부한다
-        for h in ({'Content-Type': 'application/json'},
-                  {'Content-Type': 'text/plain', 'X-SHADEX': '1'},
-                  {'Content-Type': 'application/json', 'X-SHADEX': '1', 'Origin': 'https://evil.example'},
-                  {'Content-Type': 'application/json', 'X-SHADEX': '1', 'Host': 'evil.example:4590'}):
+        for h in ({'Content-Type': 'application/json', 'Origin': 'https://evil.example'},
+                  {'Content-Type': 'text/plain', 'Origin': 'null'},
+                  {'Content-Type': 'application/json', 'Host': 'evil.example:4590'}):
             self.assertEqual(self.req('/select', b'{"mode":"ELRS"}', h)[0], 403)
+        # 헤더 없이 보내는 옛 백엔드 사본은 그대로 된다
+        self.assertEqual(self.req('/select', b'{"mode":"auto"}', {'Content-Type': 'application/json'})[0], 200)
 
     def test_state_and_select(self):
         code, d = self.req('/state')
