@@ -75,7 +75,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .strip { flex: 1 1 auto; margin-top: 10px; display: flex; flex-direction: column; justify-content: space-evenly; min-height: 0; }   /* 이름 왼쪽 · 값 오른쪽, 남은 높이에 고르게 */
 .strip .sc { display: flex; justify-content: space-between; align-items: baseline; }
 .strip .sc b { order: 2; display: block; font-size: clamp(26px, min(2.7vw, 4.6vh), 38px); font-weight: 300; white-space: nowrap; }   /* 좁은 패널에서 넘치지 않게 폭 따라 */
-.strip .sc b small { font-size: .62em; color: var(--dim); margin-left: 1px; font-weight: 500; }
+.strip .sc b small { font-size: .62em; color: var(--dim); margin-left: 1px; font-weight: 500; display: inline-block; width: 1.3em; text-align: left; }   /* 단위 칸 폭을 같게 — 숫자 끝이 세로로 맞는다 */
 .strip .sc span { order: 1; font-size: 13px; letter-spacing: .08em; color: var(--muted); }
 .fcwarn { color: var(--bad); font-size: 13px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip .sc.warn b { color: var(--warn); } .strip .sc.bad b { color: var(--bad); }

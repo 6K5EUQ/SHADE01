@@ -1889,7 +1889,7 @@ function appInit() {
 #shareSt { cursor: pointer; }
 #shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
-  background: rgba(255,255,255,.82); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.12); }
+ }
 #lost[hidden] { display: none; }
 #lost > div { display: flex; flex-direction: column; align-items: center; gap: 4vh; }
 #rtlBtn { pointer-events: auto; font: inherit; font-size: clamp(16px, 1.6vw, 22px); font-weight: 600; letter-spacing: .1em; padding: .6em 2.4em; border-radius: 10px; cursor: pointer;
