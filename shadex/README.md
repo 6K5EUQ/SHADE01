@@ -51,6 +51,17 @@ shadex/scripts/install-cli.sh       # ~/.local/bin/shadex 링크
 백엔드가 `127.0.0.1:14561` 로 1 Hz 송신. 창의 alive 가 3초 끊기면 멈춘다 (FC 는 10초 뒤 RTL).
 상태: `GET /api/hb`.
 
+## ku·gram 원격 앱
+
+같은 앱을 ku·gram 에서 켜면 원격(remote)으로 돈다 — 호스트 이름이 `rim3` 가 아니면 원격 (`SHADEX_ROLE` 로 덮는다).
+화면은 rim3 앱과 같고, `/api/*` 는 rim3 백엔드의 Tailscale 입구(`100.117.47.105:4500`, `SHADEX_MASTER`)로 넘긴다.
+미션 읽기·업로드·공유·링크·점검·로그 올리기까지 rim3 에서 실행된다.
+
+- rim3 입구는 `SHADEX_PEERS`(기본 ku-dgs1·gram) 주소만 받고, `alive`(하트비트)·정적 파일·브라우저 요청은 거부한다.
+- 원격 앱은 켜져 있는 동안에만 묻는다: 실시간 상태 초당 2번(gzip ~1 KB), 상태 칸 2초. 창이 가려지면 묻지 않는다.
+- 지도 타일은 그 PC 가 받고, 로그 목록·재생은 웹(랩서버)에서 받는다 — rim3 업링크를 쓰지 않는다.
+- 설치: `git pull` 후 `shadex/scripts/install-desktop.sh` (첫 실행에 npm ci).
+
 ## 디버깅 (다른 PC 에서 앱 창 보기)
 
 앱은 원격 디버깅을 `127.0.0.1:9222` (rim3 루프백)에만 연다. gram 등에서:

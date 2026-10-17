@@ -16,6 +16,7 @@ app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 
 let backend = null;
 let win = null;
+let role = 'master';   // rim3 = master, ku·gram = remote (백엔드가 정한다)
 let closing = false;
 
 function startBackend() {
@@ -37,7 +38,7 @@ async function waitBackend(timeoutMs = 15000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
-      const r = await fetch(`${BASE}/api/hb`);
+      const r = await fetch(`${BASE}/api/role`);
       if (r.ok) return true;
     } catch (_) { /* 아직 안 떴다 */ }
     await new Promise((r) => setTimeout(r, 300));
@@ -67,12 +68,13 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
   });
   win.setMenuBarVisibility(false);
-  win.loadURL(`${BASE}/cockpit?app=1`);
+  win.loadURL(`${BASE}/cockpit?app=1${role === 'remote' ? '&remote=1' : ''}`);
 
   win.on('close', async (e) => {
     if (closing) return;
     e.preventDefault();
-    const armed = await isArmed();
+    // 원격(ku·gram) 창은 하트비트와 무관하다 — 닫아도 기체에는 아무 일도 없다
+    const armed = role === 'remote' ? false : await isArmed();
     if (armed !== false) {
       const r = await dialog.showMessageBox(win, {
         type: 'warning',
@@ -101,6 +103,7 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  try { role = (await (await fetch(`${BASE}/api/role`)).json()).role || 'master'; } catch (_) { /* master */ }
   createWindow();
 });
 

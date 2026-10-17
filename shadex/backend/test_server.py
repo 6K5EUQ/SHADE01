@@ -307,3 +307,106 @@ def test_local_host():
     assert not S.local_host('evil.example:4500') and not S.local_host(None)
     assert S.local_origin(None) and S.local_origin('http://127.0.0.1:4500')
     assert not S.local_origin('https://127.0.0.1:4500') and not S.local_origin('http://evil.example')
+
+
+# ---------- 원격 앱 (ku·gram) ----------
+
+def _peer(env, peers=('127.0.0.1',)):
+    env.ctx.peers = set(peers)
+    srv = serve(S.make_server(env.ctx, '127.0.0.1', 0, peer=True))
+    return srv, f'http://127.0.0.1:{srv.server_address[1]}'
+
+
+def _get(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read(), r.headers.get('Content-Encoding')
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), None
+
+
+def test_peer_entry_guard(env):
+    """rim3 의 원격 입구: 허용한 주소 + X-SHADEX + /api 만. alive(하트비트)·브라우저·정적 파일은 거부."""
+    srv, pb = _peer(env)
+    try:
+        h = {'X-SHADEX': '1'}
+        assert _get(pb + '/api/hb', h)[0] == 200
+        assert _get(pb + '/api/hb', {})[0] == 403                                   # 헤더 없음
+        assert _get(pb + '/api/hb', {**h, 'Origin': 'http://evil.example'})[0] == 403  # 브라우저
+        assert _get(pb + '/cockpit', h)[0] == 403                                   # 정적 파일 안 준다
+        assert post(pb + '/api/alive', headers={**APP_HDR})[0] == 403               # 🔴 하트비트는 rim3 창만
+        assert env.ctx.hb.age() is None
+        code, body, enc = _get(pb + '/api/logs', {**h, 'Accept-Encoding': 'gzip'})
+        assert code == 200
+    finally:
+        srv.shutdown()
+    srv, pb = _peer(env, peers=('100.99.120.110',))                                  # 이 주소는 목록에 없다
+    try:
+        assert _get(pb + '/api/hb', {'X-SHADEX': '1'})[0] == 403
+    finally:
+        srv.shutdown()
+
+
+def test_peer_gzip_big_json(env, monkeypatch):
+    """원격 입구는 큰 JSON 을 gzip 으로 보낸다 (rim3 업링크 절약)."""
+    import gzip
+    env.ctx.peers = {'127.0.0.1'}
+    big = {'logs': [{'name': 'log_%d_2026-8-25-18-11-28.ulg' % i} for i in range(200)]}
+    H = S.make_handler(env.ctx, peer=True)
+    monkeypatch.setattr(H, '_tracker', lambda self, pathq: (200, json.dumps(big).encode(), 'application/json'))
+    srv = serve(ThreadingHTTPServer(('127.0.0.1', 0), H))
+    try:
+        code, body, enc = _get(f'http://127.0.0.1:{srv.server_address[1]}/api/logs',
+                               {'X-SHADEX': '1', 'Accept-Encoding': 'gzip'})
+        assert code == 200 and enc == 'gzip'
+        assert len(json.loads(gzip.decompress(body))) == 200
+    finally:
+        srv.shutdown()
+
+
+def test_remote_role_forwards_to_master(env, tmp_path):
+    """ku·gram 앱 백엔드: /api 는 rim3 로, alive 는 어디로도, 로그 목록은 웹에서."""
+    psrv, pb = _peer(env)
+
+    class Web(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            b = json.dumps([{'name': 'log_98_2026-8-25-18-11-28.ulg'}]).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+    web = serve(ThreadingHTTPServer(('127.0.0.1', 0), Web))
+    static = tmp_path / 'rpub'
+    static.mkdir()
+    (static / 'cockpit.html').write_text('<html>remote</html>')
+    rctx = S.Ctx(static=static, role='remote', master=pb, web=f'http://127.0.0.1:{web.server_address[1]}',
+                 cache=tmp_path / 'rtiles', fetch=lambda url: b'')
+    assert rctx.mission is False and rctx.logsync is False                      # FC 와 말하지 않는다
+    rsrv = serve(S.make_server(rctx, '127.0.0.1', 0))
+    rb = f'http://127.0.0.1:{rsrv.server_address[1]}'
+    try:
+        assert json.loads(get(rb + '/api/role')[1])['role'] == 'remote'
+        assert get(rb + '/cockpit') == (200, b'<html>remote</html>')              # 화면은 이 PC 것
+        assert post(rb + '/api/alive')[0] == 200 and env.ctx.hb.age() is None     # rim3 하트비트를 안 살린다
+        env.ctx.hb.alive()
+        assert json.loads(get(rb + '/api/hb')[1])['sending'] is True              # rim3 하트비트 상태를 보여 준다
+        code, body = post(rb + '/api/share', b'{"on": true}')
+        assert code == 200 and json.loads(body)['on'] is True and env.state['on']  # 쓰기도 rim3 에서 실행
+        rows = json.loads(get(rb + '/api/logs')[1])
+        assert rows[0]['title'].startswith('log_98 · 2026-08-25 18:11')            # 로그 목록은 웹에서
+        assert post(rb + '/api/share', b'{"on": true}', headers={'Content-Type': 'application/json'})[0] == 403  # 이 PC 의 CSRF 막기는 그대로
+    finally:
+        rsrv.shutdown(); psrv.shutdown(); web.shutdown()
+
+
+def test_remote_role_master_down(tmp_path):
+    rctx = S.Ctx(static=tmp_path, role='remote', master='http://127.0.0.1:9', cache=tmp_path / 't', fetch=lambda u: b'')
+    rsrv = serve(S.make_server(rctx, '127.0.0.1', 0))
+    try:
+        assert get(f'http://127.0.0.1:{rsrv.server_address[1]}/api/live/state')[0] == 503
+    finally:
+        rsrv.shutdown()

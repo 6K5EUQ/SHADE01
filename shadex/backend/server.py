@@ -6,9 +6,11 @@
 """
 import argparse
 import datetime as dt
+import gzip
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -27,6 +29,17 @@ TILE_URL = ('https://services.arcgisonline.com/ArcGIS/rest/services/'
             'World_Imagery/MapServer/tile/{z}/{y}/{x}')
 SHARE_UNIT = 'shade-livepush'
 ALIVE_TIMEOUT = 3.0
+
+# ── 원격 앱 (ku·gram) ──
+# rim3(master) 가 기체와 붙는다. ku·gram(remote) 의 앱은 같은 화면을 띄우고, 화면이 부르는 /api/* 를
+# rim3 백엔드로 넘긴다 — 켜져 있는 동안에만 그 PC 가 rim3 에 묻는다(끄면 rim3 에서 나가는 것이 0).
+# 지도 타일·3D 모델은 그 PC 가, 로그 목록·재생은 웹(랩서버)이 준다 — rim3 업링크를 쓰지 않는다.
+MASTER_HOST = 'rim3'
+DEFAULT_MASTER = 'http://100.117.47.105:4500'                 # rim3 Tailscale
+DEFAULT_PEERS = ('100.99.120.110', '100.99.245.29')           # ku-dgs1, gram
+DEFAULT_WEB = 'https://shade01.shade-signals.com'
+PEER_CACHE_S = 2.0                                            # 상태 칸(hb·share·push·link) 은 2초 묵혀 묻는다
+PEER_CACHED = ('/api/hb', '/api/share', '/api/push', '/api/linkctl', '/api/logs/sync')
 
 PROXY_EXACT = ('/api/live/state', '/api/state', '/api/link', '/api/recordings')
 PROXY_PREFIX = ('/api/playback/', '/api/play')
@@ -191,7 +204,15 @@ class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
                  hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
-                 linkctl='http://127.0.0.1:4590', logsync=None):
+                 linkctl='http://127.0.0.1:4590', logsync=None, role='master',
+                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB):
+        # role: master = rim3 (FC 와 붙는다) · remote = ku·gram (화면은 같고 /api 는 rim3 로 넘긴다)
+        self.role = role
+        self.master = master.rstrip('/')
+        self.peers = set(peers)
+        self.web = web.rstrip('/')
+        self.peer_cache = {}
+        self.peer_lock = threading.Lock()
         self.static = Path(static).resolve()
         self.tracker = tracker.rstrip('/')
         self.linkctl = linkctl.rstrip('/')
@@ -202,6 +223,9 @@ class Ctx:
         self.preflight_cmd = preflight_cmd or (
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
         self.pf_lock = threading.Lock()
+        if role == 'remote':          # 원격은 FC 와 말하지 않는다 — 미션·로그 올리기는 rim3 가 한다
+            mission = mission or False
+            logsync = logsync or False
         if mission is None:
             from mission import MissionService, publish_fc_mission
             mission = MissionService(tracker=self.tracker, publish=publish_fc_mission)
@@ -220,7 +244,8 @@ class Ctx:
             return None
 
 
-def make_handler(ctx):
+def make_handler(ctx, peer=False):
+    """peer=True 는 rim3 가 Tailscale 주소로 여는 두 번째 입구 — ku·gram 의 앱 백엔드만 받는다."""
     class H(BaseHTTPRequestHandler):
         server_version = 'SHADEX'
 
@@ -230,6 +255,11 @@ def make_handler(ctx):
         def _send(self, code, body=b'', ctype='application/json', extra=None):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode()
+            extra = dict(extra or {})
+            if (peer and len(body) > 1024 and 'gzip' in (self.headers.get('Accept-Encoding') or '')
+                    and not ctype.startswith('image/')):
+                body = gzip.compress(body, 6)          # 상태 JSON 5 KB → 1 KB (rim3 업링크)
+                extra['Content-Encoding'] = 'gzip'
             self.send_response(code)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))
@@ -362,6 +392,75 @@ def make_handler(ctx):
             finally:
                 ctx.pf_lock.release()
 
+        # --- 원격(ku·gram) → rim3 ---
+        def _upstream(self, base, pathq, method='GET', body=None, extra=None, timeout=15):
+            hdr = {'Accept-Encoding': 'gzip', **(extra or {})}
+            if body is not None:
+                hdr['Content-Type'] = 'application/json'
+            req = urllib.request.Request(base + pathq, data=body, method=method, headers=hdr)
+            try:
+                r = urllib.request.urlopen(req, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                r = e
+            data = r.read()
+            if (r.headers.get('Content-Encoding') or '') == 'gzip':
+                data = gzip.decompress(data)
+            return r.status if hasattr(r, 'status') else r.code, data, r.headers.get('Content-Type', 'application/json')
+
+        def _remote(self, u):
+            """원격 앱: /api/* 를 rim3(로그·재생은 웹)로 넘긴다."""
+            p, pathq = u.path, self.path
+            body = self._body() if self.command == 'POST' else None
+            if p == '/api/alive':
+                return self._send(200, {'ok': True})   # 이 창의 alive 는 어디로도 안 간다 — 하트비트는 rim3 창만
+            if p == '/api/role':
+                return self._send(200, {'role': ctx.role, 'master': ctx.master})
+            try:
+                if p == '/api/logs' or p.startswith('/api/playback/'):
+                    code, data, ct = self._upstream(ctx.web, pathq, extra={'User-Agent': 'Mozilla/5.0 (SHADEX)'}, timeout=120)
+                    if p == '/api/logs' and code == 200:
+                        d = json.loads(data)
+                        return self._send(200, normalize_logs(d if isinstance(d, list) else d.get('logs', [])))
+                    return self._send(code, data, ct)
+                if p == '/api/preflight/stream':
+                    return self._remote_stream(pathq, body)
+                key = pathq if self.command == 'GET' and p in PEER_CACHED else None
+                if key:
+                    with ctx.peer_lock:
+                        hit = ctx.peer_cache.get(key)
+                    if hit and time.monotonic() - hit[0] < PEER_CACHE_S:
+                        return self._send(*hit[1])
+                code, data, ct = self._upstream(ctx.master, pathq, self.command, body, {'X-SHADEX': '1'},
+                                                timeout=120 if p.startswith('/api/mission') else 15)
+                if key:
+                    with ctx.peer_lock:
+                        ctx.peer_cache[key] = (time.monotonic(), (code, data, ct))
+                return self._send(code, data, ct)
+            except Exception:
+                return self._send(503, {'error': 'rim3 unavailable'})
+
+        def _remote_stream(self, pathq, body):
+            req = urllib.request.Request(ctx.master + pathq, data=body or b'{}', method='POST',
+                                         headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
+            try:
+                up = urllib.request.urlopen(req, timeout=180)
+            except urllib.error.HTTPError as e:
+                return self._send(e.code, e.read())
+            self.send_response(up.status)
+            self.send_header('Content-Type', up.headers.get('Content-Type', 'application/x-ndjson'))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            try:
+                for line in iter(up.readline, b''):
+                    self.wfile.write(line)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                up.close()
+
         def _guard(self, write):
             """이 창(127.0.0.1:4500)에서 온 요청만 받는다. 거부했으면 True.
 
@@ -369,7 +468,21 @@ def make_handler(ctx):
                기체까지 간다. Host 로 DNS 재바인딩을, Origin·Content-Type·X-SHADEX 로 남의 페이지를 막는다
                — X-SHADEX 같은 비표준 헤더는 사전 확인(OPTIONS)을 거쳐야 하는데 이 서버는 OPTIONS 를 안 받는다.
             """
-            if not local_host(self.headers.get('Host')):
+            if peer:
+                # 원격 입구: ku·gram 의 앱 백엔드(파이썬)만. 브라우저(Origin)·다른 주소·헤더 없는 요청은 거부.
+                p = urllib.parse.urlparse(self.path).path
+                if self.client_address[0] not in ctx.peers:
+                    bad = 'peer'
+                elif self.headers.get('Origin') or self.headers.get('X-SHADEX') != '1':
+                    bad = 'header'
+                elif not p.startswith('/api/') or p == '/api/alive':
+                    bad = 'path'                       # 🔴 지상국 하트비트(alive)는 rim3 창만 살린다
+                elif (self.command == 'POST'
+                      and (self.headers.get('Content-Type') or '').split(';')[0].strip() != 'application/json'):
+                    bad = 'content-type'
+                else:
+                    return False
+            elif not local_host(self.headers.get('Host')):
                 bad = 'host'
             elif write and not local_origin(self.headers.get('Origin')):
                 bad = 'origin'
@@ -391,6 +504,10 @@ def make_handler(ctx):
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
             if self._guard(write=p == '/api/mission'):
                 return
+            if ctx.role == 'remote' and p.startswith('/api/'):
+                return self._remote(u)
+            if p == '/api/role':
+                return self._send(200, {'role': ctx.role})
             if p == '/api/share':
                 try:
                     return self._send(200, {'on': share_status(ctx.run)})
@@ -430,6 +547,8 @@ def make_handler(ctx):
             u = urllib.parse.urlparse(self.path)
             if self._guard(write=True):
                 return
+            if ctx.role == 'remote':
+                return self._remote(u)
             if u.path == '/api/logs/sync':
                 d = self._json()
                 return self._send(200, ctx.logsync.start(dry=bool((d or {}).get('dry'))))
@@ -486,10 +605,18 @@ def local_origin(origin):
     return u.scheme == 'http' and local_host(u.netloc)
 
 
-def make_server(ctx, host='127.0.0.1', port=4500):
-    srv = ThreadingHTTPServer((host, port), make_handler(ctx))
+def make_server(ctx, host='127.0.0.1', port=4500, peer=False):
+    srv = ThreadingHTTPServer((host, port), make_handler(ctx, peer))
     srv.daemon_threads = True
     return srv
+
+
+def tailscale_ip():
+    try:
+        out = subprocess.run(['tailscale', 'ip', '-4'], capture_output=True, text=True, timeout=5).stdout
+        return out.split()[0] if out.split() else None
+    except Exception:
+        return None
 
 
 def main():
@@ -499,13 +626,29 @@ def main():
     ap.add_argument('--tracker', default=os.environ.get('SHADEX_TRACKER', 'http://127.0.0.1:4400'))
     ap.add_argument('--hb-port', type=int, default=14561)
     ap.add_argument('--linkctl', default='http://127.0.0.1:4590')
+    # rim3 면 master, 아니면 remote. SHADEX_ROLE 로 덮는다.
+    ap.add_argument('--role', choices=('master', 'remote'),
+                    default=os.environ.get('SHADEX_ROLE') or ('master' if socket.gethostname() == MASTER_HOST else 'remote'))
+    ap.add_argument('--master', default=os.environ.get('SHADEX_MASTER', DEFAULT_MASTER))
+    ap.add_argument('--peers', default=os.environ.get('SHADEX_PEERS', ','.join(DEFAULT_PEERS)))
+    ap.add_argument('--web', default=os.environ.get('SHADEX_WEB', DEFAULT_WEB))
     a = ap.parse_args()
-    ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl,
-              hb_send=udp_gcs_sender('127.0.0.1', a.hb_port))
+    master = a.role == 'master'
+    ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl, role=a.role, master=a.master,
+              peers=[x for x in a.peers.split(',') if x], web=a.web,
+              hb_send=udp_gcs_sender('127.0.0.1', a.hb_port) if master else None)
     stop = threading.Event()
-    threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
+    if master:                     # 🔴 지상국 하트비트는 rim3 만
+        threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
+        ip = tailscale_ip()
+        if ip:
+            psrv = make_server(ctx, ip, a.port, peer=True)
+            threading.Thread(target=psrv.serve_forever, daemon=True).start()
+            print(f'SHADEX peer entry http://{ip}:{a.port} ← {",".join(sorted(ctx.peers))}', flush=True)
+        else:
+            print('Tailscale 주소 없음 — ku·gram 원격 앱은 붙지 못한다', file=sys.stderr, flush=True)
     srv = make_server(ctx, '127.0.0.1', a.port)
-    print(f'SHADEX backend http://127.0.0.1:{a.port}', flush=True)
+    print(f'SHADEX backend http://127.0.0.1:{a.port} ({a.role})', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

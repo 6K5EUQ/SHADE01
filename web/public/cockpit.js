@@ -27,6 +27,10 @@ const pb = { on: false, t: 0, dur: 0, rate: 1, playing: false, last: 0, name: ''
 const D = () => (S.live ? (S.d || {}) : {});
 // SHADEX 데스크톱 앱 모드(?app=1) — 앱 전용 요소·타일 주소는 전부 이것으로 가른다. 웹은 그대로.
 const APP = new URLSearchParams(location.search).get('app') === '1';
+// ku·gram 의 원격 앱 — 화면은 rim3 앱과 같고, 데이터는 rim3 에서 받는다. rim3 업링크를 아끼려고
+// 실시간 상태는 초당 2번만 묻고, 창이 가려져 있으면(최소화·다른 데스크톱) 아예 묻지 않는다.
+const REMOTE = APP && new URLSearchParams(location.search).get('remote') === '1';
+const idle = () => REMOTE && document.hidden;
 let appOn = false;   // appInit 이 끝났나 — 첫 render() 는 앱 상태(LINK 등)가 만들어지기 전에 돈다
 
 // ── 부품 — components/*/README.md 에서 옮긴 요약 ─────────────────────
@@ -1677,6 +1681,7 @@ let pollTimer = 0;
 async function pollLive(now) {
   clearTimeout(pollTimer);
   if (pb.on) return;            // 재생 중 — 화면은 로그가 채운다
+  if (idle()) { pollTimer = setTimeout(pollLive, 1000); return; }   // 가려진 원격 창은 rim3 에 묻지 않는다
   try {
     // 지도일 때만 항적을 받는다 — 증분(since)으로, 서버가 앞을 버렸으면 새로 받는다
     const q = mode === 'map' ? `since=${trkHave}` : 'track=0';
@@ -1691,7 +1696,7 @@ async function pollLive(now) {
   } catch { S = { live: false, d: {}, err: true }; }
   render();
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다(최소 0.2초) — 1초 간격이면 그만큼 늦게 보였다
-  pollTimer = setTimeout(pollLive, S.live ? 200 : 4000);
+  pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : 200) : 4000);
 }
 async function loadRec() {
   try {
@@ -2042,8 +2047,9 @@ async function misUpload() {
 }
 
 // 응답을 기다린 뒤 다음을 건다 — setInterval 처럼 느린 요청(systemctl·timeout)이 겹쳐 쌓이지 않게
-async function linkLoop() { try { await linkPoll(); } catch { /* 다음 주기 */ } setTimeout(linkLoop, 2000); }
-async function appLoop() { try { await appPoll(); } catch { /* 다음 주기 */ } setTimeout(appLoop, 1000); }
+async function linkLoop() { if (!idle()) try { await linkPoll(); } catch { /* 다음 주기 */ } setTimeout(linkLoop, 2000); }
+async function appLoop() { if (!idle()) try { await appPoll(); } catch { /* 다음 주기 */ } setTimeout(appLoop, REMOTE ? 2000 : 1000); }
+if (REMOTE) document.addEventListener('visibilitychange', () => { if (!document.hidden && !pb.on) pollLive(); });
 async function linkPoll() {
   try {
     const r = await misApi('/api/linkctl');
