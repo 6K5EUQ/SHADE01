@@ -148,7 +148,7 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #map { position: absolute; inset: 0; z-index: 1; display: none; background: #dcdde1; }
 .main.mapmode #map { display: block; }
 .main.mapmode #view, .main.mapmode .tabs, .main.mapmode #calls, .main.mapmode .tiles { display: none; }
-.main.mapmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
+.main.mapmode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 #map .leaflet-tile-pane { filter: saturate(.75) brightness(1.04); opacity: .7; }   /* 투명도 30% — 뒤의 밝은 바탕이 비쳐 뿌옇게 */
 .ac svg { transition: transform .4s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
 
@@ -232,9 +232,9 @@ body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane,
 #misPane .up:disabled { opacity: .35; cursor: default; }
 .main.mismode #map { display: block; }
 .main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
-.main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
+.main.mismode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 .main.mapmode.mismode .tabs { display: flex; }
-.main.satmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
+.main.satmode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 .mt .r { display: grid; grid-template-columns: 24px 1fr 44px 52px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
 .mt .r[data-i] { cursor: pointer; }
 .mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; cursor: default; }
