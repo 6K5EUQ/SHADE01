@@ -548,6 +548,7 @@ class Player:
         st.track_total = 0
         st._last_pt = None
         st.messages.clear()
+        st.msg_total = 0
         st._chunks.clear()         # 재조립 중이던 조각도 같이 버린다
         st.home = None
         st.mission = []
@@ -868,6 +869,7 @@ class State:
         self.d = {}                # 화면에 그대로 나가는 값들
         self.track = []            # [[lat, lon, alt_rel], ...]
         self.messages = []         # STATUSTEXT 최근 것 (청크를 이어붙인 것)
+        self.msg_total = 0         # 지금까지 넣은 줄 수 — 메시지 증분(msince)의 기준
         self._chunks = {}          # 재조립 중인 STATUSTEXT. {id: [sev, {seq: text}, 받은시각]}
         self.home = None           # [lat, lon]
         self.mission = []          # [[lat, lon, seq, cmd], ...]
@@ -925,10 +927,22 @@ class State:
         with self.lock:
             return self._active_locked()
 
-    def snapshot(self, since=None, want_track=True):
+    def _messages_locked(self, msince):
+        """최근 40줄, 또는 msince 번 뒤의 줄만. 받는 쪽이 더 많이 알거나(트래커 재시작)
+        이미 버린 줄을 원하면 최근 40줄을 통째로 — msg_from 으로 알린다."""
+        first = self.msg_total - len(self.messages)
+        if msince is None or msince > self.msg_total or msince < first:
+            out = self.messages[-40:]
+        else:
+            out = self.messages[msince - first:][-40:]
+        return {'messages': out, 'msg_n': self.msg_total, 'msg_from': self.msg_total - len(out)}
+
+    def snapshot(self, since=None, want_track=True, msince=None):
         """HTTP 로 나갈 형태. since(총 개수 기준) 이후의 항적만 잘라 보낸다.
 
         want_track=False 면 항적을 빼고 개수만 알린다.
+        msince 를 주면 메시지도 증분이다 — 그 번호 뒤의 줄만 (msg_from 이 첫 줄 번호).
+        웹 중계(livepush)만 쓴다. 안 주면 지금처럼 최근 40줄.
         """
         with self.lock:
             live = (time.monotonic() - self.seen) < LINK_TIMEOUT if self.seen else False
@@ -966,7 +980,7 @@ class State:
                 # 이 응답의 첫 점이 전체에서 몇 번째인가. 0 이면 "처음부터 다시".
                 'track_from': dropped + start,
                 'track': self.track[start:] if want_track else [],
-                'messages': self.messages[-40:],
+                **self._messages_locked(msince),
                 'rec': self.rec.status() if self.rec else None,
                 'play': self.player.status() if self.player else None,
             }
@@ -1307,6 +1321,7 @@ def handle(msg, st):
 def _push_message(st, sev, text):
     """완성된 한 줄을 목록에 넣는다."""
     st.messages.append({'t': round(time.time()), 'sev': sev, 'text': text.strip()})
+    st.msg_total += 1
     if len(st.messages) > MAX_MESSAGES:
         del st.messages[:len(st.messages) - MAX_MESSAGES]
 
@@ -1817,15 +1832,21 @@ class Handler(BaseHTTPRequestHandler):
             # track=0 이면 항적을 아예 안 보낸다. 차트만 보는 화면(지금의
             # 라이브 페이지)이 40분 비행에서 매 폴 수백 KB 를 받지 않게 한다.
             want_track = True
+            msince = None
             for kv in query.split('&'):
-                if kv.startswith('since='):
+                if kv.startswith('msince='):
+                    try:
+                        msince = int(kv[7:])
+                    except ValueError:
+                        pass
+                elif kv.startswith('since='):
                     try:
                         since = int(kv[6:])
                     except ValueError:
                         pass
                 elif kv == 'track=0':
                     want_track = False
-            body = dumps_json(self.st.snapshot(since, want_track))
+            body = dumps_json(self.st.snapshot(since, want_track, msince))
             return self._send(200, body, 'application/json; charset=utf-8')
 
         # 화면에 쓸 수신 경로를 고정한다. FC 로 나가는 바이트는 여전히 0 이다 —
@@ -1921,6 +1942,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.st.track_total = 0      # 안 되돌리면 dropped 가 음수가 된다
                 self.st._last_pt = None
                 self.st.messages.clear()
+                self.st.msg_total = 0
                 self.st._chunks.clear()
             return self._send(200, '{"ok":true}', 'application/json')
 

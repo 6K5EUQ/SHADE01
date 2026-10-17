@@ -21,6 +21,7 @@
 """
 
 import argparse
+import gzip
 import http.client
 import json
 import os
@@ -61,9 +62,9 @@ BACKOFF_MAX = 30.0
 IDLE_STOP_S = 120.0
 
 
-def _get_local(base, since):
-    """트래커에서 상태 하나를 읽는다. 항적은 증분으로 받는다."""
-    url = '%s/api/state?since=%d' % (base.rstrip('/'), since)
+def _get_local(base, since, msince=0):
+    """트래커에서 상태 하나를 읽는다. 항적과 FC 메시지는 증분으로 받는다."""
+    url = '%s/api/state?since=%d&msince=%d' % (base.rstrip('/'), since, msince)
     req = urllib.request.Request(url, headers={'Cache-Control': 'no-store',
                                                'User-Agent': USER_AGENT})
     with urllib.request.urlopen(req, timeout=LOCAL_TIMEOUT) as r:
@@ -104,8 +105,10 @@ def _push(to, key, payload):
        idle 연결을 끊는 것은 정상이고, 그때마다 예외를 올리면 호출부가
        backoff 를 걸어 중계가 느려진다.
     """
-    body = json.dumps(payload, separators=(',', ':')).encode('utf-8')
+    # gzip — 4.6 KB → 약 1 KB (2026-10-17). 서버(server.js)가 Content-Encoding 을 보고 푼다.
+    body = gzip.compress(json.dumps(payload, separators=(',', ':')).encode('utf-8'), 6)
     headers = {'Content-Type': 'application/json',
+               'Content-Encoding': 'gzip',
                'User-Agent': USER_AGENT,
                'X-Live-Key': key}
     for attempt in (0, 1):
@@ -157,6 +160,7 @@ def main():
     print('🔴 한 방향이다 — 서버에서 FC 로 가는 경로는 없다.', flush=True)
 
     since = 0
+    msince = 0
     backoff = 0.0
     warned_local = warned_push = False
     sent = 0
@@ -167,7 +171,7 @@ def main():
 
         # ── 1. 로컬 트래커에서 읽는다 ──────────────────────────────
         try:
-            st = _get_local(args.src, since)
+            st = _get_local(args.src, since, msince)
             if warned_local:
                 print('로컬 트래커 복구', flush=True)
                 warned_local = False
@@ -199,6 +203,8 @@ def main():
             #    다시 보낸다 — 지도에 궤적이 통째로 빠지는 것을 막는다.
             nxt = resp.get('track_n')
             since = int(nxt) if isinstance(nxt, int) else st.get('track_n', since)
+            mn = resp.get('msg_n')   # 메시지도 같은 방식 — 서버가 가진 줄 수 다음부터
+            msince = int(mn) if isinstance(mn, int) else st.get('msg_n', msince)
             # 🔴 웹이 돌려주는 값(예전의 수신 경로 pin)은 rim3 에 적용하지 않는다 (2026-10-16).
             #    rim3 는 바깥으로 보내기만 한다 — 바깥에서 rim3 를 바꾸는 입구를 두지 않는다.
         except urllib.error.HTTPError as e:

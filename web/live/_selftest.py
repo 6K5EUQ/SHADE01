@@ -319,9 +319,30 @@ def t_prune():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def t_message_delta():
+    """중계용 메시지 증분 — msince 뒤의 줄만, 모르면 최근 40줄과 msg_from."""
+    st = M.State()
+    for i in range(5):
+        M._push_message(st, 'INFO', str(i))
+    s = st.snapshot(0, False)
+    check('msince 없음 = 최근 40줄', [m['text'] for m in s['messages']], ['0', '1', '2', '3', '4'])
+    s = st.snapshot(0, False, 3)
+    check('msince=3 → 3,4', ([m['text'] for m in s['messages']], s['msg_from'], s['msg_n']), (['3', '4'], 3, 5))
+    s = st.snapshot(0, False, 5)
+    check('새 줄 없음', (s['messages'], s['msg_from']), ([], 5))
+    s = st.snapshot(0, False, 9)
+    check('받는 쪽이 더 앎 → 통째로', (len(s['messages']), s['msg_from']), (5, 0))
+    for i in range(5, 260):
+        M._push_message(st, 'INFO', str(i))
+    s = st.snapshot(0, False, 10)
+    check('버린 줄을 원함 → 최근 40', (len(s['messages']), s['msg_from'], s['messages'][0]['text']), (40, 220, '220'))
+    s = st.snapshot(0, False, 250)
+    check('증분 10줄', (len(s['messages']), s['msg_from']), (10, 250))
+
+
 if __name__ == '__main__':
     for fn in (t_arbitration, t_gps_coords, t_battery_removed, t_battery_pct, t_parse, t_toggle, t_recording,
-               t_recording_keeps_takeoff, t_prune):
+               t_recording_keeps_takeoff, t_prune, t_message_delta):
         fn()
     print('\n%d PASS · %d FAIL' % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

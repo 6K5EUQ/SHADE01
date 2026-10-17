@@ -459,6 +459,8 @@ const live = {
   state: null,      // 마지막 스냅샷 (항적 제외)
   track: [],        // 누적 항적 [[lat,lon,alt], ...]
   dropped: 0,       // 앞에서 버린 점 개수 (증분 프로토콜의 기준)
+  msgs: [],         // FC 메시지 최근 40줄 — 중계는 새 줄만 보낸다 (msg_from)
+  mdropped: 0,      // 앞에서 버린 메시지 줄 수
   pusher: null,     // 어느 PC 가 올렸나
 };
 
@@ -486,6 +488,11 @@ async function handleLivePush(req, res) {
   try { raw = await readBody(req, 1024 * 1024); }
   catch { return sendJson(req, res, 413, { error: '너무 크다' }); }
 
+  // 중계는 gzip 으로 보낸다 (2026-10-17). 옛 중계는 생 JSON — 둘 다 받는다.
+  if (/\bgzip\b/.test(req.headers['content-encoding'] || '')) {
+    try { raw = zlib.gunzipSync(raw, { maxOutputLength: 4 * 1024 * 1024 }); }
+    catch { return sendJson(req, res, 400, { error: 'gzip 이 아니다' }); }
+  }
   let snap;
   try { snap = JSON.parse(raw.toString('utf8')); }
   catch { return sendJson(req, res, 400, { error: 'JSON 이 아니다' }); }
@@ -523,13 +530,26 @@ async function handleLivePush(req, res) {
     live.dropped += cut;
   }
 
+  // 메시지 — 항적과 같은 증분. msg_from 이 없으면 옛 중계라 통째로 받은 것이다.
+  const minc = Array.isArray(snap.messages) ? snap.messages : [];
+  if (!Number.isInteger(snap.msg_from)) { live.msgs = minc.slice(-40); live.mdropped = 0; }
+  else {
+    const mfrom = snap.msg_from, mhave = live.mdropped + live.msgs.length;
+    if (mfrom === mhave) live.msgs.push(...minc);
+    else if (mfrom === 0) { live.msgs = minc.slice(); live.mdropped = 0; }   // 트래커가 다시 떴다
+    else if (mfrom < mhave && mfrom >= live.mdropped) live.msgs.push(...minc.slice(mhave - mfrom));
+    else { live.msgs = minc.slice(); live.mdropped = mfrom; }
+    if (live.msgs.length > 40) { live.mdropped += live.msgs.length - 40; live.msgs.splice(0, live.msgs.length - 40); }
+  }
+  delete snap.messages; delete snap.msg_from; delete snap.msg_n;
+
   delete snap.track;
   live.state = snap;
   live.at = Date.now();
   live.pusher = typeof snap.pusher === 'string' ? snap.pusher.slice(0, 40) : null;
 
   // 다음에 어디서부터 보내면 되는지 알려 준다.
-  return sendJson(req, res, 200, { ok: true, track_n: live.dropped + live.track.length });
+  return sendJson(req, res, 200, { ok: true, track_n: live.dropped + live.track.length, msg_n: live.mdropped + live.msgs.length });
 }
 
 /** 라이브 페이지가 폴링한다. 트래커의 /api/state 와 **같은 모양**이어야 한다 —
@@ -565,6 +585,7 @@ function handleLiveState(req, res, url) {
     track_n: live.dropped + live.track.length,
     track_from: live.dropped + start,
     track: wantTrack ? live.track.slice(start) : [],
+    messages: live.msgs,
     // 로컬 트래커에는 없는 칸. 어느 PC 가 언제 올렸는지 화면이 말할 수 있게.
     relay: { pusher: live.pusher, age: Math.round(ageS * 10) / 10, note: null },
   };
