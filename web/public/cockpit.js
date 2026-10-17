@@ -98,11 +98,10 @@ const EXPLODE = [
 const parts = [];           // { node, off, base }
 const ex = { t: 0 };        // 0 조립 ~ 1 분해
 const TAB_INFO = {
-  sum: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps', 'wing', 'arm', 'tail', 'htail', 'servo'], rows: [
+  pf: { name: '제원', bays: ['vtol', 'head', 'battery', 'power', 'payload', 'fc', 'gps', 'wing', 'arm', 'tail', 'htail', 'servo'], rows: [
     ['익폭', '2,100 mm'], ['동체', '1,200 mm'], ['최대 이륙', '6.98 kg'], ['순항', '18–21 m/s'] ] },
   fly: null,
   rec: null,
-  pf: null,
   mis: null,
 };
 
@@ -390,7 +389,7 @@ canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId);
   if (!p) {   // 끌지 않는 중 — 칸 위면 손 모양
     const mouse = e.pointerType === 'mouse';
-    hover = mouse && !intro && tab === 'sum' ? pickBay(e) : null;   // 부위 강조는 부품 탭에서만
+    hover = mouse && !intro && tab === 'pf' ? pickBay(e) : null;   // 부위 강조는 점검 탭에서만
     canvas.style.cursor = (intro ? mouse && fly.t < 0 && hitCraft(e) : hover) ? 'pointer' : '';
     return;
   }
@@ -411,7 +410,7 @@ const up = (e) => {
   // 거의 안 움직였으면 누른 것이다
   if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
     if (intro) { if (hitCraft(e)) launch(); }
-    else if (tab === 'sum') { const k = pickBay(e); if (k) selectBay(k === sel ? null : k); }
+    else if (tab === 'pf') { const k = pickBay(e); if (k) selectBay(k === sel ? null : k); }
   }
   down = null;
 };
@@ -421,7 +420,7 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); goal.on = false; c
 canvas.addEventListener('dblclick', () => setView());
 
 function setView() {
-  const v = VIEWS[intro ? 'intro' : sel ? BAYS[sel].view || (BAYS[sel].wide ? 'part' : 'bay') : tab === 'sum' ? 'explode' : tab === 'mis' ? 'fly' : tab || 'sum'], twoPi = Math.PI * 2;
+  const v = VIEWS[intro ? 'intro' : sel ? BAYS[sel].view || (BAYS[sel].wide ? 'part' : 'bay') : tab === 'pf' ? 'explode' : tab === 'mis' ? 'fly' : tab || 'sum'], twoPi = Math.PI * 2;
   goal.yaw = v.yaw + Math.round((cam.yaw - v.yaw) / twoPi) * twoPi;   // 가까운 쪽으로 돈다
   goal.tilt = v.tilt; goal.dist = v.dist; goal.on = true; cam.vYaw = cam.vTilt = 0;
 }
@@ -443,14 +442,13 @@ function selectBay(k) {
   renderCalls();
 }
 
-/** 칸마다 지금 칠할 색과 세기. 점검 탭이면 판정 색, 아니면 고른 칸·탭 칸만 파랑. */
+/** 칸마다 지금 칠할 색과 세기. 고른 칸은 파랑, 점검 탭이면 문제(차단·주의) 칸은 빨강, 나머지는 누를 수 있는 칸을 옅게. */
 function bayLook(k) {
-  if (tab === 'pf' && !sel) {
-    const lv = pf.bayLevel[k];
-    return lv ? { color: LV_COLOR[lv], a: 1 } : { color: 0x3e6ae1, a: 0 };
-  }
   if (sel) return { color: 0x3e6ae1, a: k === sel ? 1 : 0 };
-  if (tab === 'sum') return { color: 0x3e6ae1, a: k === hover ? 0.7 : BAYS[k].wide || BAYS[k].view === 'explode' ? 0 : 0.3 };   // 누를 수 있는 칸을 옅게 — 큰 구조는 손을 올렸을 때만
+  if (tab !== 'pf') return { color: 0x3e6ae1, a: 0 };
+  const lv = pf.bayLevel[k];
+  if (lv === 'blk' || lv === 'warn') return { color: LV_COLOR.blk, a: 1 };
+  return { color: 0x3e6ae1, a: k === hover ? 0.7 : BAYS[k].wide || BAYS[k].view === 'explode' ? 0 : 0.3 };   // 누를 수 있는 칸을 옅게 — 큰 구조는 손을 올렸을 때만
   return { color: 0x3e6ae1, a: 0 };
 }
 
@@ -463,13 +461,12 @@ const CALLS = {
             ...(d.cruise ? [['nose', '크루즈', `${Math.round(d.cruise)}%`, thr(d.cruise)]] : [])]; },
   // 회전 방향은 OPERATIONS.md 「모터 지오메트리」 기준
   // 부품 — 모터 부하와 회전 방향, 크루즈, GPS, 배터리
-  sum: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}% · ${ROT_DIR[k]}` : ROT_DIR[k];
+  pf: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}% · ${ROT_DIR[k]}` : ROT_DIR[k];
     return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
             ['nose', '크루즈', d.cruise != null ? `${Math.round(d.cruise)}%` : '—', thr(d.cruise)],
             ['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
             ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]]; },
   rec: () => [],
-  pf: () => [],
   mis: () => [],
 };
 // 모터 부하 판정 — 좌측 계기판(모터 그림)과 3D 기체 위(라벨·로터 원판)가 **같은 함수**를 쓴다.
@@ -482,7 +479,7 @@ const MOTOR_OUT = new Set(['LF', 'RF', 'LB', 'RB']), CALL_OUT = 26;   // 원판 
 const ROTOR_R = 0.215, tmpW = new THREE.Vector3(), tmpC = new THREE.Vector3(), tmpS = new THREE.Vector3();
 function renderCalls() {
   let want = sel || mode !== '3d' || !tab ? [] : CALLS[tab](D());
-  if (!sel && mode === '3d' && tab !== 'sum' && tab !== 'fly') {
+  if (!sel && mode === '3d' && tab !== 'pf' && tab !== 'fly') {
     const m = D().motors || {};
     for (const k of ['LF', 'RF', 'LB', 'RB']) if (thr(m[k])) want.push([k, '', `${Math.round(m[k])}%`, thr(m[k])]);
     const cr = D().cruise;
@@ -972,17 +969,21 @@ function frame() {
   look.lerp(lookGoal, ease(4));
   // 정보 카드가 기체를 덮을 때만 — 카드 오른쪽 빈 곳으로 화면 중심을 옮기고,
   // 거기에 안 들어가면 물러선다. 기체 반폭 ≈ 1.8·높이/거리 (개요 시점에서 잰 값).
-  const cw = canvas.clientWidth, chh = canvas.clientHeight, ib = $('info');
+  const cw = canvas.clientWidth, chh = canvas.clientHeight, ib = $('info'), sb = $('spec');
   const base = cam.dist * Math.max(1, 1.35 * chh / Math.max(1, cw));   // 좁으면 물러선다
   let far = base, want = 0;
-  if (!intro && innerWidth > 900 && ib.offsetParent) {
-    const L = ib.getBoundingClientRect().right - canvas.getBoundingClientRect().left + 16;
-    far = Math.max(base, 3.6 * chh / Math.max(1, cw - L - 16));
-    want = Math.max(0, L - (cw / 2 - 1.8 * chh / far));
+  if (!intro && innerWidth > 900 && (ib.offsetParent || sb.offsetParent)) {
+    const cr = canvas.getBoundingClientRect();
+    const L = ib.offsetParent ? ib.getBoundingClientRect().right - cr.left + 16 : 0;    // 왼쪽 카드가 덮는 폭
+    const Rr = sb.offsetParent ? cr.right - sb.getBoundingClientRect().left + 16 : 0;   // 오른쪽 카드가 덮는 폭
+    const K = tab === 'pf' && !sel ? 3.3 : 1.8;   // 기체 반폭 ≈ K·높이/거리 — 분해도는 부품이 퍼져 더 넓다
+    far = Math.max(base, 2 * K * chh / Math.max(1, cw - L - Rr - 16));
+    const half = K * chh / far;
+    want = Math.max(0, L - (cw / 2 - half)) - Math.max(0, cw / 2 + half - (cw - Rr));
   }
   shiftX += (want - shiftX) * ease(5);
   distK += (far / cam.dist - distK) * ease(5);
-  if (shiftX > 0.5) camera.setViewOffset(cw, chh, -shiftX, 0, cw, chh); else camera.clearViewOffset();
+  if (Math.abs(shiftX) > 0.5) camera.setViewOffset(cw, chh, -shiftX, 0, cw, chh); else camera.clearViewOffset();
   const dist = cam.dist * distK;
   camera.position.set(look.x, look.y + Math.sin(cam.tilt) * dist, look.z + Math.cos(cam.tilt) * dist);
   camera.up.set(0, Math.cos(cam.tilt), -Math.sin(cam.tilt));   // 궤도 접선 — 90° 에서도 안 뒤집힌다
@@ -1025,7 +1026,7 @@ function frame() {
     s.node.quaternion.copy(s.base).multiply(qTmp.setFromAxisAngle(yAxis, s.a));
   }
   // 분해도 — 부품 탭에서만. 부품마다 조금씩 늦게 출발한다 (EXPLODE 순서)
-  const inParts = tab === 'sum' && !intro;
+  const inParts = tab === 'pf' && !intro;
   if (inParts && partsCtx && active !== partsCtx) useModel(partsCtx);
   else if (!inParts && partsCtx && active === partsCtx && ex.t < 0.01) useModel(extCtx);
   ex.t += ((inParts && partsCtx && active === partsCtx ? 1 : 0) - ex.t) * ease(2.2);
@@ -1064,23 +1065,24 @@ function rowsHtml(rows) {
   return rows.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(v).replace(/(\d) (?=[A-Za-z°%])/g, '$1\u00a0')}</b></div>`).join('');
 }
 function renderInfo() {
-  const box = $('info');
-  if (mode !== '3d') { box.hidden = true; return; }
+  // 점검 탭 — 왼쪽(#info)은 점검(앱만), 오른쪽(#spec)은 제원 또는 고른 부위
+  const box = $('info'), spec = $('spec');
+  const on = mode === '3d' && tab === 'pf';
+  box.hidden = !(on && APP);
+  spec.hidden = !on;
+  if (!on) return;
+  if (APP) renderPf();
   if (sel) {
     const b = BAYS[sel];
-    box.hidden = false;
-    box.innerHTML = `<div class="ih"><b>${esc(b.name)}</b><button class="x" id="infoX" aria-label="닫기">×</button></div>${rowsHtml(b.rows)}`;
+    spec.innerHTML = `<div class="ih"><b>${esc(b.name)}</b><button class="x" id="infoX" aria-label="닫기">×</button></div>${rowsHtml(b.rows)}`;
     $('infoX').onclick = () => selectBay(null);
     return;
   }
-  if (tab === 'pf') { box.hidden = false; renderPf(); return; }
-  const t = TAB_INFO[tab];
-  if (!t) { box.hidden = true; return; }
-  box.hidden = false;
-  const chips = (t.bays || []).map((k) => `<button class="chip" data-bay="${k}">${esc(BAYS[k].name)}</button>`).join('');
-  box.innerHTML = `<div class="ih"><b>${esc(t.name)}</b></div>${rowsHtml(t.rows)}${chips ? `<div class="chips">${chips}</div>` : ''}`;
+  const t = TAB_INFO.pf;
+  const chips = t.bays.map((k) => `<button class="chip" data-bay="${k}">${esc(BAYS[k].name)}</button>`).join('');
+  spec.innerHTML = `<div class="ih"><b>${esc(t.name)}</b></div>${rowsHtml(t.rows)}<div class="chips">${chips}</div>`;
 }
-$('info').addEventListener('click', (e) => {
+$('spec').addEventListener('click', (e) => {
   const c = e.target.closest('[data-bay]');
   if (c) selectBay(c.dataset.bay);
 });
@@ -1115,8 +1117,8 @@ function travelled(d) {
 }
 const dist = (m) => m == null ? ['—', ''] : m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [m.toFixed(0), 'm'];
 const TILES = {
-  // 부품 — 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
-  sum: (d) => [
+  // 점검 — 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
+  pf: (d) => [
     ['sat', '위성', num(d.sats), '기', lvl(d.sats, 8, 5)],
     ['pin', '위치 오차', num(d.eph, 1), 'm', lvl(d.eph, 3, 6, false)],
     ['hdg', '헤딩', num(d.hdg), '°'],
@@ -1141,7 +1143,6 @@ const TILES = {
     ['spd', '최대 속도', num(R && R.spd, 1), 'm/s'],
     ['cur', '최대 전류', num(R && R.cur), 'A'],
   ],
-  pf: () => [],
   mis: () => [],
 };
 function renderTiles() {
@@ -1152,7 +1153,7 @@ function renderTiles() {
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   tab = tab === b.dataset.t ? null : b.dataset.t; sel = null;   // 고른 탭을 다시 누르면 풀린다
-  if (tab === 'sum') loadParts();
+  if (tab === 'pf') loadParts();
   for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.t === tab);
   setView(); renderTiles(); renderInfo();
   paneSync();
@@ -1357,7 +1358,7 @@ function pfLine(d) {
     pf.state = 'done';
   }
   pfBayLevels();
-  if (tab === 'pf' && !sel) renderPf();
+  if (tab === 'pf' && APP) renderPf();
 }
 
 async function pfRun() {
@@ -1398,7 +1399,7 @@ async function pfRun() {
   }
   // 판정 줄(done) 없이 스트림이 끝나면 중간에 끊긴 것이다.
   if (pf.state === 'run') { pf.state = 'done'; if (!pf.verdict && !pf.error) pf.error = '점검 중단'; }
-  if (tab === 'pf' && !sel) renderPf();
+  if (tab === 'pf' && APP) renderPf();
 }
 
 // ── 로그 재생 ────────────────────────────────────────────────────────
@@ -1411,11 +1412,11 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 // 목록의 `utc` 는 이름과 달리 파일명에서 온 **한국시간**이다 — 다시 +9 하지 않고 그대로 쓴다.
 const fmtWhen = (kst) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(kst || '');
   return m ? `${m[1]}.${m[2]}.${m[3]} ${m[4]}:${m[5]}` : ''; };
-const PB_BADGE = { flight: '실비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
+const PB_BADGE = { flight: '비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
 const PB_AUTO = { misn: '미션', rtl: 'RTL' };
 
 const rec = { rows: null, at: 0, err: false, f: null };
-const REC_F = [['flight', '실비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만
+const REC_F = [['flight', '비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만
 async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
   if (!rec.rows) txt('recMsg', '불러오는 중');
@@ -1742,7 +1743,6 @@ tick(); setInterval(tick, 5000);
 renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
 // 웹에서는 점검 탭이 없다 (2026-10-16 제거) — 점검은 rim3 의 SHADEX 앱(마스터)에서만.
-if (!APP) document.querySelector('[data-t=pf]')?.remove();
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
