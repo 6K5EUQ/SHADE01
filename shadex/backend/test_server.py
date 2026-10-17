@@ -98,8 +98,11 @@ def get(url):
         return e.code, e.read()
 
 
-def post(url, body=b'{}'):
-    req = urllib.request.Request(url, data=body, method='POST')
+APP_HDR = {'Content-Type': 'application/json', 'X-SHADEX': '1'}
+
+
+def post(url, body=b'{}', headers=APP_HDR):
+    req = urllib.request.Request(url, data=body, method='POST', headers=headers)
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, r.read()
@@ -315,3 +318,22 @@ def test_viewer_blocks_every_write_and_fc_path(viewer):
     assert get(viewer.base + '/cockpit')[0] == 200
     st = json.loads(get(viewer.base + '/api/linkctl')[1])
     assert st['mode'] == 'view'
+
+
+def test_csrf_guard(env):
+    """남의 웹페이지가 보내는 쓰기는 거부한다 — 헤더·Content-Type·Origin·Host 하나라도 어긋나면 403."""
+    url = env.base + '/api/alive'
+    assert post(url)[0] == 200
+    assert post(url, headers={'Content-Type': 'application/json'})[0] == 403          # X-SHADEX 없음
+    assert post(url, headers={'Content-Type': 'text/plain', 'X-SHADEX': '1'})[0] == 403
+    assert post(url, headers={**APP_HDR, 'Origin': 'https://evil.example'})[0] == 403
+    assert post(url, headers={**APP_HDR, 'Origin': env.base})[0] == 200
+    assert post(url, headers={**APP_HDR, 'Host': 'evil.example:4500'})[0] == 403     # DNS 재바인딩
+    assert get(env.base + '/cockpit')[0] == 200
+
+
+def test_local_host():
+    assert S.local_host('127.0.0.1:4500') and S.local_host('localhost') and S.local_host('[::1]:4500')
+    assert not S.local_host('evil.example:4500') and not S.local_host(None)
+    assert S.local_origin(None) and S.local_origin('http://127.0.0.1:4500')
+    assert not S.local_origin('https://127.0.0.1:4500') and not S.local_origin('http://evil.example')

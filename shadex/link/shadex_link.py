@@ -538,6 +538,12 @@ class Service:
 
 
 # ── 제어 HTTP (127.0.0.1:4590) ─────────────────────────────────────────
+def _local_host(host):
+    h = (host or '').strip().lower()
+    h = h[:h.find(']') + 1] if h.startswith('[') else h.rsplit(':', 1)[0]
+    return h in ('127.0.0.1', 'localhost', '[::1]')
+
+
 def make_ctl_server(svc, addr):
     """GET /state · POST /select {"mode":"auto|USB|ELRS"} · POST /share {"on":bool} → 셋 다 svc.state()."""
 
@@ -560,9 +566,16 @@ def make_ctl_server(svc, addr):
 
         def do_POST(self):
             path = self.path.split('?')[0]
+            n = int(self.headers.get('Content-Length') or 0)
+            # 🔴 SHADEX 백엔드만 부른다. 브라우저에 열린 남의 페이지(CSRF)·DNS 재바인딩을 막는다 —
+            #    브라우저는 다른 출처로 보낼 때 Origin 을 붙이고, X-SHADEX 는 사전 확인 없이는 못 붙인다.
+            if (self.headers.get('Origin') or self.headers.get('X-SHADEX') != '1'
+                    or not _local_host(self.headers.get('Host'))
+                    or (self.headers.get('Content-Type') or '').split(';')[0].strip() != 'application/json'):
+                self.rfile.read(n)
+                return self._send(403, {'error': 'forbidden'})
             if path not in ('/select', '/share'):
                 return self._send(404, {'error': 'not found'})
-            n = int(self.headers.get('Content-Length') or 0)
             try:
                 d = json.loads(self.rfile.read(n) or b'{}')
                 if path == '/select':

@@ -76,7 +76,7 @@ def call(method, path, body=None, timeout=10):
     """(status, json). 백엔드에 못 붙으면 Down."""
     data = json.dumps(body).encode() if body is not None else (b'' if method == 'POST' else None)
     req = urllib.request.Request(base() + path, data=data, method=method,
-                                 headers={'Content-Type': 'application/json'})
+                                 headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
     try:
         with _opener.open(req, timeout=timeout) as r:
             return r.status, _parse(r.read())
@@ -474,7 +474,8 @@ V_CODE = {'GO': 0, 'NO-GO': 1}
 
 
 def cmd_check(a, role):
-    req = urllib.request.Request('%s/api/preflight/stream?t=%g' % (base(), a.t), data=b'', method='POST')
+    req = urllib.request.Request('%s/api/preflight/stream?t=%g' % (base(), a.t), data=b'{}', method='POST',
+                                 headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
     try:
         r = _opener.open(req, timeout=a.t + 60)
     except urllib.error.HTTPError as e:

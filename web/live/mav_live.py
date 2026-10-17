@@ -783,6 +783,41 @@ def _finite(o):
     return o
 
 
+# SHADEX 앱이 FC 에서 읽거나 올린 미션 — 앱 백엔드(shadex/backend/mission.py)가 이 파일에 쓴다.
+# 🔴 트래커는 파일을 읽기만 한다. HTTP 로 받는 입구를 만들지 않는다 (트래커는 GET 만 있다).
+FC_MISSION_FILE = os.environ.get(
+    'SHADEX_FC_MISSION', os.path.join(os.path.expanduser('~'), '.cache', 'shadex', 'fc_mission.json'))
+_fcm = {'mtime': None, 'items': []}
+
+
+def fc_mission():
+    """[[lat, lon, seq, cmd], ...] — 파일이 바뀌었을 때만 다시 읽는다."""
+    try:
+        mt = os.stat(FC_MISSION_FILE).st_mtime
+    except OSError:
+        _fcm.update(mtime=None, items=[])
+        return []
+    if mt != _fcm['mtime']:
+        try:
+            with open(FC_MISSION_FILE, encoding='utf-8') as fh:
+                items = json.load(fh).get('items') or []
+            _fcm.update(mtime=mt, items=[[float(m[0]), float(m[1]), int(m[2]), int(m[3])]
+                                         for m in items if isinstance(m, list) and len(m) >= 4])
+        except (OSError, ValueError, TypeError, AttributeError):
+            _fcm.update(mtime=mt, items=[])
+    return _fcm['items']
+
+
+def _local_host(host):
+    """Host 헤더가 이 PC 의 루프백 이름인가 (포트는 상관없다)."""
+    h = (host or '').strip().lower()
+    if h.startswith('['):
+        h = h[:h.find(']') + 1]
+    else:
+        h = h.rsplit(':', 1)[0]
+    return h in ('127.0.0.1', 'localhost', '[::1]')
+
+
 def dumps_json(obj):
     """브라우저가 반드시 파싱할 수 있는 JSON. allow_nan=False 로 이중 방어한다."""
     return json.dumps(_finite(obj), ensure_ascii=False, allow_nan=False)
@@ -899,8 +934,9 @@ class State:
             live = (time.monotonic() - self.seen) < LINK_TIMEOUT if self.seen else False
             n = len(self.track)
             dropped = self.track_total - n        # 앞에서 버려진 개수
-            if since is None or since < dropped:
-                # 처음 붙었거나, 못 받는 사이에 앞이 잘렸다 → 가진 것을 통째로.
+            if since is None or since < dropped or since > self.track_total:
+                # 처음 붙었거나, 못 받는 사이에 앞이 잘렸거나, 이 트래커가 다시 떠서
+                # 받는 쪽이 더 많이 안다 → 가진 것을 통째로 (track_from 이 0 부터).
                 start = 0
             else:
                 start = min(since - dropped, n)
@@ -925,7 +961,7 @@ class State:
                 'uptime': round(time.time() - self.boot),
                 'd': dict(self.d),
                 'home': self.home,
-                'mission': self.mission,
+                'mission': self.mission or fc_mission(),
                 'track_n': self.track_total,
                 # 이 응답의 첫 점이 전체에서 몇 번째인가. 0 이면 "처음부터 다시".
                 'track_from': dropped + start,
@@ -1503,190 +1539,244 @@ def receiver(sock, st, alive=None):
 
 
 class Playback:
-    """열어 둔 로그 하나. 프레임은 미리 구워 두고 인덱스만 옮긴다.
+    """구워 둔 로그들. 이름으로 찾는다 — 보는 사람마다 따로 연다.
 
-    🔴 재생은 **서버가 아니라 브라우저가** 시각을 정한다. 서버는 "이 시각의
-       프레임을 달라" 는 요청에 답할 뿐 스스로 시간을 흘리지 않는다 — 그래야
-       탭을 여러 개 열어도 서로 다른 지점을 볼 수 있고, 일시정지·스크럽이
-       서버 상태를 건드리지 않는다.
+    🔴 재생 시각은 **브라우저가** 정한다. 서버는 이름 하나에 대해 "구운 비행 전체"
+       를 내줄 뿐 「지금 열린 파일」을 갖지 않는다. 예전에는 서버에 세션이 하나뿐이라
+       A 가 X 를 여는 사이 B 가 Y 를 열면 A 화면에 Y 가 재생됐다 (2026-10-17 검토).
 
-    한 번에 하나만 연다. 40분 로그가 12000 프레임이라 여러 개를 물고 있으면
-    메모리가 는다.
+    - 굽기는 일꾼 스레드 WORKERS 개가 차례로 한다. 같은 이름은 한 번만 굽는다.
+      목록에 있는 이름만 받으므로 줄의 길이는 로그 수를 넘지 않는다.
+    - 구운 결과는 디스크(cache_dir)에 gzip JSON 으로 남긴다. 파서가 바뀌면(지문)
+      다시 굽는다. 메모리에는 최근 MEM 개만 둔다.
     """
 
-    def __init__(self):
+    MEM = 3
+    WORKERS = 2
+
+    def __init__(self, cache_dir=None):
+        import collections
+        import queue
         self.lock = threading.Lock()
-        self.fl = None            # load_flight() 결과
-        self.err = None
-        self.loading = None       # 로딩 중인 파일 이름
-        self.note = None          # 「받는 중」처럼 지금 무엇을 하는지
+        self.ready = collections.OrderedDict()   # name -> load_flight() 결과
+        self.busy = {}                           # name -> {'state': 'queued'|'loading', 'note'}
+        self.err = {}                            # name -> 메시지
+        self.q = queue.Queue()
+        self.cache_dir = cache_dir
+        self.fp = self._fingerprint()
+        for _ in range(self.WORKERS):
+            threading.Thread(target=self._work, daemon=True).start()
 
-    def begin(self, name, note=None):
-        """열기를 시작했다고 표시한다. **파일을 받기 전에** 부른다.
+    @staticmethod
+    def _fingerprint():
+        import hashlib
+        h = hashlib.sha1()
+        for f in (os.path.join(HERE, 'playback.py'),
+                  os.path.join(HERE, '..', '..', 'tools', 'qgclog', 'qgclog.py')):
+            try:
+                with open(f, 'rb') as fh:
+                    h.update(fh.read())
+            except OSError:
+                h.update(f.encode())
+        return h.hexdigest()[:10]
 
-        labserver 에서 내려받는 동안에도 화면이 「여는 중」을 보여야 한다 —
-        안 그러면 큰 로그를 받는 수십 초 동안 아무 일도 안 일어난 것처럼 보인다.
-        """
+    def request(self, name, resolve):
+        """name 을 굽게 한다(이미 있으면 그대로). resolve(name) 은 로컬 경로를 돌려준다."""
         with self.lock:
-            self.loading = name
-            self.note = note
-            self.err = None
-            self.fl = None
+            if name in self.ready:
+                self.ready.move_to_end(name)
+                return
+            if name in self.busy:
+                return
+            self.err.pop(name, None)
+            self.busy[name] = {'state': 'queued', 'note': None}
+        self.q.put((name, resolve))
 
-    def fail(self, msg):
-        """열기 실패. 내려받기가 깨졌을 때 호출자가 부른다."""
-        with self.lock:
-            self.err = msg
-            self.loading = None
-            self.note = None
-
-    def open(self, path):
-        """로그를 연다. 오래 걸리므로(대형 로그 수십 초) 호출자가 스레드로 돌린다."""
-        import playback
-        with self.lock:
-            self.loading = os.path.basename(path)
-            self.note = None
-            self.err = None
-            self.fl = None
-        try:
-            fl = playback.load_flight(path)
-        except Exception as exc:
+    def _work(self):
+        while True:
+            name, resolve = self.q.get()
+            try:
+                with self.lock:
+                    self.busy[name] = {'state': 'loading', 'note': '받는 중'}
+                path = resolve(name)
+                with self.lock:
+                    self.busy[name] = {'state': 'loading', 'note': None}
+                fl = self._bake(name, path)
+            except Exception as exc:
+                with self.lock:
+                    self.busy.pop(name, None)
+                    self.err[name] = str(exc) or exc.__class__.__name__
+                continue
             with self.lock:
-                self.err = str(exc)
-                self.loading = None
-            return
-        with self.lock:
-            self.fl = fl
-            self.loading = None
+                self.busy.pop(name, None)
+                self.ready[name] = fl
+                self.ready.move_to_end(name)
+                while len(self.ready) > self.MEM:
+                    self.ready.popitem(last=False)
 
-    def close(self):
-        with self.lock:
-            self.fl = None
-            self.err = None
-            self.loading = None
-            self.note = None
+    def _bake(self, name, path):
+        """디스크 캐시가 있으면 읽고, 없으면 구워서 남긴다."""
+        import gzip
+        import playback
+        cf = None
+        if self.cache_dir:
+            st = os.stat(path)
+            safe = re.sub(r'[^\w.-]', '_', name)
+            cf = os.path.join(self.cache_dir, '%s.%s.%d.%d.json.gz'
+                              % (safe, self.fp, st.st_size, int(st.st_mtime)))
+            try:
+                with gzip.open(cf, 'rt', encoding='utf-8') as fh:
+                    return json.load(fh)
+            except (OSError, ValueError):
+                pass
+        fl = playback.load_flight(path)
+        if cf:
+            try:
+                os.makedirs(self.cache_dir, exist_ok=True)
+                tmp = '%s.%d.tmp' % (cf, os.getpid())
+                with gzip.open(tmp, 'wt', encoding='utf-8') as fh:
+                    fh.write(dumps_json(fl))
+                os.replace(tmp, cf)
+                # 같은 로그의 옛 지문 파일은 지운다
+                pre = os.path.basename(cf).split('.%s.' % self.fp)[0] + '.'
+                for f in os.listdir(self.cache_dir):
+                    if f.startswith(pre) and f != os.path.basename(cf) and f.endswith('.json.gz'):
+                        try:
+                            os.unlink(os.path.join(self.cache_dir, f))
+                        except OSError:
+                            pass
+            except OSError as exc:
+                print('재생 캐시를 못 쓴다: %s' % exc, file=sys.stderr, flush=True)
+            # 디스크에 쓴 것과 같은 모양(NaN → null 등)으로 맞춘다
+            fl = json.loads(dumps_json(fl))
+        return fl
 
-    def info(self):
-        """지금 무엇이 열려 있나. 프레임은 빼고 요약만."""
+    def _get(self, name):
         with self.lock:
-            if self.loading:
-                return {'state': 'loading', 'name': self.loading,
-                        'note': self.note}
-            if self.err:
-                return {'state': 'error', 'error': self.err}
-            if not self.fl:
-                return {'state': 'idle'}
-            f = self.fl
+            fl = self.ready.get(name)
+            if fl is not None:
+                self.ready.move_to_end(name)
+            return fl
+
+    def info(self, name):
+        """name 이 어디까지 왔나. 프레임은 빼고 요약만."""
+        with self.lock:
+            b = self.busy.get(name)
+            if b:
+                return {'state': 'loading', 'name': name, 'note': b['note']}
+            if name in self.err:
+                return {'state': 'error', 'name': name, 'error': self.err[name]}
+            f = self.ready.get(name)
+            if not f:
+                return {'state': 'idle', 'name': name}
             return {'state': 'ready', 'name': f['name'], 'dur': f['dur'],
                     'utc': f['utc'], 'hz': f['hz'], 'frames': len(f['frames']),
                     'repaired': f['repaired'], 'home': f['home'],
                     'track_n': len(f['track']), 'messages_n': len(f['messages'])}
 
-    def series(self):
+    def series(self, name):
         """차트가 쓸 전량 시계열. 화면의 `trk` 와 **같은 채널 이름**으로 낸다.
 
         라이브는 폴 한 번이 격자 한 칸이지만 재생은 되감을 수 있어야 하므로,
         열 때 한 번 통째로 주고 브라우저는 커서만 옮긴다.
         """
-        with self.lock:
-            if not self.fl:
-                return None
-            frames = self.fl['frames']
-            cols = {k: [] for k in ('alt', 'climb', 'spd', 'aspd', 'roll', 'pitch',
-                                    'cur', 'volt', 'vib', 'sats', 'eph',
-                                    'ekf_vel', 'ekf_pos', 'ekf_alt', 'ekf_mag')}
-            modes = []
-            last_mode = None
-            for fr in frames:
-                d = fr['d']
-                cols['alt'].append(d.get('alt'))
-                cols['climb'].append(d.get('climb'))
-                cols['spd'].append(d.get('groundspeed'))
-                cols['aspd'].append(d.get('airspeed'))
-                cols['roll'].append(d.get('roll'))
-                cols['pitch'].append(d.get('pitch'))
-                cols['cur'].append(d.get('cur'))
-                cols['volt'].append(d.get('volt'))
-                # 화면의 `vib` 채널은 축별 최대값이다 (pushSample 과 같은 식).
-                vb = d.get('vibe')
-                cols['vib'].append(max(vb) if vb else None)
-                cols['sats'].append(d.get('sats'))
-                cols['eph'].append(d.get('eph'))
-                r = d.get('ekf_ratio') or {}
-                cols['ekf_vel'].append(r.get('vel'))
-                cols['ekf_pos'].append(r.get('pos'))
-                cols['ekf_alt'].append(r.get('alt'))
-                cols['ekf_mag'].append(r.get('mag'))
-                m = d.get('mode')
-                if m and m != last_mode:
-                    modes.append({'t': fr['t'], 'name': m})
-                    last_mode = m
-            return {'hz': self.fl['hz'], 'n': len(frames),
-                    'dur': self.fl['dur'], 'cols': cols, 'modes': modes,
-                    'messages': self.fl['messages']}
+        fl = self._get(name)
+        if not fl:
+            return None
+        frames = fl['frames']
+        cols = {k: [] for k in ('alt', 'climb', 'spd', 'aspd', 'roll', 'pitch',
+                                'cur', 'volt', 'vib', 'sats', 'eph',
+                                'ekf_vel', 'ekf_pos', 'ekf_alt', 'ekf_mag')}
+        modes = []
+        last_mode = None
+        for fr in frames:
+            d = fr['d']
+            cols['alt'].append(d.get('alt'))
+            cols['climb'].append(d.get('climb'))
+            cols['spd'].append(d.get('groundspeed'))
+            cols['aspd'].append(d.get('airspeed'))
+            cols['roll'].append(d.get('roll'))
+            cols['pitch'].append(d.get('pitch'))
+            cols['cur'].append(d.get('cur'))
+            cols['volt'].append(d.get('volt'))
+            # 화면의 `vib` 채널은 축별 최대값이다 (pushSample 과 같은 식).
+            vb = d.get('vibe')
+            cols['vib'].append(max(vb) if vb else None)
+            cols['sats'].append(d.get('sats'))
+            cols['eph'].append(d.get('eph'))
+            r = d.get('ekf_ratio') or {}
+            cols['ekf_vel'].append(r.get('vel'))
+            cols['ekf_pos'].append(r.get('pos'))
+            cols['ekf_alt'].append(r.get('alt'))
+            cols['ekf_mag'].append(r.get('mag'))
+            m = d.get('mode')
+            if m and m != last_mode:
+                modes.append({'t': fr['t'], 'name': m})
+                last_mode = m
+        return {'hz': fl['hz'], 'n': len(frames),
+                'dur': fl['dur'], 'cols': cols, 'modes': modes,
+                'messages': fl['messages']}
 
-    def frames(self):
+    def frames(self, name):
         """비행 전체를 한 번에 — 콕핏이 화면 프레임마다 격자 사이를 보간한다.
 
         `at()` 을 폴하면 웹 경유 왕복(0.2~0.3 s)이 격자(0.2 s)보다 길어 갱신이
         초당 2~4번, 불규칙하게 온다 — 기체가 뚝뚝 끊긴다. 키는 한 번만 싣는다.
         """
-        with self.lock:
-            if not self.fl:
-                return None
-            f = self.fl
-            keys = sorted({k for fr in f['frames'] for k in fr['d']})
-            return {'hz': f['hz'], 'dur': f['dur'], 'home': f['home'], 'keys': keys,
-                    'rows': [[fr['d'].get(k) for k in keys] for fr in f['frames']],
-                    'track': f['track'], 'messages': f['messages']}
+        f = self._get(name)
+        if not f:
+            return None
+        keys = sorted({k for fr in f['frames'] for k in fr['d']})
+        return {'name': f['name'], 'hz': f['hz'], 'dur': f['dur'], 'home': f['home'], 'keys': keys,
+                'rows': [[fr['d'].get(k) for k in keys] for fr in f['frames']],
+                'track': f['track'], 'messages': f['messages']}
 
-    def at(self, ts):
+    def at(self, name, ts):
         """재생 시각 ts(초) 의 상태를 라이브와 **같은 모양**으로 만든다.
 
         화면 코드가 라이브인지 재생인지 몰라도 되게 하는 것이 요점이다 —
         `d`·`messages`·`home` 이 전부 같은 자리에 온다.
         """
-        with self.lock:
-            if not self.fl:
-                return None
-            f = self.fl
-            frames = f['frames']
-            if not frames:
-                return None
-            i = int(round(ts * f['hz']))
-            i = max(0, min(len(frames) - 1, i))
-            fr = frames[i]
-            # 지난 메시지만 보여준다 — 아직 안 온 경고를 미리 띄우면 재생이 아니다.
-            msgs = [m for m in f['messages'] if m['t'] <= fr['t']][-40:]
-            # 🔴 항적도 재생 시각까지만 준다 (2026-09-10). 예전엔 빈 배열을 줬는데,
-            #    그러면 화면이 라이브 세션의 항적을 지우지 않아 로그 위에 실내
-            #    GPS 표류 꼬리가 파란 선으로 남았다. 되감기가 되므로 매번 처음부터
-            #    (track_from=0) 통째로 준다 — 280점 수준이라 싸다.
-            trk = [p for p in f['track'] if len(p) > 3 and p[3] <= fr['t']]
-            return {
-                'live': True,          # 화면의 프리즈 오버레이를 켜지 않는다
-                'playback': True,
-                'name': f['name'],
-                'dur': f['dur'],
-                'utc': f['utc'],
-                'pos': fr['t'],
-                'i': i,
-                'n': len(frames),
-                'seq': i,
-                'age': 0,
-                'packets': i,
-                'link': 'LOG',
-                'src': f['name'],
-                'sysid': 1,
-                'uptime': round(fr['t']),
-                'd': fr['d'],
-                'home': f['home'],
-                'mission': [],
-                'track_n': len(trk),
-                'track_from': 0,
-                'track': trk,
-                'messages': msgs,
-            }
+        f = self._get(name)
+        if not f:
+            return None
+        frames = f['frames']
+        if not frames:
+            return None
+        i = int(round(ts * f['hz']))
+        i = max(0, min(len(frames) - 1, i))
+        fr = frames[i]
+        # 지난 메시지만 보여준다 — 아직 안 온 경고를 미리 띄우면 재생이 아니다.
+        msgs = [m for m in f['messages'] if m['t'] <= fr['t']][-40:]
+        # 🔴 항적도 재생 시각까지만 준다 (2026-09-10). 예전엔 빈 배열을 줬는데,
+        #    그러면 화면이 라이브 세션의 항적을 지우지 않아 로그 위에 실내
+        #    GPS 표류 꼬리가 파란 선으로 남았다. 되감기가 되므로 매번 처음부터
+        #    (track_from=0) 통째로 준다 — 280점 수준이라 싸다.
+        trk = [p for p in f['track'] if len(p) > 3 and p[3] <= fr['t']]
+        return {
+            'live': True,          # 화면의 프리즈 오버레이를 켜지 않는다
+            'playback': True,
+            'name': f['name'],
+            'dur': f['dur'],
+            'utc': f['utc'],
+            'pos': fr['t'],
+            'i': i,
+            'n': len(frames),
+            'seq': i,
+            'age': 0,
+            'packets': i,
+            'link': 'LOG',
+            'src': f['name'],
+            'sysid': 1,
+            'uptime': round(fr['t']),
+            'd': fr['d'],
+            'home': f['home'],
+            'mission': [],
+            'track_n': len(trk),
+            'track_from': 0,
+            'track': trk,
+            'messages': msgs,
+        }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1714,6 +1804,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/cockpit', '/cockpit/'):
             path = '/cockpit.html'
             self.path = path
+        # 상태를 바꾸는 두 경로는 이 PC 의 프로그램만 부른다. 브라우저에 열린 남의 페이지가
+        # <img src=…> 로 부르거나 DNS 재바인딩으로 들어오는 것을 Host 로 막는다.
+        if path in ('/api/link', '/api/reset') and not _local_host(self.headers.get('Host')):
+            return self._send(403, '{"error":"local only"}', 'application/json')
         if path == '/api/live/state':
             path = '/api/state'
         if path == '/api/state':
@@ -1770,74 +1864,47 @@ class Handler(BaseHTTPRequestHandler):
                  'remote': c['remote'], 'error': c['error']}),
                 'application/json; charset=utf-8')
 
-        if path == '/api/playback/open':
+        if path.startswith('/api/playback/'):
+            # 🔴 재생은 이름으로만 찾는다 — 서버에는 「지금 열린 파일」이 없다.
+            #    사람마다 다른 로그를 동시에 봐도 서로 안 밟는다.
             name = _qs(query, 'name')
+            if path == '/api/playback/close':
+                return self._send(200, '{"ok":true}', 'application/json')
             if not name:
                 return self._send(400, '{"error":"name 이 없다"}', 'application/json')
-            import logsource
-            # 🔴 목록에 있는 파일만 연다. 이름을 그대로 경로로 쓰면
-            #    ?name=../../etc/passwd 로 아무 파일이나 열린다.
-            try:
-                allowed = {e['name'] for e in logsource.catalog()['items']}
-            except Exception as exc:
-                return self._send(500, dumps_json({'error': str(exc)}), 'application/json')
-            if name not in allowed:
-                return self._send(404, '{"error":"그런 로그가 없다"}', 'application/json')
-
-            # 이 PC 에 없으면 labserver 에서 받아 온다. 큰 로그는 수십 초 걸리므로
-            # 굽는 것과 함께 **딴 스레드**에서 한다 — 프론트는 /api/playback/info
-            # 를 폴하며 기다린다 (state='opening').
-            self.pb.begin(name, 'labserver 에서 받는 중')
-
-            def _open():
+            jt = 'application/json; charset=utf-8'
+            if path == '/api/playback/open':
+                import logsource
+                # 🔴 목록에 있는 파일만 연다. 이름을 그대로 경로로 쓰면
+                #    ?name=../../etc/passwd 로 아무 파일이나 열린다.
                 try:
-                    full = logsource.ensure_local(name)
+                    allowed = {e['name'] for e in logsource.catalog()['items']}
                 except Exception as exc:
-                    self.pb.fail(str(exc))
-                    return
-                self.pb.open(full)
-            threading.Thread(target=_open, daemon=True).start()
-            return self._send(200, dumps_json({'ok': True, 'name': name}),
-                              'application/json; charset=utf-8')
-
-        if path == '/api/playback/close':
-            self.pb.close()
-            return self._send(200, '{"ok":true}', 'application/json')
-
-        if path == '/api/playback/info':
-            return self._send(200, dumps_json(self.pb.info()),
-                              'application/json; charset=utf-8')
-
-        if path == '/api/playback/series':
-            # 차트용 전량 시계열. 재생은 되감기가 있으므로 폴마다 한 칸씩
-            # 쌓는 라이브 방식으로는 뒤로 감을 때 그림이 사라진다 — 열 때
-            # 한 번 통째로 받아 두고 커서만 옮긴다.
-            body = self.pb.series()
+                    return self._send(500, dumps_json({'error': str(exc)}), jt)
+                if name not in allowed:
+                    return self._send(404, '{"error":"그런 로그가 없다"}', 'application/json')
+                # 이 PC 에 없으면 labserver 에서 받아 온다 (logsource.ensure_local).
+                # 큰 로그는 수십 초 걸리므로 일꾼 스레드가 하고, 프론트는 info 를 폴한다.
+                self.pb.request(name, logsource.ensure_local)
+                return self._send(200, dumps_json(self.pb.info(name)), jt)
+            if path == '/api/playback/info':
+                return self._send(200, dumps_json(self.pb.info(name)), jt)
+            if path == '/api/playback/series':
+                # 차트용 전량 시계열. 재생은 되감기가 있으므로 열 때 한 번 통째로 받는다.
+                body = self.pb.series(name)
+            elif path == '/api/playback/frames':
+                body = self.pb.frames(name)
+            elif path == '/api/playback/state':
+                try:
+                    ts = float(_qs(query, 't') or 0.0)
+                except ValueError:
+                    ts = 0.0
+                body = self.pb.at(name, ts)
+            else:
+                return self._send(404, '{"error":"not found"}', 'application/json')
             if body is None:
-                return self._send(409, dumps_json(self.pb.info()),
-                                  'application/json; charset=utf-8')
-            return self._send(200, dumps_json(body),
-                              'application/json; charset=utf-8')
-
-        if path == '/api/playback/frames':
-            body = self.pb.frames()
-            if body is None:
-                return self._send(409, dumps_json(self.pb.info()),
-                                  'application/json; charset=utf-8')
-            return self._send(200, dumps_json(body),
-                              'application/json; charset=utf-8')
-
-        if path == '/api/playback/state':
-            try:
-                ts = float(_qs(query, 't') or 0.0)
-            except ValueError:
-                ts = 0.0
-            snap = self.pb.at(ts)
-            if snap is None:
-                return self._send(409, dumps_json(self.pb.info()),
-                                  'application/json; charset=utf-8')
-            return self._send(200, dumps_json(snap),
-                              'application/json; charset=utf-8')
+                return self._send(409, dumps_json(self.pb.info(name)), jt)
+            return self._send(200, dumps_json(body), jt)
 
         # 화면에는 이걸 부르는 버튼이 없다 (지우기 버튼을 뺐다, 2026-09-05).
         # curl 로는 여전히 쓸 수 있어 남겨 둔다 — 긴 지상 테스트 뒤 차트를
@@ -2192,7 +2259,9 @@ def main():
 
     Handler.st = st
     Handler.rec_dir = os.path.abspath(args.rec_dir)
-    Handler.pb = Playback()
+    import logsource
+    Handler.pb = Playback(os.environ.get('SHADE_PB_CACHE') or os.path.join(
+        os.path.dirname(os.path.abspath(logsource.LOCAL_DIR)), 'cache', 'playback'))
     srv = ThreadingHTTPServer(('127.0.0.1', args.http), Handler)
     # 브라우저는 localhost 를 ::1(IPv6) 로 먼저 찾는다 — 127.0.0.1 만 들으면 「연결 거부」가 뜬다.
     # 같은 PC 안의 ::1 도 같이 듣는다 (밖으로는 여전히 안 열린다).

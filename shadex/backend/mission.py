@@ -33,6 +33,9 @@ HB_TIMEOUT = 5.0
 ITEM_TIMEOUT = 3.0                   # ELRS 를 생각한 항목별 대기. 놓치면 다시 요청한다
 RETRIES = 3
 PUSH_INTERVAL = 60.0
+# 트래커(web/live/mav_live.py fc_mission)가 읽어 웹 중계에 싣는다 — 앱이 FC 에서 읽거나 올린 미션.
+FC_MISSION_FILE = Path(os.environ.get('SHADEX_FC_MISSION')
+                       or Path.home() / '.cache' / 'shadex' / 'fc_mission.json')
 NAME_RE = re.compile(r'[^\W_][\w.-]{0,63}')
 NUM_RE = re.compile(r'^(\d+)-')
 
@@ -42,6 +45,17 @@ def _git_run(args, cwd, timeout=30):
     p = subprocess.run(['git'] + args, cwd=str(cwd), capture_output=True, text=True,
                        timeout=timeout, env=env)
     return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def publish_fc_mission(items, path=None):
+    """FC 에 지금 있는 미션을 트래커에 알린다. items 는 api 항목(dict) 목록."""
+    f = Path(path or FC_MISSION_FILE)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    rows = [[it['lat'], it['lon'], it['seq'], it['cmd']] for it in items
+            if isinstance(it.get('lat'), (int, float)) and isinstance(it.get('lon'), (int, float))]
+    tmp = f.with_name(f.name + '.%d.tmp' % os.getpid())
+    tmp.write_text(json.dumps({'at': time.time(), 'items': rows}), encoding='utf-8')
+    os.replace(tmp, f)
 
 
 def insert_changelog_row(path, row):
@@ -104,7 +118,8 @@ class MissionService:
     def __init__(self, repo=ROOT, mav=None, link_in=LINK_IN, link_out=LINK_OUT,
                  backup_dir=None, tracker='http://127.0.0.1:4400', hostname=None,
                  git=_git_run, push_interval=PUSH_INTERVAL, hb_timeout=HB_TIMEOUT,
-                 item_timeout=ITEM_TIMEOUT, retries=RETRIES, yaw_unspecified=False):
+                 item_timeout=ITEM_TIMEOUT, retries=RETRIES, yaw_unspecified=False,
+                 publish=None):
         self.repo = Path(repo)
         self.mav = mav or os.environ.get('SHADEX_MAV', 'link')
         self.link_in = link_in
@@ -120,6 +135,7 @@ class MissionService:
         # 🔴 기본 False — p4 null 을 지금까지처럼 0 으로 보낸다. missionlib._param 주석.
         self.yaw_unspecified = yaw_unspecified
         self._op = threading.Lock()   # FC 와 미션을 주고받는 일은 한 번에 하나
+        self.publish = publish        # publish_fc_mission — 읽기·올리기 결과를 트래커에 알린다
 
     @property
     def missions_dir(self):
@@ -162,12 +178,21 @@ class MissionService:
             finally:
                 m.close()
             items = ml.msgs_to_api(got)
+            self._publish(items)
             return 200, {'ok': True, 'items': items, 'count': len(items),
                          'link': self.link_kind(), 'at': time.time()}
         except Exception as e:
             return 502, {'ok': False, 'error': str(e)}
         finally:
             self._op.release()
+
+    def _publish(self, items):
+        if not self.publish:
+            return
+        try:
+            self.publish(items)
+        except Exception as e:   # 알리기가 실패해도 읽기·올리기 결과는 그대로 돌려준다
+            print('fc mission publish 실패: %s' % e, file=sys.stderr)
 
     def check(self, items):
         errors, warnings = ml.check_api(items)
@@ -220,7 +245,9 @@ class MissionService:
             except ml.MissionError as e:
                 return 502, {'ok': False, 'error': str(e), 'backup': str(bak)}
             try:
-                diffs = ml.compare_diffs(plan, self._dl(m))
+                back = self._dl(m)
+                diffs = ml.compare_diffs(plan, back)
+                self._publish(ml.msgs_to_api(back))
             except ml.MissionError as e:
                 diffs = ['되읽기 실패: %s' % e]
         finally:

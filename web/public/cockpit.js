@@ -23,12 +23,13 @@ let tab = null;                    // 아무 탭도 안 고른 것이 기본 —
 let sel = null;                    // 고른 탑재칸
 let mode = '3d';                   // 3d | map
 // 로그 재생 상태 — 첫 frame() 이 모듈 평가 중에 돌므로 여기서 먼저 만든다
-const pb = { on: false, t: 0, dur: 0, rate: 1, playing: false, last: 0, name: '', timer: 0, seeking: false, when: '', fl: null };
+const pb = { on: false, t: 0, dur: 0, rate: 1, playing: false, last: 0, name: '', timer: 0, seeking: false, when: '', fl: null, req: 0 };
 const D = () => (S.live ? (S.d || {}) : {});
 // SHADEX 데스크톱 앱 모드(?app=1) — 앱 전용 요소·타일 주소는 전부 이것으로 가른다. 웹은 그대로.
 const APP = new URLSearchParams(location.search).get('app') === '1';
 // ku·gram 의 보기 전용 앱 — rim3 가 공유로 보내 주는 것을 보기만 한다. 쓰기·링크 변경·하트비트 UI 를 아예 안 만든다.
 const VIEWER = APP && new URLSearchParams(location.search).get('role') === 'viewer';
+let appOn = false;   // appInit 이 끝났나 — 첫 render() 는 앱 상태(LINK 등)가 만들어지기 전에 돈다
 
 // ── 부품 — components/*/README.md 에서 옮긴 요약 ─────────────────────
 const BAYS = {
@@ -1044,7 +1045,6 @@ function rowsHtml(rows) {
 }
 function renderInfo() {
   const box = $('info');
-  if (!APP && tab === 'mis') { box.hidden = false; webMisInfo(box); return; }
   if (mode !== '3d') { box.hidden = true; return; }
   if (sel) {
     const b = BAYS[sel];
@@ -1135,7 +1135,7 @@ $('tabs').addEventListener('click', (e) => {
   if (tab === 'sum') loadParts();
   for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.t === tab);
   setView(); renderTiles(); renderInfo();
-  webMisTab();
+  paneSync();
 });
 
 // ── 기체 전환 — 이름을 누르면 기체 목록. 트래커 PC(localhost)에서는 그 PC 의 다른 트래커 콕핏으로 간다.
@@ -1155,10 +1155,13 @@ const CRAFTS = [['SHADE01', 'https://shade01.shade-signals.com/', 4400], ['DRONE
 // ── 기체 / 공간 / 지도 ───────────────────────────────────────────────
 let predLine = null;
 let lmap = null, trkLayer = null, trkCanvas = null, acMarker = null, homeMarker = null;
-let track = [], trkHave = 0, followAt = 0;
+let track = [], trkHave = 0, followAt = 0, trkFit = '';
 const AC_SVG = '<svg viewBox="0 0 32 32" width="34" height="34"><path d="M16 3l3 11 9 3v3l-9-1-1 7 3 2v2l-5-1-5 1v-2l3-2-1-7-9 1v-3l9-3z" fill="#3e6ae1" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-async function ensureMap() {
-  if (lmap) return;
+// 지도는 한 번만 만든다. 동시에 두 곳에서 불러도 같은 약속을 기다린다 — 두 번 돌면
+// leaflet.js 가 두 번 실리고 두 번째 L.map 이 "already initialized" 로 죽는다.
+let mapReady = null;
+function ensureMap() { return mapReady || (mapReady = makeMap().catch((e) => { mapReady = null; throw e; })); }
+async function makeMap() {
   if (!window.L) {
     await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/vendor/leaflet/leaflet.js'; s.onload = res; s.onerror = rej; document.head.append(s); });
   }
@@ -1223,8 +1226,10 @@ function renderMap() {
     if (el) el.firstChild.style.transform = `rotate(${d.hdg || 0}deg)`;
     // 손으로 끈 뒤 8초는 따라가지 않는다 (live.js 와 같은 규칙)
     if (tab !== 'mis' && Date.now() - followAt > 8000) lmap.setView([d.lat, d.lon], Math.max(lmap.getZoom(), 17), { animate: false });
-  } else if (track.length) {
-    lmap.fitBounds(window.L.latLngBounds(track.map((p) => [p[0], p[1]])), { padding: [40, 40] });
+  } else if (track.length && tab !== 'mis' && Date.now() - followAt > 8000) {
+    // 위치가 없으면 항적에 맞춘다 — 항적이 바뀌었을 때 한 번만 (매번 맞추면 지도를 못 움직인다)
+    const k = `${track.length}|${track[0][0]}|${track[0][1]}`;
+    if (k !== trkFit) { trkFit = k; lmap.fitBounds(window.L.latLngBounds(track.map((p) => [p[0], p[1]])), { padding: [40, 40] }); }
   }
 }
 async function setMode(m) {
@@ -1340,7 +1345,8 @@ async function pfRun() {
   Object.assign(pf, { state: 'run', groups: [], res: {}, prog: {}, verdict: null, error: null, open: null, bayLevel: {} });
   renderPf();
   try {
-    const res = await fetch('/api/preflight/stream?t=' + PF_SECS, { method: 'POST', headers: { 'X-Preflight-Password': pfPw } });
+    const res = await fetch('/api/preflight/stream?t=' + PF_SECS, { method: 'POST', body: '{}',
+      headers: { 'X-Preflight-Password': pfPw, 'Content-Type': 'application/json', 'X-SHADEX': '1' } });
     if (res.status === 401) {
       pfPw = ''; try { sessionStorage.removeItem('pf_pw'); } catch { /* 사설 모드 */ }
       pf.state = 'idle'; renderPf(); pfAsk('암호 오류'); return;
@@ -1376,7 +1382,8 @@ async function pfRun() {
 // ── 로그 재생 ────────────────────────────────────────────────────────
 // 서버 재생 엔진(/api/playback/*, mav_live.py)을 그대로 쓴다. 상태가 실시간과
 // 같은 모양이라 화면의 모든 칸이 그대로 채워진다 — 여기서는 시각만 넘긴다.
-// ⚠️ 재생 세션은 서버에 하나뿐이다 — 다른 화면에서 누가 재생 중이면 그쪽이 바뀐다.
+// 서버는 이름으로만 찾는다(열린 파일이 없다) — 보는 사람마다 따로 재생한다.
+// 기록 탭을 고르면 좌측 패널이 로그 목록이 되고, 하나를 누르면 그 로그가 재생된다.
 const RATES = [1, 2, 4, 8];
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // 목록의 `utc` 는 이름과 달리 파일명에서 온 **한국시간**이다 — 다시 +9 하지 않고 그대로 쓴다.
@@ -1385,35 +1392,38 @@ const fmtWhen = (kst) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.
 const PB_BADGE = { flight: '실비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
 const PB_AUTO = { misn: '미션', rtl: 'RTL' };
 
-async function pbSheet(open) {
-  const sh = $('pbSheet');
-  sh.hidden = !open;
-  if (!open) return;
-  sh.innerHTML = '<div class="ih"><b>비행 재생</b><button class="x" id="pbSheetX" aria-label="닫기">×</button></div><div class="pbmsg">불러오는 중</div>';
-  $('pbSheetX').onclick = () => pbSheet(false);
+const rec = { rows: null, at: 0, err: false };
+async function recLoad(force) {
+  if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
+  if (!rec.rows) txt('recMsg', '불러오는 중');
   try {
-    const lj = await (await fetch('/api/logs', { cache: 'no-store' })).json();
+    const r = await fetch('/api/logs', { cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    const lj = await r.json();
     // 웹은 목록을 배열로, 이 PC 의 트래커(:4400)는 {logs:[…], when:'YYYY-MM-DD HH:MM'} 로 준다
-    const rows = (Array.isArray(lj) ? lj : (lj.logs || []).map((x) => ({ ...x, utc: x.utc || (x.when || '').replace(' ', 'T') })))
+    rec.rows = (Array.isArray(lj) ? lj : (lj.logs || []).map((x) => ({ ...x, utc: x.utc || (x.when || '').replace(' ', 'T') })))
       .filter((x) => !x.error && !x.corrupt)
       .sort((a, b) => (b.utc || '').localeCompare(a.utc || '') || b.name.localeCompare(a.name));
-    if (!rows.length) { sh.querySelector('.pbmsg').textContent = '기록 없음'; return; }
-    sh.querySelector('.pbmsg').remove();
-    const list = document.createElement('div'); list.className = 'pbl';
-    list.innerHTML = rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}">
-      <span class="w">${esc(fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
-      <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`).join('');
-    sh.append(list);
-  } catch { sh.querySelector('.pbmsg').textContent = '목록 오류'; }
+    rec.at = Date.now(); rec.err = false;
+  } catch { rec.err = true; }
+  recDraw();
 }
-$('pbSheet').addEventListener('click', (e) => {
+function recDraw() {
+  if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : '불러오는 중'); return; }
+  txt('recMsg', rec.err ? '목록 오류' : rec.rows.length ? '' : '기록 없음');
+  $('recMsg').hidden = !$('recMsg').textContent;
+  html('recList', rec.rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
+      <span class="w">${esc(fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
+      <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`).join(''));
+}
+$('recList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-log]');
   if (b) pbStart(b.dataset.log, b.dataset.utc);
 });
-$('pbBtn').onclick = () => pbSheet($('pbSheet').hidden);   // 재생 중에도 연다 — 고르면 그 파일로 바로 바뀐다
 
+const sleep = (ms) => new Promise((z) => setTimeout(z, ms));
 async function pbStart(name, utc) {
-  pbSheet(false);
+  const my = ++pb.req;   // 기다리는 사이 다른 파일을 고르거나 닫으면 이 열기는 버린다
   if (pb.on) await pbStop(true);
   pb.name = name; pb.when = fmtWhen(utc) || name;
   document.querySelector('.main').classList.add('pbmode');
@@ -1421,25 +1431,31 @@ async function pbStart(name, utc) {
   $('pbName').textContent = pb.when;
   $('pbSeek').disabled = true;
   pb.t = 0; pbSync(); txt('pbTime', '여는 중');
+  recDraw();
+  const q = '?name=' + encodeURIComponent(name);
+  let fl;
   try {
-    const r = await fetch('/api/playback/open?name=' + encodeURIComponent(name), { cache: 'no-store' });
+    const r = await fetch('/api/playback/open' + q, { cache: 'no-store' });
     if (!r.ok) throw new Error();
-    for (;;) {   // 큰 로그는 굽는 데 수십 초 걸린다
-      await new Promise((z) => setTimeout(z, 400));
-      const info = await (await fetch('/api/playback/info', { cache: 'no-store' })).json();
+    for (let i = 0; ; i++) {   // 큰 로그는 굽는 데 수십 초 걸린다
+      const info = await (await fetch('/api/playback/info' + q, { cache: 'no-store' })).json();
+      if (my !== pb.req) return;
       if (info.state === 'ready') { pb.dur = info.dur; break; }
-      if (info.state === 'error') throw new Error();
-      if ($('pbBar').hidden) return;   // 기다리는 사이에 닫았다
+      if (info.state === 'error' || info.state === 'idle' || i > 450) throw new Error();   // 3분
+      await sleep(400);
     }
-    const fr = await fetch('/api/playback/frames', { cache: 'no-store' });
+    const fr = await fetch('/api/playback/frames' + q, { cache: 'no-store' });
     if (!fr.ok) throw new Error();
-    pb.fl = await fr.json();
-    pb.fl.ix = Object.fromEntries(pb.fl.keys.map((k, c) => [k, c]));
-    if ($('pbBar').hidden) return;
+    fl = await fr.json();
   } catch {
+    if (my !== pb.req) return;
     txt('pbTime', '열기 실패');
+    pollLive();   // 실시간으로 돌아간다 — 앞 재생을 닫았으면 화면이 멈춰 있다
     return;
   }
+  if (my !== pb.req) return;
+  pb.fl = fl;
+  pb.fl.ix = Object.fromEntries(pb.fl.keys.map((k, c) => [k, c]));
   clearTimeout(pollTimer);
   Object.assign(pb, { on: true, t: 0, playing: true, last: performance.now() });
   document.body.classList.add('replay');
@@ -1453,15 +1469,13 @@ async function pbStart(name, utc) {
 }
 async function pbStop(keepBar) {
   clearInterval(pb.timer);
-  const was = pb.on;
   Object.assign(pb, { on: false, playing: false, fl: null });
-  // 다른 로그로 바꿀 때는 닫기가 끝난 뒤 연다 — 안 기다리면 늦게 닿은 닫기가 새 세션을 닫는다
-  if (was) { const c = fetch('/api/playback/close').catch(() => {}); if (keepBar) await c; }
   document.body.classList.remove('replay');
-  if (!keepBar) { $('pbBar').hidden = true; document.querySelector('.main').classList.remove('pbmode'); }
+  if (!keepBar) { pb.req++; $('pbBar').hidden = true; document.querySelector('.main').classList.remove('pbmode'); }
   // 실시간으로 돌아간다 — 로그의 항적을 지우고 다시 받는다
   S = { live: false, d: {} }; trkHave = 0; track = [];
   render();
+  recDraw();
   if (!keepBar) pollLive();
 }
 function pbSync() {
@@ -1599,8 +1613,8 @@ function render() {
   const mdShown = rtl ? (rtlAuto ? 'AUTO.RTL' : 'MAN.RTL') : md;
   if ($('mode').textContent !== mdShown) { txt('mode', mdShown); fitMode(); }
   const arm = $('arm');
-  txt('arm', !on ? '연결 없음' : d.armed ? (d.landed === 2 ? '비행 중' : '시동') : '대기');
-  arm.className = on && d.armed ? (d.landed === 2 ? 'air' : 'on') : '';
+  txt('arm', !on ? (S.err ? '서버 오류' : '연결 없음') : d.armed ? (d.landed === 2 ? '비행 중' : '시동') : '대기');
+  arm.className = !on && S.err ? 'bad' : on && d.armed ? (d.landed === 2 ? 'air' : 'on') : '';
   const vt = d.vtol || '';
   $('gMC').className = vt === 'MC' ? 'on' : '';
   $('gTR').className = /TRANSITION/.test(vt) ? 'on' : '';
@@ -1620,7 +1634,8 @@ function render() {
 
 
   renderTiles();
-  if (mode === 'map') renderMap();
+  if (mode === 'map' || tab === 'mis') renderMap();
+  misSync();
   if (APP) appRender();
 }
 
@@ -1639,10 +1654,9 @@ async function pollLive(now) {
         if (S.track_from === trkHave) track.push(...S.track); else track = S.track.slice();
         trkHave = S.track_n || track.length;
       }
-    }
-  } catch { S = { live: false, d: {} }; }
+    } else S = { live: false, d: {}, err: true };   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
+  } catch { S = { live: false, d: {}, err: true }; }
   render();
-  webMisSync();
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다(최소 0.2초) — 1초 간격이면 그만큼 늦게 보였다
   pollTimer = setTimeout(pollLive, S.live ? 200 : 4000);
 }
@@ -1667,195 +1681,70 @@ if (!APP || VIEWER) document.querySelector('[data-t=pf]')?.remove();
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; else if (!$('pbSheet').hidden) pbSheet(false); else if (sel) selectBay(null); }
+  if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; else if (sel) selectBay(null); }
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
 });
 
-// ── 웹 미션 탭 — FC 의 현재 미션을 보기만 한다 (S.mission = [[lat, lon, seq, cmd]], S.d.wp_seq). 쓰기 경로 없음. ──
-if (APP) document.querySelector('[data-t=mis]')?.remove();   // 앱은 자기 미션 탭을 따로 만든다
-const WEB_MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
-const webMis = { layer: null, sig: '', fit: false };
-const webMisItems = () => (Array.isArray(S.mission) ? S.mission : []);
-function webMisInfo(box) {
-  const items = webMisItems(), cur = S.d && S.d.wp_seq;
-  box.innerHTML = `<div class="ih"><b>미션</b></div>` + (items.length
-    ? items.map((m, i) => `<div class="row"><span class="num">${i + 1}</span><span>${esc(WEB_MIS_CMD[m[3]] || String(m[3]))}</span><b class="num">${cur === m[2] ? '● ' : ''}${m[0].toFixed(5)}, ${m[1].toFixed(5)}</b></div>`).join('')
-    : '<div class="row"><span>미션 없음</span></div>');
-}
-function webMisTab() {
-  webMis.sig = ''; webMis.fit = false;
-  document.querySelector('.main').classList.toggle('mis', tab === 'mis');
-  if (tab === 'mis' && viewMode === '3d') pickView('map');
-  webMisSync();
-}
-function webMisSync() {
-  if (APP) return;
-  const L = window.L, items = webMisItems(), cur = S.d && S.d.wp_seq;
-  if (!lmap || !L || tab !== 'mis') { if (webMis.layer && lmap) lmap.removeLayer(webMis.layer); webMis.sig = ''; return; }
-  const sig = JSON.stringify([items, cur]);
-  if (sig === webMis.sig) return;
-  webMis.sig = sig;
-  if (!webMis.layer) webMis.layer = L.layerGroup();
-  webMis.layer.clearLayers().addTo(lmap);
-  if (items.length > 1) L.polyline(items.map((m) => [m[0], m[1]]), { color: '#3e6ae1', weight: 3, opacity: 0.9, interactive: false }).addTo(webMis.layer);
-  items.forEach((m, i) => L.marker([m[0], m[1]], { interactive: false, icon: L.divIcon({ className: 'mk' + (cur === m[2] ? ' cur' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(webMis.layer));
-  if (items.length && !webMis.fit) { webMis.fit = true; lmap.fitBounds(L.latLngBounds(items.map((m) => [m[0], m[1]])), { padding: [60, 60], maxZoom: 18 }); }
-  if (tab === 'mis') webMisInfo($('info'));
-}
-// ── SHADEX 앱 모드 전용 — 미션 탭·중계·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
-const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, curDrawn: null };
+// ── 미션 탭 — 좌측 패널에 항목, 지도에 경로. 웹·보기 전용 앱은 FC 미션(S.mission)을 보기만,
+//    rim3 앱은 편집·업로드한다(MIS). 그리기·탭 전환은 한 벌이다.
+if (VIEWER) document.querySelector('[data-t=mis]')?.remove();   // 보기 전용 앱에는 미션 탭이 없다
+const MIS_EDIT = APP && !VIEWER;
+const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false };
 const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
 const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
-const LINK = { mode: 'auto', active: null, links: null };
 const MIS_STATE = { 3: '진행 중', 4: '일시정지' };
-const APP_ST = { hb: false, relay: false, share: false, push: 0, n: 0 };
-const misApi = async (path, body) => {
-  const r = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  let j = null; try { j = await r.json(); } catch { /* 본문 없음 */ }
-  return { status: r.status, j: j || {} };
-};
-const misRenum = () => MIS.items.forEach((it, i) => { it.seq = i; });
 const misOnMap = () => tab === 'mis';
+// 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
+const misView = () => MIS_EDIT ? MIS.items
+  : (Array.isArray(S.mission) ? S.mission : []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2], cmd: m[3] }));
+const misPos = (it) => it.lat != null && it.lon != null && (it.lat !== 0 || it.lon !== 0);
+const misRenum = () => MIS.items.forEach((it, i) => { it.seq = i; });
 
-function appInit() {
-  const st = document.createElement('style');
-  st.textContent = `
-.main.mismode #map { display: block; }
-.main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
-.main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
-.main.mapmode.mismode .tabs { display: flex; }
-.main.mismode .tabs button { background: rgba(244,244,246,.88); }
-.main.mismode .tabs button.on { background: #fff; }
-#pushSt[hidden] { display: none; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
-.dot.on { background: var(--ok); }
-.pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
-.pbbtn:disabled { color: var(--muted); cursor: default; }
-body.appmis .scr { grid-template-columns: minmax(300px, 26%) 1fr; }
-body.appmis .pane > :not(#misPane) { display: none; }
-#misPane { display: flex; flex-direction: column; gap: 10px; }
-#misPane[hidden] { display: none; }
-#misPane .mb { display: flex; gap: 8px; }
-#misSt { font-size: 15px; font-weight: 700; }
-.mt .r { display: grid; grid-template-columns: 24px 1fr 56px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; cursor: pointer; }
-.mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; cursor: default; }
-.mt .r.on { background: #fff; }
-.mo { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
-.mo[hidden] { display: none; }
-.mo > span { color: var(--dim); }
-.mo .pbbtn { grid-column: 1 / -1; justify-content: center; color: var(--bad); }
-.mo input, .mo select, .mf input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; min-width: 0; }
-.mf .n { display: flex; justify-content: space-between; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 7px 0; font-size: 13px; cursor: pointer; }
-.mf .n:hover { background: #fff; }
-.mf .s { display: flex; gap: 8px; margin-top: 8px; }
-#misMsg { font-size: 13px; }
-#misMsg .e { color: var(--bad); } #misMsg .w { color: var(--warn); } #misMsg .o { color: var(--ok); }
-#linkSt { position: relative; cursor: pointer; }
-#linkSt.off svg.i { opacity: .35; }
-#linkMenu { position: absolute; top: 30px; right: -8px; z-index: 50; background: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.05); padding: 6px; min-width: 130px; }
-#linkMenu[hidden] { display: none; }
-#linkMenu a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; color: var(--ink); cursor: pointer; }
-#linkMenu a:hover { background: #f0f2f6; }
-#linkMenu a.on { color: var(--acc); }
-.mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
-.mk.cur b { background: var(--acc); color: #fff; }
-.mk.sel b { box-shadow: 0 0 0 3px rgba(62,106,225,.3); }`;
-  document.head.append(st);
-
-  if (!VIEWER) {
-    const tb = document.createElement('button');
-    tb.dataset.t = 'mis'; tb.textContent = '미션';
-    $('tabs').append(tb);
-    $('stSat').insertAdjacentHTML('beforebegin',
-      '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
-      '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
-      '<button class="pbbtn" id="shareBtn">공유</button>' +
-      '<button class="pbbtn" id="relayBtn">중계</button>');
+// 기록·미션 탭은 좌측 패널을 자기 목록으로 바꾼다. 미션 탭은 무대에 지도를 깐다(기체/공간/지도 선택은 그대로).
+async function paneSync() {
+  const mis = tab === 'mis', recT = tab === 'rec';
+  document.body.classList.toggle('mispane', mis); $('misPane').hidden = !mis;
+  document.body.classList.toggle('recpane', recT); $('recPane').hidden = !recT;
+  document.querySelector('.main').classList.toggle('mismode', mis);
+  resize();
+  if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다
+  if (recT) recLoad();
+  if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
+  await ensureMap();
+  if (tab !== 'mis') return;
+  misLayerInit();
+  MIS.layer.addTo(lmap);
+  lmap.invalidateSize();
+  if (!MIS.init) {
+    MIS.init = true;
+    if (misView().some(misPos)) { MIS.fitted = true; misFit(); } else lmap.setView(SAT_FIELD, 16);
   }
-  $('linkSt').insertAdjacentHTML('beforeend',
-    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
-  $('linkSt').addEventListener('click', async (e) => {
-    if (VIEWER) return;                  // 보기 전용 — 링크는 rim3 가 고른다
-    const a = e.target.closest('#linkMenu a');
-    if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
-    $('linkMenu').hidden = true;
-    const r = await misApi('/api/linkctl', { mode: a.dataset.m });
-    if (r.status === 200 && r.j.mode) Object.assign(LINK, r.j);
-    appRender();
-  });
-  addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
-  if (!VIEWER) {
-    $('relayBtn').addEventListener('click', async () => {
-      const r = await misApi('/api/relay', { on: !APP_ST.relay });
-      if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on;
-      appRender();
-    });
-    $('shareBtn').addEventListener('click', async () => {
-      const r = await misApi('/api/share', { on: !APP_ST.share });
-      if (r.status === 200 && r.j.share) APP_ST.share = !!r.j.share.on;
-      appRender();
-    });
-  }
+  misSig = ''; misSync();
+}
 
-  const p = document.createElement('div');
-  p.id = 'misPane'; p.hidden = true;
-  p.innerHTML = '<div id="misSt">미션 없음</div>' +
-    '<div class="mb"><button class="pbbtn" id="misRead">FC 읽기</button><button class="pbbtn" id="misFile">파일</button><button class="pbbtn" id="misUp">업로드</button></div>' +
-    '<div class="mf" id="misMf" hidden></div><div class="mt" id="misTbl"></div><div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>';
-  document.querySelector('.pane').append(p);
-
-  $('misRead').onclick = misRead;
-  $('misFile').onclick = misFileToggle;
-  $('misUp').onclick = misUpload;
-  $('misTbl').addEventListener('click', (e) => {
-    const r = e.target.closest('.r[data-i]');
-    if (r) misSelect(Number(r.dataset.i));
-  });
-  $('misOpt').addEventListener('change', (e) => {
-    const el = e.target, it = MIS.items[MIS.sel];
-    if (!it) return;
-    const f = el.dataset.f;
-    if (f === 'cmd') {
-      it.cmd = Number(el.value); it.params = it.params || [null, null, null, null];
-      it.params[0] = it.cmd === 19 ? (it.params[0] ?? 10) : null;
-      misTable(); misOpt(); misDraw();
-    } else if (f === 'alt') { it.alt = Number(el.value); misTable(); }
-    else if (f === 'hold') it.params[0] = el.value === '' ? null : Number(el.value);
-    else if (f === 'lat' || f === 'lon') {
-      const v = Number(el.value);
-      if (el.value === '' || !isFinite(v)) { misOpt(); return; }
-      it[f] = +v.toFixed(7); misDraw();
-    }
-    misCheckSoon();
-  });
-  $('misOpt').addEventListener('click', (e) => {
-    if (!e.target.closest('#misDel') || MIS.sel < 0) return;
-    MIS.items.splice(MIS.sel, 1); MIS.sel = -1;
-    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
-  });
-
-  // 탭 전환 — 기본 탭 핸들러(tab·setView)가 먼저 돈 뒤에 실행된다
-  $('tabs').addEventListener('click', async () => {
-    const on = misOnMap();
-    document.querySelector('.main').classList.toggle('mismode', on);
-    p.hidden = !on;
-    document.body.classList.toggle('appmis', on);
-    if (!on) { if (MIS.layer && lmap) lmap.removeLayer(MIS.layer); return; }
-    await ensureMap();
-    misLayerInit();
-    MIS.layer.addTo(lmap);
-    lmap.invalidateSize();
-    if (!MIS.init) { MIS.init = true; lmap.setView(SAT_FIELD, 16); }
-    misDraw();
-  });
-  setInterval(appPoll, 1000); appPoll();
-  setInterval(linkPoll, 2000); linkPoll();
-  misTable();
+let misSig = '';
+function misSync() {
+  if (tab !== 'mis') return;
+  const d = D(), sig = JSON.stringify([MIS_EDIT ? null : S.mission, d.wp_seq, d.wp_total, d.mis_state]);
+  if (sig === misSig) return;
+  misSig = sig;
+  if (!MIS_EDIT && !MIS.fitted && lmap && misView().some(misPos)) { MIS.fitted = true; misFit(); }
+  misStatus(); misTable(); misDraw();
+}
+function misStatus() {
+  const d = D(), total = d.wp_total, ms = d.mis_state, cur = d.wp_seq, n = misView().length;
+  let t = '미션 없음';
+  if (total && ms === 5) t = `미션 ${total}/${total} · 완료`;
+  else if (total && MIS_STATE[ms]) t = `미션 ${(cur || 0) + 1}/${total} · ${MIS_STATE[ms]}`;
+  else if (total && ms === 2) t = `미션 ${total}항목 · 대기`;
+  else if (!MIS_EDIT && n) t = `미션 ${n}항목`;
+  txt('misSt', t);
 }
 
 function misLayerInit() {
   if (MIS.layer) return;
   MIS.layer = window.L.layerGroup();
+  if (!MIS_EDIT) return;   // 웹은 보기만 — 지도에서 점을 더하지 않는다
   let lpT = 0, lpAt = 0, lpXY = null;
   const add = (ll) => {
     if (Date.now() - lpAt < 1000) return;   // 꾹 누름과 우클릭(contextmenu)이 한 동작에 겹쳐 들어오면 한 번으로
@@ -1886,23 +1775,25 @@ function misLayerInit() {
 
 function misDraw() {
   if (!MIS.layer) return;
-  const L = window.L;
+  const L = window.L, items = misView(), cur = D().wp_seq;
   MIS.layer.clearLayers(); MIS.markers = [];
-  const pts = MIS.items.map((it) => [it.lat, it.lon]);
+  const pts = items.filter(misPos).map((it) => [it.lat, it.lon]);
   if (pts.length > 1) L.polyline(pts, { color: '#3e6ae1', weight: 3, opacity: 0.9, interactive: false }).addTo(MIS.layer);
-  const cur = S.d && S.d.wp_seq;
-  MIS.items.forEach((it, i) => {
-    const mk = L.marker([it.lat, it.lon], { draggable: true, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
-    mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misSelect(i); misCheckSoon(); });
-    mk.on('click', () => setTimeout(() => misSelect(i), 0));
+  items.forEach((it, i) => {
+    if (!misPos(it)) return;
+    const mk = L.marker([it.lat, it.lon], { draggable: MIS_EDIT, interactive: MIS_EDIT, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
+    if (MIS_EDIT) {
+      mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misSelect(i); misCheckSoon(); });
+      mk.on('click', () => setTimeout(() => misSelect(i), 0));
+    }
     mk.addTo(MIS.layer); MIS.markers.push(mk);
   });
-  MIS.curDrawn = cur;
 }
 
 function misFit() {
-  if (!lmap || !MIS.items.length) return;
-  lmap.fitBounds(window.L.latLngBounds(MIS.items.map((it) => [it.lat, it.lon])), { padding: [60, 60], maxZoom: 18 });
+  const pts = misView().filter(misPos);
+  if (!lmap || !pts.length) return;
+  lmap.fitBounds(window.L.latLngBounds(pts.map((it) => [it.lat, it.lon])), { padding: [60, 60], maxZoom: 18 });
 }
 
 function misSelect(i) {
@@ -1912,10 +1803,127 @@ function misSelect(i) {
 
 function misTable() {
   if (MIS.sel >= MIS.items.length) MIS.sel = -1;
-  const rows = MIS.items.map((it, i) =>
-    `<div class="r${i === MIS.sel ? ' on' : ''}" data-i="${i}"><b class="num">${i + 1}</b><span>${MIS_CMD[it.cmd] || it.cmd}</span><span class="num">${it.alt ?? ''}</span></div>`).join('');
-  $('misTbl').innerHTML = `<div class="r h"><span>번호</span><span>명령</span><span>고도</span></div>${rows}`;
-  misUpState();
+  const cur = D().wp_seq;
+  const rows = misView().map((it, i) =>
+    `<div class="r${i === MIS.sel ? ' on' : ''}${cur === it.seq ? ' cur' : ''}"${MIS_EDIT ? ` data-i="${i}"` : ''}><b class="num">${i + 1}</b><span>${esc(MIS_CMD[it.cmd] || it.cmd)}</span><span class="num">${it.alt ?? ''}</span></div>`).join('');
+  html('misTbl', `<div class="r h"><span>번호</span><span>명령</span><span>${MIS_EDIT ? '고도' : ''}</span></div>${rows}`);
+  if (MIS_EDIT) misUpState();
+}
+
+// ── SHADEX 앱 모드 전용 — 미션 편집·중계·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
+const LINK = { mode: 'auto', active: null, links: null };
+const APP_ST = { hb: false, relay: false, share: false, push: 0, n: 0 };
+// 🔴 X-SHADEX — 백엔드는 이 헤더 없는 쓰기를 거부한다 (남의 웹페이지가 보내는 요청 차단)
+const misApi = async (path, body) => {
+  const h = { 'X-SHADEX': '1' };
+  const r = await fetch(path, body === undefined ? { cache: 'no-store', headers: h } : { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch { /* 본문 없음 */ }
+  return { status: r.status, j: j || {} };
+};
+// 버튼이 실패하면 잠깐 빨갛게
+function btnFail(id) { const b = $(id); if (!b) return; b.classList.add('bad'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('bad'), 4000); }
+
+function appInit() {
+  const st = document.createElement('style');
+  st.textContent = `
+#pushSt[hidden] { display: none; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
+.dot.on { background: var(--ok); }
+.pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.pbbtn:disabled { color: var(--muted); cursor: default; }
+#misPane .mb { display: flex; gap: 8px; }
+.mo { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mo[hidden] { display: none; }
+.mo > span { color: var(--dim); }
+.mo .pbbtn { grid-column: 1 / -1; justify-content: center; color: var(--bad); }
+.mo input, .mo select, .mf input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; min-width: 0; }
+.mf .n { display: flex; justify-content: space-between; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 7px 0; font-size: 13px; cursor: pointer; }
+.mf .n:hover { background: #fff; }
+.mf .s { display: flex; gap: 8px; margin-top: 8px; }
+#misMsg { font-size: 13px; }
+#misMsg .e { color: var(--bad); } #misMsg .w { color: var(--warn); } #misMsg .o { color: var(--ok); }
+#linkSt { position: relative; cursor: pointer; }
+#linkSt.off svg.i { opacity: .35; }
+#linkMenu { position: absolute; top: 30px; right: -8px; z-index: 50; background: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.05); padding: 6px; min-width: 130px; }
+#linkMenu[hidden] { display: none; }
+#linkMenu a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; color: var(--ink); cursor: pointer; }
+#linkMenu a:hover { background: #f0f2f6; }
+#linkMenu a.on { color: var(--acc); }`;
+  document.head.append(st);
+
+  if (!VIEWER) {
+    $('stSat').insertAdjacentHTML('beforebegin',
+      '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
+      '<span class="st" id="hbSt"><i class="dot" id="hbDot"></i>지상국</span>' +
+      '<button class="pbbtn" id="shareBtn">공유</button>' +
+      '<button class="pbbtn" id="relayBtn">중계</button>');
+  }
+  $('linkSt').insertAdjacentHTML('beforeend',
+    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
+  $('linkSt').addEventListener('click', async (e) => {
+    if (VIEWER) return;                  // 보기 전용 — 링크는 rim3 가 고른다
+    const a = e.target.closest('#linkMenu a');
+    if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
+    $('linkMenu').hidden = true;
+    const r = await misApi('/api/linkctl', { mode: a.dataset.m });
+    if (r.status === 200 && r.j.mode) Object.assign(LINK, r.j); else btnFail('linkSt');
+    appRender();
+  });
+  addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
+  if (!VIEWER) {
+    $('relayBtn').addEventListener('click', async () => {
+      const r = await misApi('/api/relay', { on: !APP_ST.relay });
+      if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.relay = r.j.on; else btnFail('relayBtn');
+      appRender();
+    });
+    $('shareBtn').addEventListener('click', async () => {
+      const r = await misApi('/api/share', { on: !APP_ST.share });
+      if (r.status === 200 && r.j.share) APP_ST.share = !!r.j.share.on; else btnFail('shareBtn');
+      appRender();
+    });
+  }
+  appOn = true;
+  appLoop(); linkLoop();
+  if (MIS_EDIT) misEditInit();
+}
+
+// rim3 앱의 미션 편집 — 좌측 미션 패널에 버튼·편집 칸을 더한다
+function misEditInit() {
+  $('misSt').insertAdjacentHTML('afterend',
+    '<div class="mb"><button class="pbbtn" id="misRead">FC 읽기</button><button class="pbbtn" id="misFile">파일</button><button class="pbbtn" id="misUp">업로드</button></div>' +
+    '<div class="mf" id="misMf" hidden></div>');
+  $('misTbl').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
+  $('misRead').onclick = misRead;
+  $('misFile').onclick = misFileToggle;
+  $('misUp').onclick = misUpload;
+  $('misTbl').addEventListener('click', (e) => {
+    const r = e.target.closest('.r[data-i]');
+    if (r) misSelect(Number(r.dataset.i));
+  });
+  $('misOpt').addEventListener('change', (e) => {
+    const el = e.target, it = MIS.items[MIS.sel];
+    if (!it) return;
+    const f = el.dataset.f;
+    if (f === 'cmd') {
+      it.cmd = Number(el.value); it.params = it.params || [null, null, null, null];
+      it.params[0] = it.cmd === 19 ? (it.params[0] ?? 10) : null;
+      misTable(); misOpt(); misDraw();
+    } else if (f === 'alt') { it.alt = Number(el.value); misTable(); }
+    else if (f === 'hold') it.params[0] = el.value === '' ? null : Number(el.value);
+    else if (f === 'lat' || f === 'lon') {
+      const v = Number(el.value);
+      if (el.value === '' || !isFinite(v)) { misOpt(); return; }
+      it[f] = +v.toFixed(7); misDraw();
+    }
+    misCheckSoon();
+  });
+  $('misOpt').addEventListener('click', (e) => {
+    if (!e.target.closest('#misDel') || MIS.sel < 0) return;
+    MIS.items.splice(MIS.sel, 1); MIS.sel = -1;
+    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
+  });
+
+  misTable();
 }
 
 function misOpt() {
@@ -1939,7 +1947,8 @@ function misIssues() {
 
 function misUpState() {
   const b = $('misUp'); if (!b) return;
-  b.disabled = !!(S.d && S.d.armed) || MIS.busy || !MIS.items.length || MIS.errors.length > 0;
+  // 재생 중에는 로그의 시동 값이 보이므로 아예 막는다
+  b.disabled = pb.on || !!D().armed || MIS.busy || !MIS.items.length || MIS.errors.length > 0;
 }
 
 let misChkT = 0, misChkN = 0;
@@ -1990,7 +1999,7 @@ async function misFileToggle() {
 }
 
 async function misUpload() {
-  if (MIS.busy || (S.d && S.d.armed) || !MIS.items.length) return;
+  if (MIS.busy || pb.on || D().armed || !MIS.items.length) return;
   MIS.busy = true; misUpState(); misMsg('');
   try {
     const c = await misCheck();
@@ -1998,7 +2007,7 @@ async function misUpload() {
     const txt = `항목 ${MIS.items.length} · 링크 ${MIS.link || '—'}` + (MIS.warnings.length ? `\n경고\n${MIS.warnings.join('\n')}` : '');
     if (!confirm(`업로드\n${txt}`)) return;
     const r = await misApi('/api/mission/upload', { items: MIS.items, name: MIS.name });
-    if (r.status === 409) { misMsg('<div class="e">시동 중</div>'); return; }
+    if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
     if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '업로드 실패')}</div>`); return; }
     const push = { pending: '푸시 대기', done: '푸시 완료', failed: '푸시 실패' }[r.j.push] || '';
     const diffs = r.j.diffs || [];
@@ -2008,6 +2017,9 @@ async function misUpload() {
   } finally { MIS.busy = false; misUpState(); }
 }
 
+// 응답을 기다린 뒤 다음을 건다 — setInterval 처럼 느린 요청(systemctl·timeout)이 겹쳐 쌓이지 않게
+async function linkLoop() { try { await linkPoll(); } catch { /* 다음 주기 */ } setTimeout(linkLoop, 2000); }
+async function appLoop() { try { await appPoll(); } catch { /* 다음 주기 */ } setTimeout(appLoop, 1000); }
 async function linkPoll() {
   try {
     const r = await misApi('/api/linkctl');
@@ -2029,7 +2041,7 @@ async function appPoll() {
 }
 
 function appRender() {
-  if (!$('linkSt')) return;
+  if (!appOn) return;
   const dot = $('hbDot');
   if (dot) {
     dot.className = 'dot' + (APP_ST.hb ? ' on' : '');
@@ -2038,19 +2050,9 @@ function appRender() {
     $('pushSt').hidden = !(APP_ST.push > 0);
     txt('pushN', String(APP_ST.push));
   }
-  const d = S.d || {};
-  txt('sat', d.sats == null ? '—' : String(d.sats));   // 앱 모드는 위성·오차를 따로 보인다
-  txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
   $('linkSt').classList.toggle('off', !LINK.active);
   $('linkUse').setAttribute('href', (LINK.active || LINK.mode) === 'USB' ? '#i-usb' : '#i-wifi');
   for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }
-  const total = d.wp_total, ms = d.mis_state, cur = d.wp_seq;
-  let t = '미션 없음';
-  if (total && ms === 5) t = `미션 ${total}/${total} · 완료`;
-  else if (total && MIS_STATE[ms]) t = `미션 ${(cur || 0) + 1}/${total} · ${MIS_STATE[ms]}`;
-  else if (total && ms === 2) t = `미션 ${total}항목 · 대기`;
-  txt('misSt', t);
-  if (MIS.layer && misOnMap() && MIS.curDrawn !== cur) misDraw();
   misUpState();
 }
 if (APP) appInit();

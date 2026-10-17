@@ -3,5 +3,5 @@
 const BASE = 'http://127.0.0.1:4500';
 
 setInterval(() => {
-  fetch(`${BASE}/api/alive`, { method: 'POST', body: '{}' }).catch(() => {});
+  fetch(`${BASE}/api/alive`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SHADEX': '1' }, body: '{}' }).catch(() => {});
 }, 1000);

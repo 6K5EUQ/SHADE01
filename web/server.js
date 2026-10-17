@@ -550,7 +550,9 @@ function handleLiveState(req, res, url) {
   let since = parseInt(url.searchParams.get('since') || '0', 10);
   if (!Number.isFinite(since) || since < 0) since = 0;
   const wantTrack = url.searchParams.get('track') !== '0';
-  const start = since < live.dropped ? 0 : Math.min(since - live.dropped, live.track.length);
+  // 받는 쪽이 우리보다 많이 안다(서버가 다시 떴다) → 처음부터 통째로. 안 그러면 빈 항적만 간다.
+  const total = live.dropped + live.track.length;
+  const start = since < live.dropped || since > total ? 0 : Math.min(since - live.dropped, live.track.length);
 
   const ageS = (Date.now() - live.at) / 1000;
   const out = {

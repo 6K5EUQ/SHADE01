@@ -213,6 +213,20 @@ def fc():
 
 
 # ── 다운로드 ─────────────────────────────────────────────────────────────
+def test_publish_fc_mission(repo, fc, tmp_path):
+    """읽기·올리기가 끝나면 FC 미션을 트래커에 알린다 — 웹 미션 탭이 이것을 그린다."""
+    got = []
+    s = svc(repo, fc, tmp_path, publish=got.append)
+    assert s.get_mission()[0] == 200
+    assert [i['cmd'] for i in got[-1]] == [22, 19, 21]
+    assert s.upload(API3, None)[0] == 200
+    assert len(got) == 2 and [i['cmd'] for i in got[-1]] == [22, 19, 21]
+    f = tmp_path / 'fcm.json'
+    M.publish_fc_mission(got[-1], f)
+    rows = json.loads(f.read_text())['items']
+    assert rows[0][2:] == [0, 22] and abs(rows[0][0] - 35.1810871) < 1e-7
+
+
 def test_download(repo, fc, tmp_path):
     code, d = svc(repo, fc, tmp_path).get_mission()
     assert code == 200 and d['ok'] and d['count'] == 3
@@ -459,7 +473,7 @@ def http(repo, fc, tmp_path):
 def call(url, body=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method='POST' if data else 'GET',
-                                 headers={'Content-Type': 'application/json'})
+                                 headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read())

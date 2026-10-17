@@ -58,7 +58,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .spd .u { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--ink2); margin-bottom: 4px; }
 .spd .arm { flex: 1 1 0; min-width: 0; margin-bottom: 4px; text-align: right; }
 .spd .arm b { display: block; font-size: 13px; font-weight: 700; letter-spacing: .1em; color: var(--muted); }
-.spd .arm b.on { color: var(--ok); } .spd .arm b.air { color: var(--acc); }
+.spd .arm b.on { color: var(--ok); } .spd .arm b.air { color: var(--acc); } .spd .arm b.bad { color: var(--bad); }
 .spd .arm span.blue { color: var(--acc); } .spd .arm span.warn { color: var(--warn); } .spd .arm span.bad { color: var(--bad); }
 .spd .arm span { display: block; font-size: 34px; line-height: 1.1; color: var(--ink2); font-weight: 600; white-space: nowrap; overflow: hidden; }   /* 모드 — 길면 fitMode 가 줄인다 */
 
@@ -149,7 +149,6 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #map { position: absolute; inset: 0; z-index: 1; display: none; background: #dcdde1; }
 .main.mapmode #map { display: block; }
 .main.mapmode #view, .main.mapmode .tabs, .main.mapmode #calls, .main.mapmode .tiles { display: none; }
-.main.mapmode.mis .tabs { display: flex; }
 .main.mapmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
 #map .leaflet-tile-pane { filter: saturate(.75) brightness(1.04); opacity: .7; }   /* 투명도 30% — 뒤의 밝은 바탕이 비쳐 뿌옇게 */
 .ac svg { transition: transform .4s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
@@ -166,9 +165,6 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #info .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
 #info .row span { color: var(--dim); white-space: nowrap; }
 #info .row b { font-weight: 600; text-align: right; }
-#info .row .num:first-child { min-width: 18px; }
-.mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
-.mk.cur b { background: var(--acc); color: #fff; }
 #info .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--ink2); cursor: pointer; }
 .chip:hover { background: #fff; }
@@ -198,15 +194,10 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .ident .replay { display: none; margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: #fff; background: var(--acc); border-radius: 5px; padding: 2px 8px; white-space: nowrap; }
 .ident .replay i { font-style: normal; font-weight: 500; }
 body.replay .ident .replay { display: inline-block; }
-#pbSheet { position: absolute; left: 18px; top: 100px; width: 420px; max-height: calc(100% - 130px); overflow-y: auto; z-index: 6; scrollbar-width: none;
-  background: rgba(244,244,246,.97); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(23,26,32,.10); }
-#pbSheet::-webkit-scrollbar { display: none; }   /* 스크롤은 되고 막대만 숨긴다 — 오른쪽 둥근 모서리를 덮지 않게 */
-#pbSheet .ih { display: flex; align-items: center; margin-bottom: 6px; }
-#pbSheet .ih b { flex: 1; font-size: 16px; }
-#pbSheet .x { border: 0; background: none; font-size: 22px; color: var(--dim); cursor: pointer; }
 .pbmsg { color: var(--dim); font-size: 13px; padding: 8px 0; }
-.pbl button { width: 100%; display: grid; grid-template-columns: 116px 1fr 62px 46px; gap: 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
-.pbl button:hover { background: #fff; }
+.pbl button { width: 100%; display: grid; grid-template-columns: 112px 1fr 54px 40px; gap: 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
+.pbl button:hover, .pbl button.on { background: #fff; }
+.pbl button.on .w { color: var(--acc); }
 .pbl .w { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pbl .b { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--card); color: var(--dim); white-space: nowrap; }
 .pbl .b.flight { background: #e3eafc; color: var(--acc); }
@@ -228,8 +219,30 @@ body.replay .ident .replay { display: inline-block; }
 #pbX { border: 0; background: none; font-size: 22px; color: var(--dim); cursor: pointer; padding: 0 4px; }
 .main.pbmode .tiles { bottom: 86px; }
 .scr:has(.main.pbmode) #info { max-height: calc(100% - 300px); }
-/* 재생 목록이 열리면 정보 카드는 치운다 — 같은 자리에 겹친다 */
-.scr:has(#pbSheet:not([hidden])) #info { display: none; }
+
+/* 좌측 패널을 탭의 목록으로 바꾼다 — 기록 탭은 로그 파일, 미션 탭은 미션 항목 */
+body.recpane .scr, body.mispane .scr { grid-template-columns: minmax(320px, 28%) 1fr; }
+body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane, .ident) { display: none; }
+#recPane, #misPane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+#recPane[hidden], #misPane[hidden] { display: none; }
+#recPane .ih, #misPane .ih { font-size: 16px; font-weight: 700; }
+.main.mismode #map { display: block; }
+.main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
+.main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
+.main.mapmode.mismode .tabs { display: flex; }
+.main.mismode .tabs button { background: rgba(244,244,246,.88); }
+.main.mismode .tabs button.on { background: #fff; }
+#misSt { font-size: 15px; font-weight: 700; }
+.mt .r { display: grid; grid-template-columns: 24px 1fr 56px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.mt .r[data-i] { cursor: pointer; }
+.mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; cursor: default; }
+.mt .r.on { background: #fff; }
+.mt .r.cur b { color: var(--acc); }
+.mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
+.mk.cur b { background: var(--acc); color: #fff; }
+.mk.sel b { box-shadow: 0 0 0 3px rgba(62,106,225,.3); }
+.pbbtn.bad { border-color: var(--bad); color: var(--bad); }
+.st.bad { color: var(--bad); }
 
 /* 첫 화면 — 기체만 크게. 기체를 누르면 앞으로 날아가며 대시보드가 열린다 */
 body.intro .main { position: fixed; inset: 0; z-index: 10; padding-top: 0; }
@@ -270,7 +283,6 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
     .strip { gap: 14px; } .strip .sc b { font-size: 38px; }   /* 폰 — 패널이 화면 폭이라 줄이지 않는다 */
   #info { order: 3; width: auto; max-height: none; margin: 0 10px 10px; justify-self: stretch; }
   body.intro .main { height: auto; }
-  #pbSheet { left: 10px; right: 10px; top: 96px; width: auto; max-height: calc(100% - 106px); }
   #pbName { display: none; }
   .pbbtn { padding: 5px 9px; }
   #pbBar { left: 10px; right: 10px; gap: 8px; }
@@ -284,7 +296,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   .tile { width: 104px; flex: none; }
   .spd .v { font-size: 72px; }
   .tabs button, .pbbtn, #pbRate { min-height: 40px; } .seg button { min-height: 36px; }
-  #pbX, #info .x, #pbSheet .x { min-width: 40px; min-height: 40px; }
+  #pbX, #info .x { min-width: 40px; min-height: 40px; }
 }
 /* 가로로 눕힌 폰 — 무대를 화면 높이만큼, 타일은 아이콘을 빼 낮춘다 */
 @media (max-width: 900px) and (max-height: 500px) {
@@ -371,12 +383,13 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
         <circle r="2" fill="#171a20"/>
       </svg>
     </div>
+    <div id="recPane" hidden><div class="ih">비행 기록</div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
+    <div id="misPane" hidden><div id="misSt">미션 없음</div><div class="mt" id="misTbl"></div></div>
   </aside>
 
   <section class="main">
     <div class="bar">
       <div class="seg" id="modes"><button data-m="3d" class="on">기체</button><button data-m="sat">공간</button><button data-m="map">지도</button></div>
-      <button class="pbbtn" id="pbBtn"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>재생</button>
       <span class="grow"></span>
       <span class="st" id="stSat"><svg class="i"><use href="#i-sat"/></svg><span class="num" id="sat">—</span></span>
       <span class="st" id="errSt"><svg class="i"><use href="#i-pin"/></svg><span class="num" id="errV">—</span></span>
@@ -397,7 +410,6 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
     <div id="calls"></div>
     <div id="htag" hidden><i>H</i><b class="num"></b></div>
     <div class="tiles" id="tiles"></div>
-    <div id="pbSheet" hidden></div>
     <div id="pbBar" hidden>
       <button id="pbPlay" aria-label="재생/정지"></button>
       <span class="num" id="pbTime">0:00 / 0:00</span>

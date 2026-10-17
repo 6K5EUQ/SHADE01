@@ -158,8 +158,8 @@ class Ctx:
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
         self.pf_lock = threading.Lock()
         if mission is None and role == 'master':
-            from mission import MissionService
-            mission = MissionService(tracker=self.tracker)
+            from mission import MissionService, publish_fc_mission
+            mission = MissionService(tracker=self.tracker, publish=publish_fc_mission)
         self.mission = mission
 
 
@@ -216,7 +216,7 @@ def make_handler(ctx):
             req = urllib.request.Request(
                 ctx.linkctl + ('/state' if body is None else post_path), data=body,
                 method='GET' if body is None else 'POST',
-                headers={'Content-Type': 'application/json'})
+                headers={'Content-Type': 'application/json', 'X-SHADEX': '1'})
             try:
                 with urllib.request.urlopen(req, timeout=3) as r:
                     code, data = r.status, r.read()
@@ -317,9 +317,35 @@ def make_handler(ctx):
             finally:
                 ctx.pf_lock.release()
 
+        def _guard(self, write):
+            """이 창(127.0.0.1:4500)에서 온 요청만 받는다. 거부했으면 True.
+
+            🔴 rim3 브라우저에 열린 남의 페이지가 이 포트로 요청을 보낼 수 있다(CSRF). 미션 업로드는
+               기체까지 간다. Host 로 DNS 재바인딩을, Origin·Content-Type·X-SHADEX 로 남의 페이지를 막는다
+               — X-SHADEX 같은 비표준 헤더는 사전 확인(OPTIONS)을 거쳐야 하는데 이 서버는 OPTIONS 를 안 받는다.
+            """
+            if not local_host(self.headers.get('Host')):
+                bad = 'host'
+            elif write and not local_origin(self.headers.get('Origin')):
+                bad = 'origin'
+            elif write and self.headers.get('X-SHADEX') != '1':
+                bad = 'header'
+            elif (write and self.command == 'POST'
+                  and (self.headers.get('Content-Type') or '').split(';')[0].strip() != 'application/json'):
+                bad = 'content-type'
+            else:
+                return False
+            if self.command == 'POST':
+                self._body()
+            self._send(403, {'error': 'forbidden (%s)' % bad})
+            return True
+
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
             p = u.path
+            # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
+            if self._guard(write=p == '/api/mission'):
+                return
             if p == '/api/role':
                 return self._send(200, {'role': ctx.role})
             if ctx.role != 'master':
@@ -364,6 +390,8 @@ def make_handler(ctx):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
+            if self._guard(write=True):
+                return
             if ctx.role != 'master':
                 self._body()
                 return self._send(403, {'error': 'viewer'})   # 보기 전용 — 어떤 쓰기도 받지 않는다
@@ -405,6 +433,24 @@ def make_handler(ctx):
             self._send(404, {'error': 'not found'})
 
     return H
+
+
+LOCAL_NAMES = ('127.0.0.1', 'localhost', '[::1]')
+
+
+def local_host(host):
+    """Host 헤더가 루프백 이름인가 (포트는 상관없다)."""
+    h = (host or '').strip().lower()
+    h = h[:h.find(']') + 1] if h.startswith('[') else h.rsplit(':', 1)[0]
+    return h in LOCAL_NAMES
+
+
+def local_origin(origin):
+    """Origin 이 없거나(같은 출처의 GET·앱 내부) 루프백이면 True."""
+    if not origin:
+        return True
+    u = urllib.parse.urlparse(origin)
+    return u.scheme == 'http' and local_host(u.netloc)
 
 
 VIEWER_BLOCK_GET = {'/api/hb', '/api/relay', '/api/share', '/api/push'}

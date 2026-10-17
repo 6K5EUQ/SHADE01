@@ -1716,7 +1716,7 @@ function pbFillCharts() {
 
 async function pbRender() {
   try {
-    const r = await fetch('/api/playback/state?t=' + ulpb.t.toFixed(2), { cache: 'no-store' });
+    const r = await fetch('/api/playback/state?name=' + encodeURIComponent(ulpb.name) + '&t=' + ulpb.t.toFixed(2), { cache: 'no-store' });
     if (!r.ok) return;
     const s = await r.json();
     // 기다리는 사이 「실시간」을 눌렀으면 버린다 — 안 버리면 비운 차트에 로그 꼬리가 되살아난다.
@@ -1760,12 +1760,13 @@ async function pbStart(name) {
     return;
   }
   // 굽는 동안 기다린다. 큰 로그는 수십 초 걸린다 — 진행을 글로 알린다.
-  for (;;) {
+  const q = '?name=' + encodeURIComponent(name);
+  for (let tries = 0; ; tries++) {
     await new Promise((z) => setTimeout(z, 400));
-    const info = await (await fetch('/api/playback/info', { cache: 'no-store' })).json();
+    const info = await (await fetch('/api/playback/info' + q, { cache: 'no-store' })).json();
     if (info.state === 'ready') {
-      ulpb.on = true; ulpb.t = 0; ulpb.dur = info.dur; ulpb.name = info.name;
-      ulpb.series = await (await fetch('/api/playback/series', { cache: 'no-store' })).json();
+      ulpb.on = true; ulpb.t = 0; ulpb.dur = info.dur; ulpb.name = name;
+      ulpb.series = await (await fetch('/api/playback/series' + q, { cache: 'no-store' })).json();
       // 반대 방향도 막는다 — tlog 재생이 돌고 있으면 서버에서 내린다.
       if (!pb.bar.hidden) { try { await pbApi('unload'); } catch (e) {} pb.bar.hidden = true; pbPlaying = false; }
       document.body.classList.add('playback');
@@ -1780,7 +1781,7 @@ async function pbStart(name) {
       ulpb.timer = setInterval(pbTick, 1000 / CHART_HZ);
       return;
     }
-    if (info.state === 'error') {
+    if (info.state === 'error' || info.state === 'idle' || tries > 450) {   // 3분
       $('pbList').innerHTML = '<div class="msg">읽기 실패</div>';
       return;
     }
@@ -1791,7 +1792,6 @@ function pbExit() {
   ulpb.on = false;
   pbPause();
   if (ulpb.timer) { clearInterval(ulpb.timer); ulpb.timer = null; }
-  fetch('/api/playback/close').catch(() => {});
   document.body.classList.remove('playback');
   $('pbBar').hidden = true;
   // 차트를 비우고 실시간으로 돌아간다 — 로그의 꼬리가 남아 있으면
