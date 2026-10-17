@@ -1684,6 +1684,7 @@ function webMisInfo(box) {
 }
 function webMisTab() {
   webMis.sig = ''; webMis.fit = false;
+  document.querySelector('.main').classList.toggle('mis', tab === 'mis');
   if (tab === 'mis' && viewMode === '3d') pickView('map');
   webMisSync();
 }
