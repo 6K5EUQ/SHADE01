@@ -207,7 +207,7 @@ function cmap(t) { t = Math.max(0, Math.min(1, t)) * (CMAP.length - 1); const i 
 let nose = null, anchors = {};
 const surfaces = {};        // AL/AR/EL/ER/R → { node, base }
 const hatches = {};         // hatch_F/R → { node, base, t }
-const bays = {};            // head/... → { meshes, fills, edges, a } — 부위 하나가 여러 덩이일 수 있다(VTOL 모터 4개)
+const bays = {};            // gps/battery/... → { look, a } — 점검에서 문제가 난 부위의 실제 부품 메시(색을 바꾼다)
 const skin = [];            // 반투명이 되는 겉면 재질
 let skinT = 0;              // 0 불투명 ~ 1 반투명
 const discMat = new THREE.MeshBasicMaterial({ color: 0x5a5d63, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
@@ -268,35 +268,22 @@ function setupModel(m) {
     const n = m.getObjectByName(name);
     if (n) hatches[name] = { node: n, base: n.position.clone(), t: 0 };
   }
-  // 클릭 영역. 안 보이게 두되 광선은 맞는다 (colorWrite 만 끈다). 칠과 테두리는 같은 모양으로 겹친다.
-  const addHit = (k, mesh) => {
-    mesh.castShadow = mesh.receiveShadow = false;
-    mesh.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    mesh.userData.bay = k;
-    const fillM = new THREE.MeshBasicMaterial({ color: 0x3e6ae1, transparent: true, opacity: 0, depthWrite: false });
-    const fillMesh = new THREE.Mesh(mesh.geometry, fillM);
-    fillMesh.renderOrder = 5;
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 40),   // 곡면 안쪽 선은 빼고 양 끝 테두리만
-      new THREE.LineBasicMaterial({ color: 0x3e6ae1, transparent: true, opacity: 0, depthTest: false }));
-    edges.renderOrder = 6;
-    mesh.add(fillMesh, edges);
-    const b = bays[k] || (bays[k] = { meshes: [], fills: [], edges: [], a: 0 });
-    b.meshes.push(mesh); b.fills.push(fillM); b.edges.push(edges.material);
-  };
-  const vols = [];
-  m.traverse((o) => { if (o.isMesh && o.name.startsWith('bay_')) vols.push(o); });
+  // 부위 — 칸 상자(bay_*)는 숨기고, 점검에서 문제가 나면 그 부위의 실제 부품(in_<부위>*, gps…) 색을 바꾼다.
+  // 재질은 메시마다 복제해 원래 색을 기억한다 — 같은 재질을 쓰는 다른 부품이 같이 물들지 않게.
+  m.traverse((o) => { if (o.isMesh && o.name.startsWith('bay_')) o.visible = false; });
   for (const k of Object.keys(BAYS)) {
-    const rx = new RegExp(`^bay_${k}(_|$)`);
-    for (const mesh of vols) if (rx.test(mesh.name)) addHit(k, mesh);
+    const rx = new RegExp(`^(in_)?${k}(_|$)`), look = [];
+    m.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material) || !o.material.color) return;
+      for (let p = o; p && p !== m; p = p.parent) {
+        if (!p.name.startsWith('bay_') && rx.test(p.name)) { o.material = o.material.clone(); look.push({ m: o.material, c: o.material.color.clone() }); break; }
+      }
+    });
+    if (look.length) bays[k] = { look, a: 0 };
   }
   for (const [k, off] of EXPLODE) {
     const n = m.getObjectByName('part_' + k);
     if (n) parts.push({ node: n, off: new THREE.Vector3(...off), base: n.position.clone() });
-  }
-  // VTOL 모터 — 칸 상자가 없으니 로터 원판 크기의 납작한 원통을 붙인다
-  for (const r of Object.values(rotors)) {
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.04, 48));
-    r.node.add(c); addHit('vtol', c);
   }
   // 부위 표시가 붙을 자리
   const at = (name, off = [0, 0, 0]) => { const n = m.getObjectByName(name); if (!n) return null; const a = new THREE.Object3D(); a.position.set(...off); n.add(a); return a; };
@@ -357,20 +344,12 @@ let pinch0 = 0, dist0 = 0, down = null;
 const clampTilt = (t) => Math.max(-Math.PI / 2, Math.min(Math.PI / 2, t));   // ±90° — 음수면 바닥 밑에서 올려다본다
 const clampDist = (d) => Math.max(1.4, Math.min(250, d));   // 250 = 1 km 밖까지 물러나 비행 경로 전체를 본다
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-function pickBay(e) {
-  const r = canvas.getBoundingClientRect();
-  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(Object.values(bays).flatMap((b) => b.meshes), false)[0];
-  return hit ? hit.object.userData.bay : null;
-}
 function hitCraft(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   return ray.intersectObject(attitude, true).length > 0;
 }
-let hover = null;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   down = { x: e.clientX, y: e.clientY };
@@ -381,8 +360,7 @@ canvas.addEventListener('pointermove', (e) => {
   const p = ptrs.get(e.pointerId);
   if (!p) {   // 끌지 않는 중 — 칸 위면 손 모양
     const mouse = e.pointerType === 'mouse';
-    hover = mouse && !intro && tab === 'pf' ? pickBay(e) : null;   // 누를 수 있는 부위 — 점검 탭에서만 (커서만 바뀐다)
-    canvas.style.cursor = (intro ? mouse && fly.t < 0 && hitCraft(e) : hover) ? 'pointer' : '';
+    canvas.style.cursor = intro && mouse && fly.t < 0 && hitCraft(e) ? 'pointer' : '';
     return;
   }
   if (ptrs.size === 1) {
@@ -402,12 +380,10 @@ const up = (e) => {
   // 거의 안 움직였으면 누른 것이다
   if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
     if (intro) { if (hitCraft(e)) launch(); }
-    else if (tab === 'pf') { const k = pickBay(e); if (k) selectBay(k === sel ? null : k); }
   }
   down = null;
 };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-canvas.addEventListener('pointerleave', () => { hover = null; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); goal.on = false; cam.dist = clampDist(cam.dist * Math.exp(e.deltaY * 0.001)); }, { passive: false });
 canvas.addEventListener('dblclick', () => setView());
 
@@ -427,17 +403,11 @@ function resize() {
 new ResizeObserver(resize).observe(canvas);
 
 // ── 칸 선택 ──────────────────────────────────────────────────────────
-function selectBay(k) {
-  sel = k;
-  setView();
-  renderInfo();
-  renderCalls();
-}
-
-/** 칸마다 지금 칠할 색과 세기. 점검 탭에서 문제(차단·주의)가 난 칸만 빨강 — 다른 덧칠은 없다. */
-function bayLook(k) {
-  const lv = tab === 'pf' && !sel ? pf.bayLevel[k] : null;
-  return { color: LV_COLOR.blk, a: lv === 'blk' || lv === 'warn' ? 1 : 0 };
+/** 점검 탭에서 문제(차단·주의)가 난 부위인가 — 그 부품 자체를 빨갛게 바꾼다. */
+const BAD_COLOR = new THREE.Color(LV_COLOR.blk);
+function bayBad(k) {
+  const lv = tab === 'pf' ? pf.bayLevel[k] : null;
+  return lv === 'blk' || lv === 'warn';
 }
 
 // ── 부위 표시 ────────────────────────────────────────────────────────
@@ -446,10 +416,7 @@ const CALLS = {
   fly: (d) => { const m = d.motors || {}; const f = (k) => m[k] != null ? `${Math.round(m[k])}%` : '—';
     return [['LF', '', f('LF'), thr(m.LF)], ['RF', '', f('RF'), thr(m.RF)], ['LB', '', f('LB'), thr(m.LB)], ['RB', '', f('RB'), thr(m.RB)],
             ...(d.cruise ? [['nose', '크루즈', `${Math.round(d.cruise)}%`, thr(d.cruise)]] : [])]; },
-  // 점검 — GPS, 배터리 (모터 출력은 비행 탭에서 본다)
-  pf: (d) => [
-            ['gps', 'GPS', d.sats != null ? `${d.sats}기 · ${num(d.eph, 1)}m` : '—', lvl(d.sats, 8, 5)],
-            ['bat', '배터리', d.volt != null ? `${d.volt.toFixed(1)}V · ${num(d.cur, 1)}A` : '—', lvl(d.batt_pct, 35, 20)]],
+  pf: () => [],   // 점검 — 태그 없음 (문제 부위는 부품 색으로)
   rec: () => [],
   mis: () => [],
 };
@@ -953,21 +920,18 @@ function frame() {
   look.lerp(lookGoal, ease(4));
   // 정보 카드가 기체를 덮을 때만 — 카드 오른쪽 빈 곳으로 화면 중심을 옮기고,
   // 거기에 안 들어가면 물러선다. 기체 반폭 ≈ 1.8·높이/거리 (개요 시점에서 잰 값).
-  const cw = canvas.clientWidth, chh = canvas.clientHeight, ib = $('info'), sb = $('spec');
+  const cw = canvas.clientWidth, chh = canvas.clientHeight, ib = $('info');
   const base = cam.dist * Math.max(1, 1.35 * chh / Math.max(1, cw));   // 좁으면 물러선다
   let far = base, want = 0;
-  if (!intro && innerWidth > 900 && (ib.offsetParent || sb.offsetParent)) {
-    const cr = canvas.getBoundingClientRect();
-    const L = ib.offsetParent ? ib.getBoundingClientRect().right - cr.left + 16 : 0;    // 왼쪽 카드가 덮는 폭
-    const Rr = sb.offsetParent ? cr.right - sb.getBoundingClientRect().left + 16 : 0;   // 오른쪽 카드가 덮는 폭
-    const K = tab === 'pf' && !sel ? 3.3 : 1.8;   // 기체 반폭 ≈ K·높이/거리 — 분해도는 부품이 퍼져 더 넓다
-    far = Math.max(base, 2 * K * chh / Math.max(1, cw - L - Rr - 16));
-    const half = K * chh / far;
-    want = Math.max(0, L - (cw / 2 - half)) - Math.max(0, cw / 2 + half - (cw - Rr));
+  if (!intro && innerWidth > 900 && ib.offsetParent) {
+    const L = ib.getBoundingClientRect().right - canvas.getBoundingClientRect().left + 16;
+    const K = tab === 'pf' ? 3.3 : 1.8;   // 기체 반폭 ≈ K·높이/거리 — 분해도는 부품이 퍼져 더 넓다
+    far = Math.max(base, 2 * K * chh / Math.max(1, cw - L - 16));
+    want = Math.max(0, L - (cw / 2 - K * chh / far));
   }
   shiftX += (want - shiftX) * ease(5);
   distK += (far / cam.dist - distK) * ease(5);
-  if (Math.abs(shiftX) > 0.5) camera.setViewOffset(cw, chh, -shiftX, 0, cw, chh); else camera.clearViewOffset();
+  if (shiftX > 0.5) camera.setViewOffset(cw, chh, -shiftX, 0, cw, chh); else camera.clearViewOffset();
   const dist = cam.dist * distK;
   camera.position.set(look.x, look.y + Math.sin(cam.tilt) * dist, look.z + Math.cos(cam.tilt) * dist);
   camera.up.set(0, Math.cos(cam.tilt), -Math.sin(cam.tilt));   // 궤도 접선 — 90° 에서도 안 뒤집힌다
@@ -1030,12 +994,10 @@ function frame() {
     m.opacity = 1 - 0.85 * skinT;
     m.depthWrite = skinT < 0.5;
   }
-  // 칸 강조
+  // 점검에서 문제가 난 부품 — 부품 색을 빨강 쪽으로
   for (const [k, b] of Object.entries(bays)) {
-    const L = bayLook(k);
-    b.a += (L.a - b.a) * ease(8);
-    for (const f of b.fills) { f.color.setHex(L.color); f.opacity = 0.24 * b.a; }
-    for (const e of b.edges) { e.color.setHex(L.color); e.opacity = 0.9 * b.a; }
+    b.a += ((bayBad(k) ? 1 : 0) - b.a) * ease(8);
+    for (const p of b.look) p.m.color.copy(p.c).lerp(BAD_COLOR, 0.85 * b.a);
   }
   drawPred(ease(4));
   renderer.render(scene, camera);
@@ -1045,22 +1007,12 @@ function frame() {
 frame();
 
 // ── 정보 카드 ────────────────────────────────────────────────────────
-function rowsHtml(rows) {
-  return rows.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(v).replace(/(\d) (?=[A-Za-z°%])/g, '$1\u00a0')}</b></div>`).join('');
-}
 function renderInfo() {
-  // 점검 탭 — 왼쪽(#info)은 점검(앱만), 오른쪽(#spec)은 제원 또는 고른 부위
-  const box = $('info'), spec = $('spec');
+  // 점검 탭의 점검 카드(앱만)
+  const box = $('info');
   const on = mode === '3d' && tab === 'pf';
   box.hidden = !(on && APP);
-  spec.hidden = !(on && sel);
-  if (!on) return;
-  if (APP) renderPf();
-  if (sel) {
-    const b = BAYS[sel];
-    spec.innerHTML = `<div class="ih"><b>${esc(b.name)}</b><button class="x" id="infoX" aria-label="닫기">×</button></div>${rowsHtml(b.rows)}`;
-    $('infoX').onclick = () => selectBay(null);
-  }
+  if (on && APP) renderPf();
 }
 
 // ── 탭·타일 ──────────────────────────────────────────────────────────
@@ -1722,7 +1674,7 @@ renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('sat');
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; else if (sel) selectBay(null); }
+  if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; }
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
 });
 
