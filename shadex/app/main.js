@@ -9,6 +9,9 @@ const SHADE01 = process.env.SHADE01_ROOT || path.resolve(__dirname, '..', '..');
 const PYTHON = path.join(SHADE01, '.venv', 'bin', 'python');
 const SERVER = path.resolve(__dirname, '..', 'backend', 'server.py');
 
+// 창 이름표(WM_CLASS)를 shadex 로 — 독이 shadex.desktop 아이콘(StartupWMClass)과 짝짓는다. 안 하면 electron 으로 떠 톱니바퀴가 된다
+app.setName('shadex');
+
 // 원격 디버깅 — 이 PC 의 루프백(127.0.0.1:9222)에만 연다. 다른 PC(gram)는 SSH 터널로 붙어
 // chrome://inspect 로 실제 앱 창의 화면·콘솔·네트워크를 본다 (README 「디버깅」).
 app.commandLine.appendSwitch('remote-debugging-port', '9222');

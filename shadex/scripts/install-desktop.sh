@@ -26,6 +26,7 @@ Icon=$ICON
 Terminal=false
 Categories=Utility;
 StartupNotify=true
+StartupWMClass=shadex
 EOF
 chmod +x "$DESKTOP_FILE"
 
