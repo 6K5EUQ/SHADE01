@@ -82,7 +82,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 
 /* ── 우: 무대 ── */
 .main { position: relative; min-width: 0; min-height: 0; background: radial-gradient(ellipse 70% 60% at 50% 58%, #fbfbfc 0%, var(--stage) 70%, #e6e6ea 100%); overflow: hidden; }
-.bar { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 18px; padding: 0 22px; z-index: 3; font-size: 14px; color: var(--ink2); font-weight: 500; }
+.bar { position: absolute; top: 0; left: 0; right: 0; height: 57px; display: flex; align-items: center; gap: 18px; padding: 0 22px 5px;   /* 아래 5px 은 배경 그라데이션만 — 글자 줄 가운데는 26px 그대로 */ z-index: 3; font-size: 14px; color: var(--ink2); font-weight: 500; }
 .bar .grow { flex: 1; }
 .bar .st { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 #linkSt.off svg.i { opacity: .35; }
@@ -297,7 +297,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   .pbbtn { padding: 5px 9px; }
   #pbBar { left: 10px; right: 10px; gap: 8px; }
   .main .bar #clk { display: none; }
-  .bar { padding: 0 16px; gap: 12px; font-size: 13px; }
+  .bar { padding: 0 16px 5px; gap: 12px; font-size: 13px; }
   .tabs { top: 52px; transform: translateX(-50%); }
   .tabs button { font-size: 14px; padding: 6px 8px; white-space: nowrap; }
   .tabs { overflow-x: auto; scrollbar-width: none; }   /* 탭이 많아 넘치면 글자를 세로로 접지 말고 옆으로 민다 */
