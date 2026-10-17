@@ -228,7 +228,7 @@ body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane,
 .rf { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
 .rf button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; color: var(--dim); cursor: pointer; }
 .rf button.on { background: var(--ink2); border-color: var(--ink2); color: #fff; }
-#recPane .ih b { flex: 1; font-size: 16px; font-weight: 700; }
+#recPane .ih .rf { flex: 1; margin: 0; }
 .main.mismode #map { display: block; }
 .main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
 .main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
@@ -387,7 +387,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
         <circle r="2" fill="#171a20"/>
       </svg>
     </div>
-    <div id="recPane" hidden><div class="ih"><b>비행 로그</b></div><div class="rf" id="recF"></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
+    <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
     <div id="misPane" hidden><div id="misSt">미션 없음</div><div class="mt" id="misTbl"></div></div>
   </aside>
 
