@@ -75,6 +75,8 @@
   - **미션 잠금**: `MISSION_COUNT`·`MISSION_REQUEST_LIST` 를 본 클라이언트가 전송을 끝내거나(ACK) 10초 지날 때까지,
     다른 클라이언트의 `MISSION_*` 는 버리고 로그를 남긴다.
   - 클라이언트(앱·QGC)의 하트비트는 **활성 링크 전부**로 그대로 내보낸다. 그래서 앱 하트비트가 USB·ELRS 양쪽으로 간다.
+  - RTL 명령(`COMMAND_LONG` `MAV_CMD_NAV_RETURN_TO_LAUNCH`)도 **활성 링크 전부**로 간다. 하행이 끊기면 선택 링크가 없어져 다른 명령은 버려지지만, RTL 은 살아 있을 수 있는 상행으로 나가야 한다 (2026-10-17).
+    하행 두절 = 자동 RTL 없음. 앱의 LINK LOST 화면에서 「RTL」→「RTL 실행」 두 번 눌러야 나가고, 응답을 못 보니 3초 동안 6번 되풀이한다. 상행 두절은 FC 가 `NAV_DLL_ACT=2` 로 10초 뒤 RTL.
 - **mav_live 변경 (작게)**: `Listeners` 의 백팩 자동 바인딩을 끈다. 경로 구분(`_link_kind`)을 송신 IP 대신
   **받은 포트**로 한다 (14551 = USB, 14552 = ELRS). 웹·livepush 흐름은 그대로다.
 

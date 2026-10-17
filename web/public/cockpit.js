@@ -1890,6 +1890,11 @@ function appInit() {
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
   background: rgba(255,255,255,.72); border: 3px solid var(--bad); border-radius: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
 #lost[hidden] { display: none; }
+#lost > div { display: flex; flex-direction: column; align-items: center; gap: 4vh; }
+#rtlBtn { pointer-events: auto; font: inherit; font-size: clamp(20px, 2.4vw, 34px); font-weight: 800; letter-spacing: .06em; padding: .5em 2.2em; border-radius: 14px; cursor: pointer;
+  border: 3px solid var(--bad); background: #fff; color: var(--bad); }
+#rtlBtn.arm { background: var(--bad); color: #fff; }
+#rtlBtn:disabled { cursor: default; opacity: .7; }
 #lost b { color: var(--bad); font-size: clamp(48px, 11vw, 180px); font-weight: 800; letter-spacing: .04em; animation: lostBlink 1s steps(2, start) infinite; }
 @keyframes lostBlink { to { opacity: .35; } }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
@@ -1917,7 +1922,7 @@ function appInit() {
   $('stSat').insertAdjacentHTML('beforebegin',
     '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>');
   $('linkSt').insertAdjacentHTML('beforebegin', '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
-  document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><b>LINK LOST</b></div>');
+  document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b>LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
   $('linkSt').addEventListener('click', async (e) => {
@@ -1933,6 +1938,21 @@ function appInit() {
     const r = await misApi('/api/share', { on: !APP_ST.share });
     if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareSt');
     appRender();
+  });
+  // 하행이 끊겼을 때 사람이 고르는 RTL — 두 번 눌러야 나간다. 상행은 살아 있을 수 있어 앱은 보내기만 한다
+  $('rtlBtn').addEventListener('click', async () => {
+    const b = $('rtlBtn');
+    clearTimeout(b._t);
+    if (!b.classList.contains('arm')) {
+      b.classList.add('arm'); b.textContent = 'RTL 실행';
+      b._t = setTimeout(rtlReset, 5000);
+      return;
+    }
+    b.disabled = true; b.classList.remove('arm');
+    let ok = false;
+    try { ok = (await misApi('/api/rtl', {})).status === 200; } catch { /* 아래에서 실패 표시 */ }
+    b.textContent = ok ? 'RTL 보냄' : 'RTL 실패';
+    b._t = setTimeout(rtlReset, 4000);
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
   document.querySelector('#recPane .ih').insertAdjacentHTML('beforeend', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><span></span></button>');
@@ -2093,13 +2113,17 @@ async function appPoll() {
   appRender();
 }
 
+function rtlReset() { const b = $('rtlBtn'); clearTimeout(b._t); b.disabled = false; b.classList.remove('arm'); b.textContent = 'RTL'; }
+
 function appRender() {
   if (!appOn) return;
   $('shareSt').classList.toggle('on', APP_ST.share);
   $('pushSt').hidden = !(APP_ST.push > 0);
   txt('pushN', String(APP_ST.push));
   if (LINK.active) APP_ST.seen = true;
-  $('lost').hidden = !(APP_ST.seen && !LINK.active);   // 한 번 붙었다가 끊긴 때만
+  const lost = APP_ST.seen && !LINK.active;   // 한 번 붙었다가 끊긴 때만
+  if (!lost && !$('lost').hidden) rtlReset();
+  $('lost').hidden = !lost;
   $('linkSt').classList.toggle('off', !LINK.active);
   $('linkUse').setAttribute('href', (LINK.active || LINK.mode) === 'USB' ? '#i-usb' : '#i-wifi');
   for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }

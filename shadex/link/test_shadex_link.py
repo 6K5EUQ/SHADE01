@@ -273,6 +273,15 @@ class TestSelect(Rig):
         self.assertEqual([d for d, _ in self.drain(self.bridge)], [hb])
         self.assertEqual([d for d, _ in self.drain(self.backpack)], [hb])
 
+    def test_rtl_goes_out_with_no_downlink(self):
+        # 하행이 끊겨 선택 링크가 없어도 RTL 은 활성 링크 전부로 나간다
+        self.clock.t += sl.ALIVE_SEC + 0.5
+        self.assertIsNone(self.svc.state()['active'])
+        rtl = self.gcs_app.command_long(1, 1, MAV.MAV_CMD_NAV_RETURN_TO_LAUNCH, 0, 0, 0, 0, 0, 0, 0, 0)
+        self.up(self.cli_app, self.app_in, rtl)
+        self.assertEqual([d for d, _ in self.drain(self.bridge)], [rtl])
+        self.assertEqual([d for d, _ in self.drain(self.backpack)], [rtl])
+
     def test_elrs_gone_is_not_up(self):
         self.ap['addr'] = None
         self.elrs.watch()

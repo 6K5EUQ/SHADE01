@@ -107,6 +107,32 @@ def udp_gcs_sender(host='127.0.0.1', port=14561):
     return send
 
 
+RTL_REPEAT, RTL_GAP = 6, 0.5   # 하행이 끊기면 FC 응답을 못 보니 같은 명령을 3초 동안 되풀이한다
+
+
+def udp_rtl_sender(host='127.0.0.1', port=14561):
+    """MAV_CMD_NAV_RETURN_TO_LAUNCH 를 하트비트와 같은 길(sysid 255 / comp 190)로 보내는 함수를 만든다."""
+    import socket
+    from pymavlink import mavutil
+    mav = mavutil.mavlink.MAVLink(None, srcSystem=255, srcComponent=190)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+    def send(conf=0):
+        msg = mav.command_long_encode(1, 1, mavutil.mavlink.MAV_CMD_NAV_RETURN_TO_LAUNCH, conf, 0, 0, 0, 0, 0, 0, 0)
+        sock.sendto(msg.pack(mav), (host, port))
+    return send
+
+
+def rtl_burst(send, repeat=RTL_REPEAT, gap=RTL_GAP, sleep=time.sleep):
+    for i in range(repeat):
+        try:
+            send(min(i, 255))
+        except OSError as e:
+            print('rtl send error:', e, file=sys.stderr)
+        if i < repeat - 1:
+            sleep(gap)
+
+
 # ---------- 공유 (systemd user) ----------
 
 def _run(args, timeout=10):
@@ -202,7 +228,7 @@ def normalize_logs(items):
 
 class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
-                 hb_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
+                 hb_send=None, rtl_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
                  master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB):
@@ -217,6 +243,7 @@ class Ctx:
         self.tracker = tracker.rstrip('/')
         self.linkctl = linkctl.rstrip('/')
         self.hb = Heartbeat(hb_send or (lambda: None), clock)
+        self.rtl_send = rtl_send
         self.cache = Path(cache)
         self.fetch = fetch
         self.run = run
@@ -579,6 +606,12 @@ def make_handler(ctx, peer=False):
                 if d is None or d.get('mode') not in ('auto', 'USB', 'ELRS'):
                     return self._send(400, {'error': 'need {"mode":"auto|USB|ELRS"}'})
                 return self._linkctl(json.dumps({'mode': d['mode']}).encode())
+            if u.path == '/api/rtl':
+                self._body()
+                if ctx.rtl_send is None:
+                    return self._send(503, {'ok': False, 'error': 'no link'})
+                threading.Thread(target=rtl_burst, args=(ctx.rtl_send, RTL_REPEAT, RTL_GAP), daemon=True).start()
+                return self._send(200, {'ok': True})
             if u.path == '/api/share':
                 try:
                     on = bool(json.loads(self._body() or b'{}')['on'])
@@ -667,7 +700,8 @@ def main():
     master = a.role == 'master'
     ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl, role=a.role, master=a.master,
               peers=[x for x in a.peers.split(',') if x], web=a.web,
-              hb_send=udp_gcs_sender('127.0.0.1', a.hb_port) if master else None)
+              hb_send=udp_gcs_sender('127.0.0.1', a.hb_port) if master else None,
+              rtl_send=udp_rtl_sender('127.0.0.1', a.hb_port) if master else None)
     stop = threading.Event()
     if master:                     # 🔴 지상국 하트비트는 rim3 만
         threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()

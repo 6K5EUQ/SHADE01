@@ -12,7 +12,7 @@
    링크마다 1 Hz 로 보내는 것은 백팩·브리지가 「말을 건 곳」을 배우게 하는 깨우기 패킷뿐이다.
 
 상행(14561·14571)은 프레임 단위로 파싱한다:
-  - HEARTBEAT 는 활성 링크 전부로, 그 밖의 프레임은 **선택된 링크 하나**로만 보낸다
+  - HEARTBEAT·RTL 명령은 활성 링크 전부로, 그 밖의 프레임은 **선택된 링크 하나**로만 보낸다
     (같은 명령이 두 링크로 가 미션 응답이 겹치는 것을 막는다).
     선택: auto(기본 — USB 가 살아 있으면 USB, 아니면 ELRS) · USB · ELRS.
     「살아 있음」= 그 링크에서 최근 ALIVE_SEC 초 안에 바이트를 받았다.
@@ -55,6 +55,7 @@ DROP_LOG_SEC = 5.0      # 링크가 없어 버린 명령의 로그 간격
 
 MODES = ('auto', 'USB', 'ELRS')
 MSG_HEARTBEAT = MAV.MAVLINK_MSG_ID_HEARTBEAT
+MSG_COMMAND_LONG = MAV.MAVLINK_MSG_ID_COMMAND_LONG
 
 MSG_MISSION_ACK = MAV.MAVLINK_MSG_ID_MISSION_ACK
 LOCK_START = {MAV.MAVLINK_MSG_ID_MISSION_REQUEST_LIST, MAV.MAVLINK_MSG_ID_MISSION_COUNT}
@@ -452,8 +453,9 @@ class Service:
         sel = self.selected()
         keep, hbs, nolink = [], [], 0
         for m, raw in frames(self.cparsers[client], data):
-            if m is not None and m.get_msgId() == MSG_HEARTBEAT:
-                hbs.append(raw)
+            if m is not None and (m.get_msgId() == MSG_HEARTBEAT or (
+                    m.get_msgId() == MSG_COMMAND_LONG and m.command == MAV.MAV_CMD_NAV_RETURN_TO_LAUNCH)):
+                hbs.append(raw)          # RTL 도 — 하행이 끊겨 선택 링크가 없어도 상행으로 나가야 한다
             elif sel is None:
                 nolink += 1              # 잠금보다 먼저 버린다 — 안 나간 프레임이 잠금을 잡으면 안 된다
                 continue
