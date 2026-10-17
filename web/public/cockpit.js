@@ -1346,6 +1346,7 @@ async function pfRun() {
     const res = await fetch('/api/preflight/stream?t=' + PF_SECS, { method: 'POST', body: '{}',
       headers: { 'X-Preflight-Password': pfPw, 'Content-Type': 'application/json', 'X-SHADEX': '1' } });
     if (res.status === 401) {
+      res.body?.cancel();
       pfPw = ''; try { sessionStorage.removeItem('pf_pw'); } catch { /* 사설 모드 */ }
       pf.state = 'idle'; renderPf(); pfAsk('암호 오류'); return;
     }
@@ -1396,7 +1397,7 @@ async function recLoad(force) {
   if (!rec.rows) txt('recMsg', '불러오는 중');
   try {
     const r = await fetch('/api/logs' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
-    if (!r.ok) throw new Error();
+    if (!r.ok) { r.body?.cancel(); throw new Error(); }   // 안 읽은 본문은 /dev/shm 을 붙잡는다 (preload.js)
     const lj = await r.json();
     // 백엔드가 배열로 정규화해 준다 — title `log_98 · 2026-08-25 18:11`, utc(한국시간), 일시 내림차순
     rec.rows = (Array.isArray(lj) ? lj : (lj.logs || []).map((x) => ({ ...x, utc: x.utc || (x.when || '').replace(' ', 'T') })))
@@ -1432,7 +1433,7 @@ function upNext(was) {
 async function upPoll() {
   try {
     const r = await fetch('/api/logs/sync', { cache: 'no-store' });
-    if (!r.ok) return;
+    if (!r.ok) { r.body?.cancel(); return; }
     const was = sync.st && sync.st.state;
     sync.st = await r.json();
     upPaint(); upNext(was);
@@ -1443,7 +1444,7 @@ async function upStart() {
   sync.st = { state: 'running' }; upPaint();
   try {
     const r = await fetch('/api/logs/sync', { method: 'POST', cache: 'no-store', body: '{}', headers: { 'Content-Type': 'application/json', 'X-SHADEX': '1' } });
-    sync.st = r.ok ? await r.json() : { state: 'error', reason: '서버 불가' };
+    sync.st = r.ok ? await r.json() : (r.body?.cancel(), { state: 'error', reason: '서버 불가' });
   } catch { sync.st = { state: 'error', reason: '서버 불가' }; }
   upPaint(); upNext('running');
 }
@@ -1467,6 +1468,7 @@ async function pbStart(name, utc) {
   let fl;
   try {
     const r = await fetch('/api/playback/open' + q, { cache: 'no-store' });
+    await r.arrayBuffer();
     if (!r.ok) throw new Error();
     for (let i = 0; ; i++) {   // 큰 로그는 굽는 데 수십 초 걸린다
       const info = await (await fetch('/api/playback/info' + q, { cache: 'no-store' })).json();
@@ -1476,7 +1478,7 @@ async function pbStart(name, utc) {
       await sleep(400);
     }
     const fr = await fetch('/api/playback/frames' + q, { cache: 'no-store' });
-    if (!fr.ok) throw new Error();
+    if (!fr.ok) { fr.body?.cancel(); throw new Error(); }
     fl = await fr.json();
   } catch {
     if (my !== pb.req) return;
@@ -1685,7 +1687,7 @@ async function pollLive(now) {
         if (S.track_from === trkHave) track.push(...S.track); else track = S.track.slice();
         trkHave = S.track_n || track.length;
       }
-    } else S = { live: false, d: {}, err: true };   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
+    } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
   } catch { S = { live: false, d: {}, err: true }; }
   render();
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다(최소 0.2초) — 1초 간격이면 그만큼 늦게 보였다
