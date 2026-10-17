@@ -1687,8 +1687,115 @@ const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사�
 const misOnMap = () => tab === 'mis';
 // 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
 const misView = () => MIS_EDIT ? MIS.items
-  : (Array.isArray(S.mission) ? S.mission : []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2], cmd: m[3] }));
+  : (Array.isArray(S.mission) ? S.mission : []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2], cmd: m[3], alt: m[4], frame: m[5] }));
 const misPos = (it) => it.lat != null && it.lon != null && (it.lat !== 0 || it.lon !== 0);
+
+// ── 미션 지형 — Copernicus GLO-30 (30 m 격자, terrain/dem.*, tools/terrain/make_dem.py 로 만든다).
+//    미션 고도는 홈 기준 상대고도라 지면 위 = 홈 지면 + 고도 − 그 점의 지면. 홈은 이륙 항목(없으면 첫 지점)이다.
+//    지형은 나무·건물 윗면을 일부만 담는다 — 전선·철탑은 없다. 그래서 기준을 넉넉히 둔다.
+const MIS_CLEAR = 30;   // 지면 위 이보다 낮으면 빨갛게, 업로드 전 경고
+const DEM = { st: 0, m: null, h: null };   // st 0 안 받음 · 1 받는 중 · 2 있음 · 3 없음
+function demLoad() {
+  if (DEM.st) return;
+  DEM.st = 1;
+  Promise.all([fetch('/terrain/dem.json').then((r) => r.json()), fetch('/terrain/dem.bin').then((r) => r.arrayBuffer())])
+    .then(([m, b]) => { DEM.m = m; DEM.h = new Int16Array(b); DEM.st = 2; misTable(); misDraw(); })
+    .catch(() => { DEM.st = 3; });
+}
+// 해발 지면 높이(m) — 격자 밖이면 null. 네 화소를 선형 보간한다
+function demAt(lat, lon) {
+  const m = DEM.m;
+  if (!m) return null;
+  const y = (m.lat0 - lat) / m.step, x = (lon - m.lon0) / m.step;
+  if (!(y >= 0 && x >= 0 && y <= m.rows - 1 && x <= m.cols - 1)) return null;
+  const r = Math.min(Math.floor(y), m.rows - 2), c = Math.min(Math.floor(x), m.cols - 2), fy = y - r, fx = x - c;
+  const h = DEM.h, n = m.cols, i = r * n + c;
+  return ((h[i] * (1 - fx) + h[i + 1] * fx) * (1 - fy) + (h[i + n] * (1 - fx) + h[i + n + 1] * fx) * fy) * m.scale;
+}
+// 항목이 겨누는 해발 고도 — 프레임 0 은 해발, 10 은 지면 위, 나머지(3·6)는 홈 기준
+function misAmsl(it, home) {
+  if (it.alt == null) return null;
+  if (it.frame === 0) return it.alt;
+  if (it.frame === 10) { const g = demAt(it.lat, it.lon); return g == null ? null : g + it.alt; }
+  return home == null ? null : home + it.alt;
+}
+const misHome = (items) => { const t = items.find((it) => it.cmd === 22 && misPos(it)) || items.find(misPos); return t ? demAt(t.lat, t.lon) : null; };
+// 지점별 지면 위 높이 — 착륙은 땅에 닿는 것이 목적이라 뺀다
+function misClear(items) {
+  const home = misHome(items);
+  return items.map((it) => {
+    if (!misPos(it) || it.cmd === 21 || it.cmd === 85) return null;
+    const a = misAmsl(it, home), g = demAt(it.lat, it.lon);
+    return a == null || g == null ? null : a - g;
+  });
+}
+// 경로 단면 — [{d, g, a, i}] (거리 m, 지면, 비행 해발, 지점 번호). 다리마다 약 10 m 간격으로 지면을 본다.
+//   이륙은 그 자리에서 수직으로 오르고, 착륙은 앞 고도 그대로 날아가 그 자리에서 내린다
+function misProfile(items) {
+  const home = misHome(items), out = [];
+  let prev = null, d = 0, alt = home;
+  items.forEach((it, i) => {
+    if (!misPos(it)) return;
+    const land = it.cmd === 21 || it.cmd === 85, a = land ? alt : (misAmsl(it, home) ?? alt);
+    if (prev) {
+      const ky = 111320, kx = ky * Math.cos(prev.lat * Math.PI / 180);
+      const len = Math.hypot((it.lat - prev.lat) * ky, (it.lon - prev.lon) * kx), n = Math.min(200, Math.max(1, Math.ceil(len / 10)));
+      for (let k = 1; k <= n; k++) {
+        const f = k / n, g = demAt(prev.lat + (it.lat - prev.lat) * f, prev.lon + (it.lon - prev.lon) * f);
+        out.push({ d: d + len * f, g, a: alt == null || a == null ? null : alt + (a - alt) * f, i: k === n ? i : -1 });
+      }
+      d += len;
+    } else out.push({ d: 0, g: demAt(it.lat, it.lon), a: it.cmd === 22 ? demAt(it.lat, it.lon) : a, i: it.cmd === 22 ? -1 : i });
+    if (!prev && it.cmd === 22) out.push({ d: 0, g: out[0].g, a, i });
+    if (land) out.push({ d, g: out[out.length - 1].g, a: out[out.length - 1].g, i: -1 });
+    prev = it; alt = land ? out[out.length - 1].g : a;
+  });
+  return out;
+}
+// 다리 중간에서 지면 기준보다 낮아지는 곳 — 「N→M 구간」 (지점 자체는 misClear 가 본다)
+function misLegLow(items) {
+  const p = misProfile(items), low = [];
+  let from = p.length ? 1 : 0, min = Infinity;
+  for (let k = 1; k < p.length; k++) {
+    const q = p[k];
+    if (q.d > p[k - 1].d && q.i < 0 && q.a != null && q.g != null) min = Math.min(min, q.a - q.g);
+    if (q.i >= 0) {
+      if (min < MIS_CLEAR) low.push([from, q.i + 1, Math.round(min)]);
+      from = q.i + 1; min = Infinity;
+    }
+  }
+  return low;
+}
+function misTerrainWarn(items) {
+  if (DEM.st !== 2) return [];
+  const pts = [], legs = [];
+  let min = Infinity;
+  misClear(items).forEach((c, i) => { if (c != null && c < MIS_CLEAR) { pts.push(i + 1); min = Math.min(min, c); } });
+  for (const [a, b, m] of misLegLow(items)) { legs.push(`${a}→${b}`); min = Math.min(min, m); }
+  if (!pts.length && !legs.length) return [];
+  return [[`지면 위 최저 ${Math.round(min)} m`, pts.length ? `${pts.join('·')}번` : '', legs.length ? `${legs.join('·')} 구간` : ''].filter(Boolean).join(' · ')];
+}
+// 좌측 패널 단면 그림 — 지형(회색)·비행선(파랑, 기준 아래는 빨강)
+function misProfDraw(items) {
+  const box = $('misProf');
+  const p = DEM.st === 2 ? misProfile(items) : [];
+  const ok = p.filter((q) => q.g != null && q.a != null);
+  if (ok.length < 2 || ok[ok.length - 1].d <= 0) { box.innerHTML = ''; return; }
+  const W = 300, H = 110, T = 6, B = 16, D = ok[ok.length - 1].d;
+  let lo = Math.min(...ok.map((q) => q.g)), hi = Math.max(...ok.map((q) => Math.max(q.a, q.g)));
+  if (hi - lo < 20) hi = lo + 20;
+  const X = (d) => (d / D * W).toFixed(1), Y = (v) => (T + (hi - v) / (hi - lo) * (H - T - B)).toFixed(1);
+  const ground = `M0 ${H - B} ` + ok.map((q) => `L${X(q.d)} ${Y(q.g)}`).join(' ') + ` L${W} ${H - B} Z`;
+  let segs = '';
+  for (let k = 1; k < ok.length; k++) {
+    const a = ok[k - 1], b = ok[k], low = b.d > a.d && Math.min(a.a - a.g, b.a - b.g) < MIS_CLEAR;
+    segs += `<line x1="${X(a.d)}" y1="${Y(a.a)}" x2="${X(b.d)}" y2="${Y(b.a)}" class="${low ? 'bad' : ''}"/>`;
+  }
+  const dots = ok.filter((q) => q.i >= 0).map((q) => `<line class="pt" x1="${X(q.d)}" y1="${Y(q.a)}" x2="${X(q.d)}" y2="${Y(q.a)}"/>`).join('');
+  const km = D >= 1000 ? `${(D / 1000).toFixed(1)} km` : `${Math.round(D)} m`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${ground}"/>${segs}${dots}</svg>` +
+    `<div class="ax"><span>${Math.round(hi)} m</span><span>${km}</span></div>`;
+}
 const misRenum = () => MIS.items.forEach((it, i) => { it.seq = i; });
 
 // 기록·미션 탭은 좌측 패널을 자기 목록으로 바꾼다. 미션 탭은 무대에 지도를 깐다(기체/공간/지도 선택은 그대로).
@@ -1705,7 +1812,7 @@ async function paneSync() {
   if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
   await ensureMap();
   if (tab !== 'mis') return;
-  misLayerInit();
+  misLayerInit(); demLoad();
   MIS.layer.addTo(lmap);
   lmap.invalidateSize();
   if (!MIS.init) {
@@ -1761,11 +1868,12 @@ function misDraw() {
   if (!MIS.layer) return;
   const L = window.L, items = misView(), cur = D().wp_seq;
   MIS.layer.clearLayers(); MIS.markers = [];
+  const clr = misClear(items);
   const pts = items.filter(misPos).map((it) => [it.lat, it.lon]);
   if (pts.length > 1) L.polyline(pts, { color: '#3e6ae1', weight: 3, opacity: 0.9, interactive: false }).addTo(MIS.layer);
   items.forEach((it, i) => {
     if (!misPos(it)) return;
-    const mk = L.marker([it.lat, it.lon], { draggable: MIS_EDIT, interactive: MIS_EDIT, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
+    const mk = L.marker([it.lat, it.lon], { draggable: MIS_EDIT, interactive: MIS_EDIT, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>${clr[i] == null ? '' : `<i${clr[i] < MIS_CLEAR ? ' class="bad"' : ''}>${Math.round(clr[i])} m</i>`}`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
     if (MIS_EDIT) {
       mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misSelect(i); misCheckSoon(); });
       mk.on('click', () => setTimeout(() => misSelect(i), 0));
@@ -1787,10 +1895,11 @@ function misSelect(i) {
 
 function misTable() {
   if (MIS.sel >= MIS.items.length) MIS.sel = -1;
-  const cur = D().wp_seq;
-  const rows = misView().map((it, i) =>
-    `<div class="r${i === MIS.sel ? ' on' : ''}${cur === it.seq ? ' cur' : ''}"${MIS_EDIT ? ` data-i="${i}"` : ''}><b class="num">${i + 1}</b><span>${esc(MIS_CMD[it.cmd] || it.cmd)}</span><span class="num">${it.alt ?? ''}</span></div>`).join('');
-  html('misTbl', `<div class="r h"><span>번호</span><span>명령</span><span>${MIS_EDIT ? '고도' : ''}</span></div>${rows}`);
+  const cur = D().wp_seq, items = misView(), clr = misClear(items);
+  const rows = items.map((it, i) =>
+    `<div class="r${i === MIS.sel ? ' on' : ''}${cur === it.seq ? ' cur' : ''}"${MIS_EDIT ? ` data-i="${i}"` : ''}><b class="num">${i + 1}</b><span>${esc(MIS_CMD[it.cmd] || it.cmd)}</span><span class="num">${it.alt ?? ''}</span><span class="num${clr[i] != null && clr[i] < MIS_CLEAR ? ' bad' : ''}">${clr[i] == null ? '' : Math.round(clr[i])}</span></div>`).join('');
+  html('misTbl', `<div class="r h"><span>번호</span><span>명령</span><span>${MIS_EDIT ? '고도' : ''}</span><span>지면 위</span></div>${rows}`);
+  misProfDraw(items);
   if (MIS_EDIT) misUpState();
 }
 
@@ -1893,7 +2002,7 @@ function misEditInit() {
     '<button class="up" id="misRead" title="FC 읽기"><svg class="i"><use href="#i-down"/></svg></button>' +
     '<button class="up" id="misUp" title="업로드"><svg class="i"><use href="#i-up"/></svg></button>';
   $('misH').insertAdjacentHTML('afterend', '<div class="mf" id="misMf" hidden></div>');
-  $('misTbl').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
+  $('misProf').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
   $('misRead').onclick = misRead;
   $('misFile').onclick = misFileToggle;
   $('misUp').onclick = misUpload;
@@ -1960,7 +2069,7 @@ async function misCheck() {
   const r = await misApi('/api/mission/check', { items: MIS.items });
   if (n !== misChkN) return null;
   MIS.errors = Array.isArray(r.j.errors) ? r.j.errors : (r.j.ok === false && r.j.error ? [r.j.error] : []);
-  MIS.warnings = Array.isArray(r.j.warnings) ? r.j.warnings : [];
+  MIS.warnings = (Array.isArray(r.j.warnings) ? r.j.warnings : []).concat(misTerrainWarn(MIS.items));
   misMsg(misIssues()); misUpState();
   return r.j;
 }

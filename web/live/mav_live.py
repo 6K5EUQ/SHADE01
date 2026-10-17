@@ -791,8 +791,15 @@ FC_MISSION_FILE = os.environ.get(
 _fcm = {'mtime': None, 'items': []}
 
 
+def _alt_frame(m):
+    try:
+        return [float(m[4]), int(m[5])]
+    except (IndexError, TypeError, ValueError):
+        return []
+
+
 def fc_mission():
-    """[[lat, lon, seq, cmd], ...] — 파일이 바뀌었을 때만 다시 읽는다."""
+    """[[lat, lon, seq, cmd, alt, frame], ...] — 파일이 바뀌었을 때만 다시 읽는다. 옛 파일은 alt·frame 이 없다."""
     try:
         mt = os.stat(FC_MISSION_FILE).st_mtime
     except OSError:
@@ -802,7 +809,7 @@ def fc_mission():
         try:
             with open(FC_MISSION_FILE, encoding='utf-8') as fh:
                 items = json.load(fh).get('items') or []
-            _fcm.update(mtime=mt, items=[[float(m[0]), float(m[1]), int(m[2]), int(m[3])]
+            _fcm.update(mtime=mt, items=[[float(m[0]), float(m[1]), int(m[2]), int(m[3])] + _alt_frame(m)
                                          for m in items if isinstance(m, list) and len(m) >= 4])
         except (OSError, ValueError, TypeError, AttributeError):
             _fcm.update(mtime=mt, items=[])

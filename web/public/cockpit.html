@@ -236,13 +236,21 @@ body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane,
 .main.mismode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
 .main.mapmode.mismode .tabs { display: flex; }
 .main.satmode .bar { background: linear-gradient(rgba(244,244,246,.92), rgba(244,244,246,0)); }
-.mt .r { display: grid; grid-template-columns: 24px 1fr 56px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.mt .r { display: grid; grid-template-columns: 24px 1fr 44px 52px; gap: 8px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); font-size: 13px; }
 .mt .r[data-i] { cursor: pointer; }
 .mt .r.h { color: var(--dim); font-size: 12px; border-top: 0; cursor: default; }
 .mt .r.on { background: #fff; }
 .mt .r.cur b { color: var(--acc); }
 .mk b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--ink2); border: 2px solid var(--acc); font-size: 13px; font-weight: 700; }
 .mk.cur b { background: var(--acc); color: #fff; }
+.mk i { position: absolute; top: 29px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-style: normal; font-size: 11px; font-weight: 600; color: var(--ink2); background: rgba(255,255,255,.9); border-radius: 4px; padding: 0 4px; }
+.mk i.bad, .mt .bad { color: var(--bad); }
+.prof:empty { display: none; }
+.prof svg { display: block; width: 100%; height: 110px; }
+.prof path { fill: var(--line); stroke: none; }
+.prof line { stroke: var(--acc); stroke-width: 2; vector-effect: non-scaling-stroke; } .prof line.bad { stroke: var(--bad); }
+.prof line.pt { stroke-width: 6; stroke-linecap: round; }
+.prof .ax { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
 .mk.sel b { box-shadow: 0 0 0 3px rgba(62,106,225,.3); }
 .pbbtn.bad { border-color: var(--bad); color: var(--bad); }
 .st.bad { color: var(--bad); }
@@ -390,7 +398,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
       </svg>
     </div>
     <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
-    <div id="misPane" hidden><div class="ih" id="misH"></div><div class="mt" id="misTbl"></div></div>
+    <div id="misPane" hidden><div class="ih" id="misH"></div><div class="mt" id="misTbl"></div><div class="prof" id="misProf"></div></div>
   </aside>
 
   <section class="main">

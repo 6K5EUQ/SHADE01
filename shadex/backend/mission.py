@@ -51,7 +51,8 @@ def publish_fc_mission(items, path=None):
     """FC 에 지금 있는 미션을 트래커에 알린다. items 는 api 항목(dict) 목록."""
     f = Path(path or FC_MISSION_FILE)
     f.parent.mkdir(parents=True, exist_ok=True)
-    rows = [[it['lat'], it['lon'], it['seq'], it['cmd']] for it in items
+    # 고도·프레임까지 — 웹 미션 탭이 웨이포인트의 지면 위 높이를 계산한다
+    rows = [[it['lat'], it['lon'], it['seq'], it['cmd'], it.get('alt'), it.get('frame')] for it in items
             if isinstance(it.get('lat'), (int, float)) and isinstance(it.get('lon'), (int, float))]
     tmp = f.with_name(f.name + '.%d.tmp' % os.getpid())
     tmp.write_text(json.dumps({'at': time.time(), 'items': rows}), encoding='utf-8')

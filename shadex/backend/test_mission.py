@@ -225,7 +225,8 @@ def test_publish_fc_mission(repo, fc, tmp_path):
     f = tmp_path / 'fcm.json'
     M.publish_fc_mission(got[-1], f)
     rows = json.loads(f.read_text())['items']
-    assert rows[0][2:] == [0, 22] and abs(rows[0][0] - 35.1810871) < 1e-7
+    assert rows[0][2:4] == [0, 22] and abs(rows[0][0] - 35.1810871) < 1e-7
+    assert rows[0][4] == got[-1][0]['alt'] and rows[0][5] == got[-1][0]['frame']
 
 
 def test_download(repo, fc, tmp_path):
