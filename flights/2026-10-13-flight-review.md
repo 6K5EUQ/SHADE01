@@ -20,12 +20,14 @@ FC `rim3` USB 직결 + ELRS 백팩. 분석은 웹(shade01.shade-signals.com)에 
 
 ## 1. 미션이 처음 안 걸린 이유 — 조종기 스위치가 슬롯1 에 간 적이 없다
 
+> 정정 (2026-10-18): 9/11 `dataman_client timeout` 의 원인은 부팅 후 USB 분리로 확정됐다 (2026-10-13) — 장시간 가동 조건과 무관 ([OPERATIONS.md](../OPERATIONS.md#미션-실패--usb-분리)).
+
 16:40·16:42 두 편(`log_51`, `log_54`)과 17:17 편(`log_61`)은 모드가 STAB → ALTCTL → POSCTL 로만 갔다.
 `input_rc` 의 모드 채널(CH6)이 **1173 / 1347 / 1520 까지만 갔고 988(슬롯1 = Mission)로 간 적이 없다.**
 FC 가 거부한 게 아니라 **요청이 없었다.** 이후 6편은 CH6 가 988 이 된 즉시(0.9~6.3초 뒤)
 `AUTO_MISSION` 이 들어갔고 `Executing Mission` → `Climb to 5.0 meters above home` 이 찍혔다.
 
-→ Mission 은 **SC 위 + SF 딸칵 (CH6=988)** 이다 ([`SETTINGS.md`](../config/SETTINGS.md)).
+→ Mission 은 **SC 위 + SF 딸칵 (CH6=988)** 이다 ([`switch-mapping.md`](../components/transmitters/radiomaster-boxer/switch-mapping.md)).
 
 SD 백엔드(`SYS_DM_BACKEND=0`)와 새 SD 카드 조합은 **배터리 부팅 후에도 미션이 남았고
 항법기가 읽는 경로(`mission_result.valid=1`)에서 6/6 성공**했다. 9/11 의 `dataman_client timeout`

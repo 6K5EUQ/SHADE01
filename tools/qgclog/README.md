@@ -8,13 +8,8 @@ ULog(`.ulg`)를 읽어 **무엇이 문제였고, 무엇이 잘 됐고, 다음에
 ./qgc log <path.ulg>  # 경로 직접 지정
 ```
 
-> 🔴 **`pyulog` 를 직접 부르지 마라.** 잘린 메시지 하나에서 읽기를 포기해 로그 대부분을
-> 조용히 잃는다 — 에러 없이 **짧은 비행처럼 보인다.** `qgclog.py` 의 `_patch_pyulog()`
-> 가 막는다(import 시 자동). 커스텀 분석도 `qgclog._load(path)` 를 거쳐라.
->
-> 확인: `python3 decode_rate.py <로그디렉토리>` — 기준치 **DATA 99.36%**
-> (2026-08-31 자 21개, 2026-09-01 실측). 크게 낮으면 패치가 안 걸린 것이다.
-> [원인과 수정](../../PROCEDURE.md#분석기--잘린-메시지에서-멈추지-않는다-2026-09-01-수정)
+> 🔴 **`pyulog` 를 직접 부르지 마라** — 커스텀 분석도 `qgclog._load(path)` 를 거쳐라.
+> 원인·확인법은 [PARSING.md](../../PARSING.md).
 
 **FC 에서 로그 받아오기**: [FETCHING.md](FETCHING.md) — QGC 없이 USB 만으로,
 MAVFTP 버스트로 7.6MB 를 18초에. `fcfetch.py` 사용.
@@ -66,17 +61,13 @@ MAVFTP 버스트로 7.6MB 를 18초에. `fcfetch.py` 사용.
 
 ## 의존성
 
-`pyulog`, `numpy`. 런처가 `$QGCLOG_PYTHON` → **리포의 `.venv/bin/python`** → `python3` 순으로 찾는다.
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install pyulog numpy
-```
-
-`.venv/` 는 `.gitignore` 에 있다. pip 이 없는 Ubuntu 라면 [PROCEDURE.md](../../PROCEDURE.md#2-0-분석-pc-준비-새-pc-최초-1회) 의 우회를 쓴다.
+`pyulog`, `numpy`. 런처가 `$QGCLOG_PYTHON` → **리포의 `.venv/bin/python`** → `python3` → `python` 순으로 찾는다.
+venv 만들기는 [PARSING.md](../../PARSING.md).
 
 ## 로그 디렉토리 탐색 순서
 
-`--dir` > `$QGC_LOG_DIR` > 리포의 `logs/` > `~/SHADE01/QGroundControl/Logs` > `./Logs`
+`--dir` > `$QGC_LOG_DIR` > 리포의 `logs/` > `~/SHADE01/logs` > `~/SHADE01/QGroundControl/Logs` >
+`~/QGroundControl/SHADE01/logs` > `~/QGroundControl/Logs` > `~/Documents/QGroundControl/Logs` > `./Logs`
 
 ## 분석 기록
 

@@ -240,40 +240,18 @@ lv = qgclog._log_level(m)        # 0~7 로 정규화해 준다
 🔴 **그래서 로그는 `logs/` 에 평면으로 쌓는다.** 날짜 하위폴더를 만들면
 `_repair()` 가 기증자를 못 찾는다.
 
-### ⚠️ "SD 는 배제됐다" 로 넘기지 마라 (2026-09-12 추가)
+### 미션 실패(`dataman timeout`)는 파싱 범위가 아니다
 
-아래 절이 "카드가 아니라 전송 경로" 라고 결론짓는데, **그 결론은 MAVFTP
-전송 손상에 한정된다.** FC 내부 SD 접근까지 정상이라는 뜻이 아니다.
+로그 파일과 무관하다. 원인은 부팅 후 USB 분리 — [OPERATIONS.md](OPERATIONS.md#미션-실패--usb-분리).
 
-2026-09-11 비행에서 미션 3회가 전부 이렇게 실패했다:
+### 전송 손상 — 받을 때마다 내용이 다르다
 
-```
-[dataman_client] timeout after 500 ms!
-[navigator] Waypoint could not be read.
-```
-
-`dataman` 은 미션을 저장하는 SD 영역이다. 전송이 아니라 **FC 가 자기
-카드를 읽다 실패한 것**이고, 같은 날 로그 하나도 전송 중 깨졌다.
-
-🔴 **이 문서를 읽고 "SD 문제는 이미 정리됐다" 고 넘긴 것이 실제로
-있었다.** 두 현상은 자리가 다르다 — 증상을 보고 어느 쪽인지 먼저 가려라.
-
-| 증상 | 어디 |
-|---|---|
-| 받은 파일이 매번 다르다 | MAVFTP **전송** (카드 정상) |
-| `dataman timeout` · 미션을 못 읽는다 | **FC 내부 SD 접근** |
-
-### 전송 손상 — SD 카드 탓이 아니다
-
-**받을 때마다 내용이 다르면 MAVFTP 전송 문제다.** 2026-09-06 에 "SD 카드를 교체해야
-한다"고 결론 냈는데 **틀렸다** (2026-09-09 정정). FC 가 낸 CRC 는 4회 전부 같았다 —
-카드는 일관된 데이터를 낸다. 손상은 512바이트 블록 단위로 전송 중에 생긴다.
+**받을 때마다 내용이 다르면 MAVFTP 전송 문제다.** 카드가 아니다. 손상은 512바이트
+블록 단위로 전송 중에 생긴다 — [원리](FLIGHT-SYNC.md#손상-원리--전송에서-생긴다).
 
 ```bash
 ./shade01 sync --verify     # 5회씩 받아 바이트 다수결. 시간 5배
 ```
-
-서로 다른 4회 시행이 바이트 단위로 같은 결과를 냈고, 복원본 CRC 가 FC 값과 일치했다.
 
 ---
 
@@ -296,14 +274,13 @@ lv = qgclog._log_level(m)        # 0~7 로 정규화해 준다
 
 ## 6. 스킬·명령을 실행할 때
 
-`shade01-log`·`shade01-sync`·`shade01-live` 는 전부 이 문서의 규칙 위에 있다.
+`shade01-log`·`shade01-sync` 는 전부 이 문서의 규칙 위에 있다.
 
 | 하려는 것 | 쓸 것 | 직접 하지 말 것 |
 |---|---|---|
 | 로그 분석 | `./shade01 log <N>` | `pyulog` 직접 호출 |
 | 로그 목록 | `./shade01 log list` | 디렉토리 직접 훑기 |
 | 웹 업로드 | `./shade01 sync` | 수동 scp |
-| 실시간 | `./shade01 live` | — |
 | 비행 전 점검 | `./shade01 test` | 파라미터 하나씩 읽기 |
 
 **도구가 실패하면 도구를 고쳐라.** 우회 스크립트를 새로 짜면 그 스크립트가
@@ -339,11 +316,40 @@ print('오류 있는 로그:', bad or '없음')"
 
 ---
 
+## 8. 분석 PC 준비 (새 PC 최초 1회)
+
+`./qgc` 는 `pyulog` + `numpy` 가 있는 인터프리터를 찾는다 — `$QGCLOG_PYTHON` → 리포 안
+`.venv/` → `python3` 순서. 없으면 **"pyulog/numpy 를 가진 python 을 못 찾았다"** 로 멈춘다.
+`.venv/` 는 `.gitignore` 로 제외돼 있다.
+
+Ubuntu 기본 python 은 `ensurepip` 가 빠져 있어 `python3 -m venv` 가 pip 없이 끝난다. 우회:
+
+```bash
+python3 -m venv --without-pip .venv
+curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
+.venv/bin/python /tmp/get-pip.py -q
+rm -f /tmp/get-pip.py
+.venv/bin/pip install pyulog numpy pymavlink pyserial
+```
+
+확인: `./qgc log list` 가 표를 뿌리면 된다. 디코딩률은
+`.venv/bin/python tools/qgclog/decode_rate.py logs` — 기준치 DATA 99.36%, 실패 0개
+(2026-08-31 자 21개). 크게 낮으면 패치가 안 걸린 것이다.
+
+## 9. 기록 — `flights/`
+
+`flights/<날짜>-<주제>.md` 로 남긴다. **`.ulg` 는 git 에 안 들어가므로**
+(`.gitignore` 의 `*.ulg`) 수치를 문서에 적는 것이 유일한 영구 기록이다.
+
+담을 것: 세션 목적 / 파일별 요약표(시간·고도·전류·소모) / 문제와 원인 / 다음 할 일.
+수치는 공중 구간·여러 편·편차와 함께 — [CLAUDE.md](CLAUDE.md#-값을-뽑을-때--실내-조회값과-실비행값을-섞지-마라).
+
+---
+
 ## 관련 문서
 
 | 파일 | 무엇 |
 |---|---|
-| [`PROCEDURE.md`](PROCEDURE.md) | 로그 수집 → 분석 → 기록 전체 절차 |
 | [`FLIGHT-SYNC.md`](FLIGHT-SYNC.md) | 전송 손상·`--verify` 상세 |
 | [`tools/qgclog/README.md`](tools/qgclog/README.md) | 분석기 임계값과 판정 |
 | [`web/README.md`](web/README.md) | 서버 캐시·배포 |

@@ -1,46 +1,10 @@
 # MFE-Striver Wing Terminal (FDZ Mini, 35cm) — 날개 배선보드
 
-Makeflyeasy(MFE)의 날개 전원/신호 분배 단자대. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [어댑터/에일러론 서보 캐빈](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)에 장착되어, 날개-동체 9+2 커넥터에서 들어온 전력/신호를 로터(VTOL 모터) 및 에일러론 서보로 분배하는 역할. 좌/우 날개에 각 1개씩, 보유 기체(PNP 옵션)에 **2개 포함**되어 있다.
+Makeflyeasy(MFE)의 날개 전원/신호 분배 단자대. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [어댑터/에일러론 서보 캐빈](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)에 장착되어, 날개-동체 9+2 커넥터에서 들어온 전력/신호를 로터(VTOL 모터) 및 에일러론 서보로 분배하는 역할. 좌/우 날개에 각 1개씩, 보유 2개 (PNP 동봉).
 
-- 제조사: Makeflyeasy (MFE)
-- 제품명: MFE-Striver Wing Terminal FDZ Mini 35cm
-- 모델: FDZ Mini
-- 판매처: UAV Marketplace (uavmodel.com 계열, 정식 드론 부품 판매처)
-- 범용 명칭: Drone Power Distribution Board / Drone Power Hub / Power Management Unit / **Wing Terminal**
-- 기체 문서상 기존 표기: "날개 터미널(커넥터)" — [구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list)에 "Wing terminal ×2"로 기재된 항목과 동일 부품으로 확인됨
-
-## 제품 소개 (원문 요약)
-
-배터리로부터 ESC, 비행제어기(FC), 기타 액세서리 등 각종 전자부품으로 전원을 효율적으로 분배해 안정적인 동작을 보장하는 것이 주 기능. FPV 드론, 레이싱 드론, 쿼드콥터, 멀티로터 등 컴팩트하고 효율적인 전원 분배가 필요한 다양한 DIY 드론 빌드에 적합.
-
-## 특징 (Features, 원문 요약)
-
-- 컴팩트한 35cm 길이 — 다양한 드론 통합에 활용 가능
-- 효율적인 전원 분배로 신뢰성 있는 드론 운용
-- 경량 설계로 비행 성능에 미치는 영향 최소화
-- 내구성 있는 구조로 장기간 비행 사용 가능
-- 정돈되고 안전한 부품 간 연결 지원
-- 다양한 드론 빌드 구성에 이상적
-- 전반적인 전원 관리 효율성 향상
-- 복잡한 드론 시스템의 배선을 단순화
-- 핵심 드론 부품으로의 전력 흐름 최적화
-- 안정적이고 일관된 비행에 필수적인 부품
-
-## 사양 (Technical Details, 원문)
-
-| 항목 | 값 |
-|---|---|
-| 모델 | FDZ Mini |
-| 길이 | 35cm |
-| 동봉 와이어 규격 | 14AWG 실리콘 와이어 |
-| 용도 | 드론 전원 분배 전용 설계 |
-| 재질 | 고품질 내구성 부품 |
-
-## 패키지 구성
-
-| 품목 | 수량 |
-|---|---|
-| MFE-Striver Wing Terminal FDZ Mini 35cm | 1 |
+- 제조사: Makeflyeasy (MFE), 모델 FDZ Mini (35cm)
+- 동봉 와이어: 14AWG 실리콘
+- [구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list)의 "Wing terminal ×2" 와 같은 부품
 
 ## 실물 사진 판독 (images/01-product-photo.png 기준)
 
@@ -81,7 +45,7 @@ GND│        ▯▯      ▯▯      ▯▯      ▯▯         │ GND
 
 - ~~두 보드가 서로 다른 기능의 별도 유닛인지~~ → **해소(2026-08-14)**: 확대 판독 결과 **동일 설계 보드 2장**(좌/우 날개용). 스크류터미널이 3개소/2개소로 달라 보인 것은 앞쪽 보드가 뒤쪽 보드를 가린 착시였고, 실제로는 **양쪽 모두 `−`/`+` 2개소**
 - ~~PWM/+5V/GND 순서 미확정~~ → **해소(2026-08-14)**: 좌·우 양측 실크에서 `PWM / +5V / GND` 순서 확인
-- 🔶 **채널 수 불일치 — S1~S4(4채널) vs 기체 문서 S1~S5(5채널)**: 본 사진에서는 상·하단 라벨 모두 **S1~S4 4채널만** 확인된다. [어댑터/에일러론 서보 캐빈 설명](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)의 "S1~S5" 표기는 재검토 필요 — 사진상 5번째 채널의 흔적은 없으므로 **기체 문서 쪽 표기 오류일 가능성이 높다.** 실물 확보 시 확정할 것
+- 🔶 **채널 수 불일치 — S1~S4(4채널) vs 기체 문서 S1~S5(5채널)**: 본 사진에서는 상·하단 라벨 모두 **S1~S4 4채널만** 확인된다. [어댑터/에일러론 서보 캐빈 설명](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)의 "S1~S5" 표기는 재검토 필요 — 사진상 5번째 채널의 흔적은 없으므로 **기체 문서 쪽 표기 오류일 가능성이 높다.**
 - **S1~S4 각 채널이 실제로 어느 부하에 대응하는지 미확인.** 날개 한쪽당 필요한 신호는 VTOL ESC 2개(전방/후방 로터) + 에일러론 서보 1개 = **3채널**이므로, 4채널 중 1채널이 예비이거나 에어스피드용일 가능성. [날개 커넥터 9핀 핀맵](../../../airframes/striver-mini-vtol/README.md#41-모드-배선-다이어그램-요약-참고용--pixsurvey-v3-fc-기준-pnp에는-fc-미포함)(좌: ESC A3/A2 + Servo M1, 우: ESC A1/A4 + Servo M5)과 S1~S4의 대응 관계를 실물에서 대조 필요
 - 좌측 3핀 커넥터 2개가 어느 채널에서 인출된 것인지 미확인
 - 보드 실크 리비전 문자열 전체 미판독 (`V1.2`로 보이는 부분만 확인)
@@ -90,7 +54,7 @@ GND│        ▯▯      ▯▯      ▯▯      ▯▯         │ GND
 
 | 항목 | 파일 | 비고 |
 |---|---|---|
-| 제품 사진 | [images/01-product-photo.png](images/01-product-photo.png) | UAV Marketplace 제품 페이지 캡처, 겹쳐진 2장 보드 구성 확인 가능 |
+| 제품 사진 | [images/01-product-photo.png](images/01-product-photo.png) | 겹쳐진 2장 보드 |
 
 ## 배선 방법 (Striver 기체 기준)
 
@@ -157,8 +121,7 @@ GND│        ▯▯      ▯▯      ▯▯      ▯▯         │ GND
 | 장착 위치 | [어댑터/에일러론 서보 캐빈](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양) (날개 중앙) |
 | 상류 연결 | [날개-동체 9+2 커넥터](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)를 통해 동체측 전력/신호를 수신 |
 | 하류 연결 | VTOL 로터([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md) + [MFE M4112 KV460](../../motors/mfe-m4112-kv460/README.md)), 에일러론 서보([MFE 3054](../../servos/mfe-s3054/README.md)) |
-| 구성표 표기 | "Wing terminal" ×2 — 전 옵션(PNP/PIX/PRO/CAN/IND) 공통 포함 |
 
 ## 보유 수량 (SHADE 기체)
 
-- PNP 옵션 기준 **2개 포함** (좌/우 날개 각 1개)
+- 2개 (좌/우 날개 각 1개)

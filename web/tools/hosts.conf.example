@@ -1,5 +1,5 @@
 # cp hosts.conf.example hosts.conf 후 채운다. hosts.conf 는 커밋하지 않는다
-# (리포가 public 이라 인프라 주소를 넣지 않는다).
+# (PC 마다 다른 로컬 설정).
 #
 # Tailscale 이름을 쓰면 IP 를 안 적어도 된다.
 

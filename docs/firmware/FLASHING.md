@@ -90,22 +90,28 @@ board_id 가 안 맞으면 업로더가 거부한다 — v6c 는 **56** 이다.
 
 ## 5. 파라미터 복원
 
-부팅을 기다린 뒤(약 20초) QGC 로 복원한다.
+부팅을 기다린 뒤(약 20초) 복원한다. 둘 중 하나:
+
+**QGC 직결** — 브리지를 멈춘 채로 한다 (QGC 가 USB 를 잡는다):
 
 ```
 QGC → Vehicle Setup → Parameters → Tools → Load from file
   params/px4_params_<날짜>-preflash.params
 ```
 
-QGC 가 없으면 스크립트로도 된다:
+**스크립트** — `param_restore.py`·`param_backup.py` 는 기본이 브리지(`udpout:127.0.0.1:14550`)라
+**브리지를 먼저 되살린다** (QGC 를 썼으면 닫은 뒤):
 
 ```bash
+ssh rim3@rim3 'systemctl --user start shade-bridge.service'
 .venv/bin/python tools/fc/param_restore.py params/px4_params_<날짜>-preflash.params
 ```
 
 🔴 **복원 뒤 저장하고 재부팅한다.** 저장을 안 하면 사라진다.
 
 ## 6. 되읽기 대조 — 복원이 실제로 됐는지
+
+브리지가 떠 있어야 한다 (5절).
 
 ```bash
 .venv/bin/python tools/fc/param_backup.py /tmp/after.params
@@ -119,7 +125,7 @@ diff <(grep -P "^1\t1\t" params/px4_params_<날짜>-preflash.params | cut -f3,4 
 ## 7. 판정
 
 ```bash
-ssh rim3@rim3 'systemctl --user start shade-bridge.service'
+ssh rim3@rim3 'systemctl --user start shade-bridge.service'   # 이미 떠 있으면 그대로
 ./shade01 test
 ```
 
@@ -166,12 +172,12 @@ logger off
 tools/qgclog/fcfetch.py get /fs/microsd/log/<날짜>/<이름>.ulg logs/<날짜>_<이름>.ulg
 ```
 
-⚠️ **실내에서 통과했다고 고쳐진 것이 아니다.** 9/11 실패는 야외에서만 났고,
-실내에서는 부하 조건이 재현되지 않는다 (미션 재검증 10회·재업로드 5회 전부 성공).
+⚠️ **미션 실패(dataman 타임아웃)의 원인은 부팅 후 USB 분리다** — USB 를 뺐으면 배터리로
+재부팅한 뒤 미션을 건다 ([OPERATIONS.md](../../OPERATIONS.md#미션-실패--usb-분리)).
 
-## 9. 🔴 최종 검증은 야외뿐이다
+## 9. 미션 확인
 
-배터리를 물리고 실제로 미션을 걸어야 판정된다. 볼 것:
+미션을 걸어 본다. 볼 것:
 
 | | 정상 | 실패 |
 |---|---|---|

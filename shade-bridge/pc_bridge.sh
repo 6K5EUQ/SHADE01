@@ -15,7 +15,7 @@ set -u
 #    (시간당 ~670 MB)를 먹었다. 웹(shade01.shade-signals.com)이 보는 창이고,
 #    QGC 는 rim3 에서 직접 본다.
 TARGETS=(
-  127.0.0.1:14551        # 이 PC 의 라이브 트래킹 (./qgc live on 14551) → livepush → 웹
+  127.0.0.1:14551        # 이 PC 의 라이브 트래킹 (shade-live) → livepush → 웹
 )
 
 # 왜 14550 이 아니라 14551 인가 — 브리지 자신이 14550 을 쥔다 (rim3 에서 실제로 그랬다).

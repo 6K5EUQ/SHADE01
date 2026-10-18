@@ -38,10 +38,6 @@ import time
 #
 # (기대값, 판정등급, 왜)  — 등급: 'blk' 진행불가 / 'warn' 확인필요
 EXPECT = {
-    # 🟡 천이 — 수동만 열려 있다 (2026-09-17). SD 스위치(CH7)로 조종자가 건다.
-    #    🔴 자동 천이를 막는 것은 이 값이 아니라 **미션 이착륙 22/21** 이다
-    #       (84 는 스위치를 안 거친다 — 아래 미션 점검 참조).
-    'RC_MAP_TRANS_SW': (7, 'warn', 'SD 스위치(CH7) 천이. 0 이면 수동 천이가 막힌 것이다'),
     'VT_ELEV_MC_LOCK': (1, 'blk', 'MC 구간에서 제어면이 안 잠기면 천이 자세가 섞인다'),
     # 문턱을 10 → 14 로 올려 뒀다 (FC_CHANGELOG 2026-09-17). 영점은 2026-10-13 에 판정됐다 —
     # 지금 14 는 배율(ASPD_SCALE_1) 미학습 여유다. 되돌릴지는 별도 결정.
@@ -69,22 +65,22 @@ EXPECT = {
     # 링크
     'MAV_0_RATE':      (1400, 'warn', 'MAV_0_FORWARD=0 으로 "Sensor lost" 를 잡은 뒤 재배분 (9/9 14:20)'),
     'MAV_0_FORWARD':   (0, 'warn', '1 이면 USB 브리지 트래픽이 조종기 링크로 넘어가 센서가 죽는다 (9/9 13:10)'),
-    'COM_RC_LOSS_T':   (1.0, 'warn', 'RC 상실 판정 1초 (config/SETTINGS.md)'),
+    'COM_RC_LOSS_T':   (1.0, 'warn', 'RC 상실 판정 1초'),
 
     # 🔴 배터리 저전압 대응. 이 값들이 어긋나면 "알아서 돌아온다" 가 거짓이 된다.
-    #    근거: config/SETTINGS.md 「전원」·docs/emergency/03-emergency.md
+    #    근거: FC_CHANGELOG.md
     'COM_LOW_BAT_ACT': (3, 'blk', '저전압 시 RTL 이어야 한다. 0 이면 경고만 하고 계속 난다'),
-    'BAT_LOW_THR':     (0.15, 'warn', '잔량 15% 경고 (SETTINGS.md 전원)'),
+    'BAT_LOW_THR':     (0.15, 'warn', '잔량 15% 경고'),
     'BAT_CRIT_THR':    (0.07, 'warn', '잔량 7% 위험'),
     'BAT_EMERGEN_THR': (0.05, 'warn', '잔량 5% 비상 — 즉시 착륙'),
     'BAT1_CAPACITY':   (16000, 'warn', '16000 mAh. 틀리면 잔량 %가 통째로 어긋난다'),
     'BAT1_V_CHARGED':  (4.2, 'warn', '셀 만충 전압'),
     'BAT1_V_EMPTY':    (3.6, 'warn', '셀 공전압'),
-    'CBRK_SUPPLY_CHK': (0, 'warn', '0 = 공급 검사 켜짐 (SETTINGS.md). 풀면 전원 이상을 못 잡는다'),
+    'CBRK_SUPPLY_CHK': (0, 'warn', '0 = 공급 검사 켜짐. 풀면 전원 이상을 못 잡는다'),
 
     # 착륙·arm. 지상 시험용으로 바꿔 둔 것이 남아 있기 쉬운 자리다.
-    'COM_DISARM_LAND': (2.0, 'warn', '착륙 2초 뒤 자동 disarm (SETTINGS.md)'),
-    'COM_ARM_MAG_ANG': (60, 'warn', '지자기 편차 허용각 60° (SETTINGS.md)'),
+    'COM_DISARM_LAND': (2.0, 'warn', '착륙 2초 뒤 자동 disarm'),
+    'COM_ARM_MAG_ANG': (60, 'warn', '지자기 편차 허용각 60°'),
     'SENS_BOARD_ROT':  (0, 'blk', 'FC 장착 방향. 틀리면 자세가 통째로 뒤집힌다'),
 
     # 쿼드 기동 한계. 넘으면 이 기체가 실측으로 겪어 본 적 없는 영역이다.
@@ -126,9 +122,8 @@ INFORM = {
     'COM_ARM_WO_GPS':  '1 이어도 Position·Mission 은 자체 검사가 막는다',
     'MIS_TAKEOFF_ALT': '미션 이륙 고도',
     'NAV_FORCE_VT':    '기체가 이미 FW 일 때만 동작한다 — 84 를 막지 못한다',
-    'COM_DISARM_PRFLT': '🟡 arm 후 이륙 안 하면 자동 disarm 까지의 초. '
-                        'SETTINGS.md 가 지상테스트용 변경분으로 표시해 둔 값이다',
-    'COM_PREARM_MODE': '🟡 동상 — SETTINGS.md 원복 확인 대상',
+    'COM_DISARM_PRFLT': 'arm 후 이륙 안 하면 자동 disarm 까지의 초',
+    'COM_PREARM_MODE': '사전 arm 모드',
     'SDLOG_MODE':      '로깅 시점. 0=arm 부터 / -1=끔 / 1=부팅부터. '
                        '이 리포는 로그가 유일한 영구 기록이다',
     'SDLOG_PROFILE':   '로그에 담는 항목 묶음',
@@ -162,7 +157,7 @@ CMD_NAME = {16: 'WAYPOINT', 20: 'RTL', 21: 'LAND', 22: 'TAKEOFF',
             84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 189: 'DO_LAND_START'}
 FW_MISSION_CMDS = {84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 3000: 'DO_VTOL_TRANSITION'}
 
-ALL_PARAMS = (list(EXPECT) + list(MUST_BE_MAPPED) + list(INFORM)
+ALL_PARAMS = (['RC_MAP_TRANS_SW'] + list(EXPECT) + list(MUST_BE_MAPPED) + list(INFORM)
               + list(CBRK_OPEN) + FLTMODE_PARAMS)
 
 
@@ -619,6 +614,13 @@ def check_params(r, p):
         'RTL_TYPE': 'failsafe', 'NAV_MC_ALT_RAD': '항법·미션',
         'MIS_DIST_1WP': '항법·미션', 'EKF2_HGT_REF': 'GPS·추정',
     }
+
+    # 천이 스위치 — 판정 없이 값만 낸다. 0 이면 조종기 스위치를 켜도 FC 가 천이하지 않는다.
+    #   🔴 자동 천이를 막는 것은 이 값이 아니라 **미션 이착륙 22/21** 이다 (아래 미션 점검).
+    r.group = '쿼드 전용 잠금'
+    if 'RC_MAP_TRANS_SW' in p:
+        ch = int(p['RC_MAP_TRANS_SW'])
+        r.add('info', 'RC_MAP_TRANS_SW', '막힘 (0)' if ch == 0 else 'CH%d 로 천이' % ch)
 
     # 기대값 대조
     for name, (want, level, why) in EXPECT.items():

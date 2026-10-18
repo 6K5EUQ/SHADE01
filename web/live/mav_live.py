@@ -53,7 +53,7 @@ try:
     from pymavlink.dialects.v20 import common as mavlink2
 except ImportError:
     sys.exit("pymavlink 이 없다. .venv/bin/python 으로 돌려라 "
-             "(PROCEDURE.md '분석 PC 준비').")
+             "(PARSING.md).")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(HERE, 'public')
@@ -160,7 +160,7 @@ CHUNK_TIMEOUT = 2.0
 
 # 실시간 기록물이 쌓이는 곳. `.ulg` 와 섞이지 않게 하위 폴더를 쓴다 —
 # qgclog 의 `_repair()` 가 형제 로그를 기증자로 찾으므로 `logs/` 평면에
-# tlog 를 끼워 넣으면 안 된다 (PROCEDURE.md "평면으로 쌓는다").
+# tlog 를 끼워 넣으면 안 된다 (PARSING.md).
 LIVE_DIR = os.environ.get(
     'LIVE_TLOG_DIR', os.path.join(HERE, '..', '..', 'logs', 'live'))
 

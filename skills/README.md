@@ -9,7 +9,7 @@
 |---|---|
 | [shade01-test](shade01-test/SKILL.md) | **비행 전** — FC·미션·GPS·전원·failsafe 를 한 번에 읽고 GO / NO-GO. `./shade01 test` (읽기 전용, 3~7초) |
 | [shade01-log](shade01-log/SKILL.md) | **끝난 비행** — PX4 로그(.ulg) 목록·분석. `./qgc log list`, `./qgc log <번호>` |
-| [shade01-live](shade01-live/SKILL.md) | **지금 이 순간** — 실시간 트래킹 켜기·끄기·진단. `./qgc live on\|off\|status` |
+| [shade01-live](shade01-live/SKILL.md) | **지금 이 순간** — rim3 트래커(`localhost:4400`) 상태 읽기·링크 진단 (읽기 전용) |
 | [shade01-sync](shade01-sync/SKILL.md) | **비행 직후** — FC 로그를 받아 웹에 올린다. `./qgc sync` |
 
 ## 설치
@@ -55,13 +55,6 @@ ssh ku@100.99.120.110 'cd ~/SHADE01 && git pull && \
     ln -sfn ~/SHADE01/skills/$s ~/.claude/skills/$s; done'
 ```
 
-| PC | 상태 (2026-09-06) |
-|---|---|
-| `rim3` | ✅ 반영 |
-| `ku` | ✅ 반영 |
-| `rim` | 🟡 **수동 갱신 전용** (2026-09-10 결정) — 배포·scp 대상 아님. 그 PC 에서 `git pull` |
-| `gram` | ✅ `ssh dsa@100.99.245.29` 로 들어간다 (2026-09-06). 꺼져 있으면 당연히 안 붙는다 |
-
 **정본은 이 리포다.** `~/.claude/skills/` 에 사본을 두면 두 곳이 갈라진다 —
 기체 문서·임계값과 함께 버전 관리되어야 하므로 여기가 맞는 위치다.
 
@@ -71,7 +64,7 @@ ssh ku@100.99.120.110 'cd ~/SHADE01 && git pull && \
 45A 는 [PM08 의 XT90 병목](../components/power/holybro-pm08-can/README.md#-전류-용량-주의)에서 온 값이고,
 다른 기체에서는 틀린 값이다. 스킬과 기체 문서가 같이 움직여야 한다.
 
-`shade01-live` 도 마찬가지다 — PC 별 UDP 포트(`rim3`·`rim` 이 14551 인 이유), 상행이
+`shade01-live` 도 마찬가지다 — 트래커 포트(USB 14551 · ELRS 14552), 상행이
 막혀 있다는 보장, NaN 함정이 전부 이 리포의 구현에 묶여 있다.
 
 `shade01-sync` 의 1MB 크기 문턱과 재연결 7.7초는 **이 FC 의 MAVFTP 실측치**다

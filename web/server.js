@@ -716,7 +716,7 @@ async function main() {
     log(`python ${v} (${PY}) — pyulog·numpy OK`);
   } catch (e) {
     console.error(`파이썬을 못 쓴다: ${PY}\n  ${e.message}\n` +
-      '  venv 를 만들어라 — PROCEDURE.md "2-0 분석 PC 준비" 참조');
+      '  venv 를 만들어라 — PARSING.md 참조');
     process.exit(1);
   }
 

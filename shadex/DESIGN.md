@@ -1,172 +1,125 @@
-# SHADEX — SHADE01 데스크톱 지상국 앱 설계
+# SHADEX — 설계
 
-## Context
+SHADE01 데스크톱 지상국 앱. 실행·CLI 는 [README.md](README.md). **하트비트·포트표·백팩의 정본은 이 문서다.**
 
-지금 지상 화면은 웹(shade01.shade-signals.com)이다. 데이터는 FC → rim3 → 랩서버를 거치는 **한 방향 읽기 전용** 이라
-미션 웨이포인트를 볼 수도, 올릴 수도 없다. 그래서 현장에서는 아직 QGC 가 필요하다.
+- 웹(shade01.shade-signals.com)은 **읽기 전용**이다. 제어(미션 업로드·RTL)는 SHADEX 앱만 한다.
+- 화면은 웹과 같은 콕핏(`web/public/cockpit.*`)이고 `?app=1` 일 때만 미션 편집·공유·하트비트·로그 업로드가 켜진다.
+  미션 탭은 웹에도 있지만 보기만 한다.
+- rim3 앱(master)이 기체와 붙는다. ku·gram 앱(remote)은 같은 화면에서 rim3 백엔드를 거친다 — [README](README.md#kugram-원격-앱).
 
-목표는 **QGC 를 대체하는 리눅스 데스크톱 앱 SHADEX** 다.
-- rim3 에 설치하고 BEWEX 처럼 아이콘으로 실행한다. 인터넷 없이 로컬에서 지연 없이 돈다.
-- 화면은 지금 웹 콕핏과 같고 **미션 탭**을 더한다. 미션 탭에서는 웨이포인트 보기·지도 편집·업로드를 한다.
-- 웹은 로그 분석·비행 후 보기와, 원할 때 켜는 실시간 공유로 남는다.
-
-**사용자 결정 (2026-10-15)**
-
-| 항목 | 결정 |
+| 항목 | 결정 (2026-10-15) |
 |---|---|
-| 스택 | Electron (BEWEX 방식) + 로컬 Python 백엔드 |
-| 연결 | ELRS 백팩 WiFi · FC USB(브리지) · Pi 컴패니언(GPS2 UART) |
-| 1차 범위 | 보기 + 미션. 모드·시동·파라미터 쓰기는 다음 단계 |
+| 스택 | Electron + 로컬 Python 백엔드 |
+| 연결 | FC USB(브리지) · ELRS 백팩 WiFi. Pi 컴패니언은 자리만 (raspb1 은 2026-09-10 사망) |
 | 업로드 | **시동 꺼짐에서만** (어느 링크든) |
-| 편집 | 지도 편집까지 (점 추가·이동·삭제, 고도·호버시간, `missions/NN-*.plan` 저장) |
-| 오프라인 지도 | 비행장 미리 저장 + 본 만큼 자동 캐시 |
-| 웹 공유 | 앱의 버튼으로 켜고 끔 |
 | 기록 | 업로드하면 `FC_CHANGELOG.md` 자동 기록 + 커밋. 푸시는 인터넷 될 때 |
-| QGC | 평소 끔. 필요할 때만 켬 (아래 「QGC 와 하트비트」) |
-| 대상 | SHADE01 만, rim3 에만 설치 |
-| 이름 | SHADEX |
+| QGC | 평소 끔. 필요할 때만 shadex-link 포트로 붙는다 |
 
-## QGC 와 하트비트 — 조사 결과 (PX4 소스)
+## 하트비트
 
-- PX4 는 **`MAV_TYPE_GCS` 하트비트가 하나라도 오면** 지상국이 연결된 것으로 본다. QGC 일 필요가 없다
-  (`mavlink_receiver.cpp:2154-2164`).
-- 부팅 직후에는 「지상국 끊김」 상태다(`Commander.cpp:708`). `NAV_DLL_ACT=2` 라 **GCS 하트비트가 없으면 시동이 거부된다**
-  (`rcAndDataLinkCheck.cpp:80-97`, "Preflight Fail: No connection to the GCS").
-- 하트비트를 한 번 받은 뒤 `COM_DL_LOSS_T=10` 초 끊기면 **RTL** 이 걸린다(`Commander.cpp:2847-2852`).
-- 지금은 `backpack_poke.py` 가 **백팩 WiFi 에 붙었을 때만** GCS 하트비트를 1 Hz 로 보내 이 조건을 채운다. USB 직결로는 안 보낸다.
-- **결론**: QGC 를 평소 꺼도 된다. **GCS 하트비트는 SHADEX 앱이 보낸다** (사용자 결정 2026-10-15).
-  1. 앱이 켜져 있으면 **활성 링크 전부(USB·ELRS·Pi)** 로 1 Hz 를 보낸다. 앱이 꺼지면 아무도 안 보낸다.
-  2. 그래서 **앱이 꺼진 채로는 시동이 안 걸리고**, 비행 중 앱이 꺼지거나 멈추면 **10초 뒤 RTL** 이다.
-     비가시권 비행에서 지상국이 죽은 것을 비상으로 다루는 의도된 동작이다.
-  3. 창이 멈춰도 하트비트가 계속 나가면 안 된다. 창이 백엔드에 1초마다 신호를 보내고, 3초 끊기면 백엔드가 하트비트를 멈춘다.
-  4. 백팩은 「먼저 말을 건 지상국」에게만 텔레메트리를 준다. QGC 를 켤 때는 백팩에 직접 붙지 말고
-     링크 서비스가 여는 로컬 포트로 붙어야 한다. 미션 송수신은 한 번에 하나만 하도록 링크 서비스가 막는다.
-     QGC 도 GCS 하트비트를 보내므로, QGC 만 켜 둔 상태에서도 시동·비행은 된다.
+PX4 근거 (소스):
 
-## 구조
+- `MAV_TYPE_GCS` 하트비트가 하나라도 오면 지상국이 연결된 것으로 본다 — QGC 일 필요가 없다 (`mavlink_receiver.cpp` `handle_message_heartbeat`).
+- `NAV_DLL_ACT=2` 라 **GCS 하트비트가 없으면 시동이 거부된다** ("Preflight Fail: No connection to the GCS").
+- 한 번 받은 뒤 `COM_DL_LOSS_T=10` 초 끊기면 **RTL**.
+
+그래서:
+
+1. **GCS 하트비트는 rim3 SHADEX 앱만 보낸다.** 백엔드가 `127.0.0.1:14561`(shadex-link 상행)로 1 Hz
+   `HEARTBEAT(type=GCS, sysid 255 / comp 190)` 를 보내고, shadex-link 가 **활성 링크 전부**(USB·ELRS)로 내보낸다.
+2. 창이 `POST /api/alive` 를 1초마다 보내고, 3초 끊기면 백엔드가 하트비트를 멈춘다. 창이 멈추거나 백엔드가 죽어도 멈춘다.
+3. **앱이 꺼진 채로는 시동이 안 걸리고**, 비행 중 앱이 꺼지면 **약 10초 뒤 RTL** 이다 — 비가시권 비행을 위한 의도된 동작이다.
+   ARM 중에 창을 닫으려 하면 확인창이 뜬다.
+4. ku·gram 원격 앱은 하트비트와 무관하다 (`alive` 를 rim3 가 거부한다).
+5. shadex-link 는 GCS 하트비트를 보내지 않는다. QGC 를 켜면 QGC 도 GCS 하트비트를 보낸다.
+
+## 구조와 포트표
 
 ```
- FC ─USB─ mav_bridge (그대로) ─UDP 14551──────────────► mav_live 트래커 (USB 포트) ─► livepush(버튼) ─► 웹
-  │                         └─UDP 14550 (피어)──┐
-  └─ELRS─ 백팩 10.0.0.1 ─────────────────────► shadex-link  ─UDP 14552──► mav_live 트래커 (ELRS 포트)
-  └─GPS2─ Pi ──(UDP, 나중)───────────────────►  (항상 켜짐)  ─127.0.0.1:14560 ◄─► SHADEX 백엔드 (읽기·쓰기)
-                                                            ─127.0.0.1:14570 ◄─► QGC (원할 때만)
- SHADEX 앱 = Electron 창 ── http://127.0.0.1:4500 ── SHADEX 백엔드 (Python)
-                                 ├─ 텔레메트리: 트래커 /api/state 를 그대로 씀 (localhost:4400)
-                                 ├─ 미션: 다운로드·검사·업로드·되읽기 (shadex-link 경유)
-                                 ├─ 지도 타일: 디스크 캐시 프록시 /tiles/{z}/{x}/{y}
-                                 └─ 점검·기록·공유 버튼
+ FC ─USB─ mav_bridge 127.0.0.1:14550 ─► 트래커 127.0.0.1:14551 (USB) ─► livepush(「공유」) ─► 웹
+              ▲                                  ▲
+              │                                  └ 127.0.0.1:14552 (ELRS) ◄─┐
+ FC ─ELRS─ 백팩 10.0.0.1 ◄──────────────────────────────────────── shadex-link (항상 켜짐)
+                                                                    ├─► 127.0.0.1:14560 ─► SHADEX 백엔드
+                                                                    │   ◄─ 127.0.0.1:14561 (상행)
+                                                                    └─► 127.0.0.1:14570 ─► QGC (원할 때만)
+                                                                        ◄─ 127.0.0.1:14571 (상행)
+ SHADEX 앱 (Electron) ── http://127.0.0.1:4500 ── SHADEX 백엔드 (Python)
 ```
 
-### 1. `shadex-link` — 링크 서비스 (항상 켜짐, systemd user)
-
-`backpack_poke.py` 를 대체한다. 새 파일 `shadex/link/shadex_link.py`.
-- 🔴 **이 서비스는 GCS 하트비트를 보내지 않는다.** GCS 하트비트는 앱만 보낸다 (위 「QGC 와 하트비트」).
-- **ELRS**: 백팩 AP 에 붙으면 `10.0.0.x:14550` 을 잡는다. 백팩이 텔레메트리를 주도록 1 Hz 로 「깨우기」 패킷을 보낸다.
-  이 패킷은 PX4 가 지상국으로 세지 않는 것이어야 한다. 후보는 `MAV_TYPE_GCS` 가 아닌 하트비트나 MAVLink 가 아닌 바이트다.
-  P0 에서 실기로 고른다. 기준은 두 가지다: 백팩이 텔레메트리를 주는가, FC 가 지상국 연결로 안 보는가(`gcs_connection_lost` 유지).
-  포트 탐색은 `backpack_poke.py` 의 `_ap_up`·`/mavlink` 조회를 옮겨 쓴다.
-- **USB**: 브리지 `udpout:100.117.47.105:14550` 에 피어로 붙는다. 브리지가 피어를 등록하는 데도 같은 「깨우기」 패킷을 쓴다.
-  브리지 → 트래커(14551)는 지금 그대로 둔다.
-- **Pi**: 나중에 Pi 가 GPS2 UART 를 UDP 로 내보내면 같은 방식의 링크 하나로 추가한다 (1차 범위 밖, 자리만 만든다).
-- **배분**: 링크에서 받은 바이트를 그대로 트래커(ELRS → 14552), SHADEX 백엔드(14560), QGC(14570)로 보낸다.
-  트래커 쪽은 지금처럼 읽기 전용이다.
-- **상행**: 14560·14570 에서 온 것만 활성 링크로 보낸다.
-  - **미션 잠금**: `MISSION_COUNT`·`MISSION_REQUEST_LIST` 를 본 클라이언트가 전송을 끝내거나(ACK) 10초 지날 때까지,
-    다른 클라이언트의 `MISSION_*` 는 버리고 로그를 남긴다.
-  - 클라이언트(앱·QGC)의 하트비트는 **활성 링크 전부**로 그대로 내보낸다. 그래서 앱 하트비트가 USB·ELRS 양쪽으로 간다.
-  - RTL 명령(`COMMAND_LONG` `MAV_CMD_NAV_RETURN_TO_LAUNCH`)도 **활성 링크 전부**로 간다. 하행이 끊기면 선택 링크가 없어져 다른 명령은 버려지지만, RTL 은 살아 있을 수 있는 상행으로 나가야 한다 (2026-10-17).
-    하행 두절 = 자동 RTL 없음. 앱의 LINK LOST 화면에서 「RTL」→「RTL 실행」 두 번 눌러야 나가고, 응답을 못 보니 3초 동안 6번 되풀이한다. 상행 두절은 FC 가 `NAV_DLL_ACT=2` 로 10초 뒤 RTL.
-- **mav_live 변경 (작게)**: `Listeners` 의 백팩 자동 바인딩을 끈다. 경로 구분(`_link_kind`)을 송신 IP 대신
-  **받은 포트**로 한다 (14551 = USB, 14552 = ELRS). 웹·livepush 흐름은 그대로다.
-
-### 2. SHADEX 백엔드 (Python, 앱이 띄움, `127.0.0.1:4500` 만 바인딩)
-
-새 디렉토리 `shadex/backend/`. 표준 라이브러리 http.server 와 pymavlink(`.venv`)를 쓴다.
-- **정적 파일**: `web/public` 을 그대로 서빙한다 (cockpit.html·js·vendor·model).
-- **GCS 하트비트**: shadex-link(14560)로 1 Hz `HEARTBEAT(type=GCS, sysid 255)` 를 보낸다.
-  창이 `POST /api/alive` 를 1초마다 보내고, 3초 끊기면 하트비트를 멈춘다. 백엔드가 죽어도 당연히 멈춘다.
-  화면 상단에 「지상국 하트비트 송신 중」 상태를 점(녹색)으로 표시한다.
-- **텔레메트리**: `/api/live/state`·`/api/playback/*` 를 트래커(localhost:4400)로 프록시한다. 파싱을 다시 만들지 않는다.
-  트래커에 `MISSION_CURRENT` 의 `total`·`mission_state`·`mission_mode` 를 더해 `d.wp_total`·`d.mis_state` 로 낸다.
-- **미션 API**
-  - `GET /api/mission`: FC 에서 다운로드한다 (shadex-link 14560 경유, 출처 sysid 250 / comp 190).
-  - `POST /api/mission/check`: `.plan` 검사만 한다.
-  - `POST /api/mission/upload`: ARM 이면 거부한다. 검사 → 업로드 → 되읽기 대조 → 기록 순서로 한다.
-  - `GET /api/missions`·`POST /api/missions/save`: `missions/NN-*.plan` 목록·저장. 번호는 자동으로 붙인다.
-- **미션 로직은 재사용**한다. `tools/fc/mission_push.py` 의 `check`·`load_plan`·`upload`·`download`·`compare`·
-  `to_plan`·pymavlink 패치를 `tools/fc/missionlib.py` 로 떼어 낸다. 연결은 하트비트를 먼저 쏘는 UDP 를 지원한다
-  (`preflight.py connect()` 방식). `mission_push.py` 는 그 라이브러리를 부르게 바꾼다 (CLI 동작은 같다).
-  ELRS 에서는 항목 간 타임아웃을 늘리고 재요청을 넣는다.
-- **자동 기록**: 업로드에 성공하면 이렇게 한다.
-  1. 업로드 직전에 `backup` 으로 FC 의 이전 미션을 받아 둔다.
-  2. `FC_CHANGELOG.md` 표 맨 위에 KST·`rim3`·링크(ELRS/USB/Pi)·`.plan` 이름·이전 → 이후 항목 수를 한 줄 적는다.
-  3. `git commit` 한다 (`fc: mission upload <파일>`).
-  4. 인터넷이 될 때 `git push` 를 재시도한다. 앱 상단에 「푸시 대기 n」 을 표시한다.
-- **점검**: `POST /api/preflight/stream` 은 `tools/preflight/preflight.py --stream` 을 직접 실행한다. 로컬에선 비밀번호가 없다.
-- **공유 버튼**: `POST /api/share {on}` 은 `systemctl --user start|stop shade-livepush` 를 실행한다. 상태는 `GET /api/share` → `{on}`.
-- **지도 타일**: `/tiles/{z}/{x}/{y}` 는 `~/.cache/shadex/tiles` 를 먼저 보고, 없으면 arcgis 에서 받아 저장한다.
-  `shadex/tools/prefetch_tiles.py --lat --lon --radius 2km --zoom 14-19` 로 비행장을 미리 저장한다
-  (기본값: 이륙점 35.1811, 128.5538).
-
-### 3. Electron 셸 (`shadex/app/`)
-
-BEWEX 패턴을 그대로 따른다 (`~/BEWEX/scripts/bewe-run.sh`, `install-desktop.sh`).
-- `main.js`: 백엔드(`.venv/bin/python shadex/backend/server.py`)를 자식으로 띄운다. 준비되면
-  `http://127.0.0.1:4500/cockpit?app=1` 창을 연다. 창을 닫으면 백엔드도 끈다. 그러면 하트비트가 멈춘다.
-  비행 중(ARM)에 창을 닫으려 하면 「닫으면 10초 뒤 RTL」 확인창을 띄운다.
-- `scripts/shadex-run.sh`: nvm 으로 node 를 찾고, 필요하면 `npm ci` 를 한 뒤 electron 을 실행한다.
-  소스에서 바로 돌아서 `git pull` 이 곧 업데이트다.
-- `scripts/install-desktop.sh`: `~/.local/share/applications/shadex.desktop` 과 아이콘·바탕화면 사본을 만든다.
-
-### 4. 화면 (cockpit.html / cockpit.js — 웹과 같은 파일)
-
-- **앱 모드** (`?app=1`)에서만 상단 탭에 「미션」(`data-t="mis"`)과 「공유」 토글이 보인다. 웹 화면은 바뀌지 않는다.
-- **미션 탭**
-  - 지도(Leaflet, 앱 모드에선 `/tiles` 를 씀) 위에 웨이포인트·경로를 그린다. 현재 항목(`wp_seq`)을 강조한다.
-  - 상태는 「미션 2/3 · 진행 중」 처럼 한 줄로 보인다.
-  - 편집: 지도를 클릭해 점 추가, 드래그로 이동, 우클릭으로 삭제. 항목 표에서 명령(22/16/19/21만)·고도·호버초를 고친다.
-  - 버튼 3개: 「FC 에서 읽기」, 「파일」(열기/저장), 「업로드」.
-  - 업로드는 시동 중이면 회색이다. 누르면 확인창이 뜬다 (항목 수·링크·검사 결과). 끝나면 되읽기 대조 결과를 보여준다.
-  - 금지 명령(84·85·3000)은 메뉴에 없다. 불러온 파일에 있으면 업로드를 막는다.
-- **로컬에서 깨진 것 고침**: `loadRec` 이 `{logs:[]}` 형태도 받게 한다(`cockpit.js:1835`). 점검 탭은 백엔드 엔드포인트로 동작한다.
-- 지도·공간 뷰의 타일 URL(`cockpit.js:982`, `:1359`)은 앱 모드면 `/tiles/...` 로 바꾼다.
-- 미리보기 이미지를 먼저 보여주고 확인받은 뒤 만든다 (`preview-before-build`).
-
-## 단계 (각 단계마다 확인 후 다음)
-
-| 단계 | 내용 | 끝났다는 기준 |
+| 포트 | 누가 듣나 | 무엇 |
 |---|---|---|
-| P0 | `shadex-link` + mav_live 포트 구분, `backpack_poke` 퇴역, 「깨우기」 패킷 선정 | 백팩·USB 모두 트래커·웹이 지금과 같다. 앱이 없을 때 FC 는 지상국 끊김(`gcs_connection_lost=1`)이다 |
-| P1 | Electron 셸 + 백엔드(GCS 하트비트 포함) + 로컬 기록·점검·타일 캐시·공유 버튼 | 인터넷 끊고 아이콘으로 실행하면 3D·지도·점검이 뜬다. 앱을 켜면 지상국 연결, 끄면 10초 뒤 끊김 |
-| P2 | 미션 보기 (다운로드·지도 표시·진행 상태) | FC 의 02 미션 3항목이 지도에 보이고 진행 표시가 맞다 |
-| P3 | 미션 편집·업로드·자동 기록 | 시동 꺼짐에서 USB·ELRS 로 업로드, 되읽기 일치, FC_CHANGELOG 행·커밋이 생긴다 |
+| `127.0.0.1:14550` | 브리지 | FC USB 시리얼 ↔ UDP. shadex-link 가 피어로 붙는다 |
+| `127.0.0.1:14551` | 트래커 | 브리지 하행 (USB). 이 포트의 상행은 브리지가 버린다 |
+| `127.0.0.1:14552` | 트래커 | shadex-link 가 넘기는 ELRS 하행 |
+| `127.0.0.1:14560` | SHADEX 백엔드 | shadex-link 하행 (미션 응답 등) |
+| `127.0.0.1:14561` | shadex-link | 백엔드 상행 (하트비트·RTL·미션) |
+| `127.0.0.1:14570` | QGC | shadex-link 하행 |
+| `127.0.0.1:14571` | shadex-link | QGC 상행 |
+| `127.0.0.1:4400` | 트래커 | `/api/state`·`/api/playback/*` |
+| `127.0.0.1:4500` | SHADEX 백엔드 | 앱 화면·API. rim3 은 Tailscale `100.117.47.105:4500` 도 연다 (ku·gram 만 받는다) |
+| `127.0.0.1:4590` | shadex-link | 링크 선택 제어 (`GET /state`, `POST /select`) |
 
-## 고치거나 만드는 파일
+트래커는 **받은 포트로** 경로를 가른다 (14551 = USB, 14552 = ELRS, `LIVE_BACKPACK_AUTOBIND=0`).
+화면에 쓰는 링크는 USB > ELRS 순이다.
 
-- 새로 만듦: `shadex/link/shadex_link.py`, `shadex/backend/server.py`, `shadex/app/{main.js,preload.js,package.json}`,
-  `shadex/scripts/{shadex-run.sh,install-desktop.sh}`, `shadex/tools/prefetch_tiles.py`, `tools/fc/missionlib.py`,
-  systemd 유닛 `shadex-link.service` (`shade-backpack.service` 대체)
-- 고침: `web/live/mav_live.py` (백팩 자동 바인딩 끄기, 포트 기반 경로 구분, MISSION_CURRENT 필드 추가),
-  `tools/fc/mission_push.py` (missionlib 사용), `web/public/cockpit.html`·`cockpit.js` (앱 모드·미션 탭·타일 URL·loadRec)
-- 문서: `OPERATIONS.md` 링크 구성, `missions/README.md` 올리는 법, `CLAUDE.md` 문서 지도, `shadex/README.md`
+## shadex-link — 링크 서비스
 
-## 검증
+`shadex/link/shadex_link.py`, systemd user 유닛 `shadex-link.service`. 설정은 `~/.config/shadex-link.env`.
 
-- **P0**
-  - 브리지만 켜고 USB 경로를 확인한다. 웹에 `link: USB` 로 실시간이 뜨는지 본다.
-  - 백팩 AP 에 붙어 ELRS 경로를 확인한다. 트래커가 `ELRS` 로 넘어가는지 본다.
-  - 앱이 꺼져 있으면 FC `listener vehicle_status` 의 `gcs_connection_lost=1` 이고, 점검에 "No connection to the GCS" 가 떠야 한다.
-    이 상태에서도 백팩 텔레메트리는 들어와야 한다 (「깨우기」 패킷이 지상국으로 안 세어지는지 확인).
-- **하트비트·RTL (실내, 배터리 없음, 시동 안 함)**
-  - 앱을 켜면 USB·ELRS 양쪽 경로에서 `gcs_connection_lost=0` 이 돼야 한다.
-  - 앱을 끄거나 창을 멈추면(`kill -STOP`) 약 10초 뒤 `gcs_connection_lost=1` 이 돼야 한다.
-  - 비행 중 RTL 전환은 `NAV_DLL_ACT=2` 의 실제 동작이다. 첫 야외 시험에서 낮은 고도의 호버 중 앱을 꺼서 확인한다.
-- **미션 잠금**: QGC 를 14570 에 붙인 채 앱에서 다운로드하고, QGC 다운로드를 동시에 걸어 하나만 진행되는지 본다.
-- **오프라인**: eduroam·LTE 를 끄고 앱을 실행한다. 캐시된 비행장 타일과 3D 가 뜨는지 본다.
-- **미션 (실내·USB 전원·배터리 없음)**
-  - `missions/02-hover-test.plan` 을 업로드한다.
-  - 되읽기가 일치하는지, `FC_CHANGELOG` 행과 커밋이 생기는지 본다.
-  - 시동 상태에서 업로드 버튼이 막히는지 본다. fakefc(`tools/preflight/fakefc.py`)로 ARMED 를 흉내 내 확인한다.
-  - ELRS 업로드는 야외에서 조종기를 켠 채 한다.
-- 기존 도구 회귀: `mission_push.py backup/verify/push`, `./shade01 test`, livepush → 웹 실시간이 그대로 동작해야 한다.
+- **USB**: 브리지 `127.0.0.1:14550` 에 피어로 붙는다.
+- **ELRS**: 백팩 AP 에 붙어 `10.0.0.x` 주소가 생기면 그 주소의 백팩 send 포트를 잡는다 (3초마다 확인).
+- **Pi**: 자리만 있다 (`--pi`, 기본 꺼짐).
+- **깨우기**: 링크마다 1 Hz 로 보낸다. 백팩·브리지가 「말을 건 곳」을 배우게 할 뿐 지상국으로 세지 않는다 —
+  기본 `heartbeat-generic`(`MAV_TYPE_GENERIC`, sysid 250 / comp 191). `SHADEX_LINK_WAKE=raw|off` 로 바꾼다.
+- **하행**: 받은 바이트를 그대로 트래커(ELRS 만 → 14552)·백엔드(14560)·QGC(14570)로 보낸다.
+- **상행**: 프레임 단위로 파싱한다.
+  - HEARTBEAT·RTL(`COMMAND_LONG` `MAV_CMD_NAV_RETURN_TO_LAUNCH`)은 **활성 링크 전부**로, 그 밖은 **선택 링크 하나**로만.
+  - 선택: `auto`(기본 — USB 가 살아 있으면 USB, 아니면 ELRS) · `USB` · `ELRS`. 「살아 있음」= 최근 3초 안에 바이트를 받았다.
+    고정한 링크가 5초 넘게 끊기면 살아 있는 다른 링크로 넘어가고, 살아나면 되돌아온다.
+  - **미션 잠금**: `MISSION_REQUEST_LIST`·`MISSION_COUNT` 를 보낸 클라이언트가 잠금을 잡고(ACK 또는 10초), 그동안
+    다른 클라이언트의 `MISSION_*` 는 버리고 로그를 남긴다.
+- **하행 두절 = 자동 RTL 없음.** 앱의 LINK LOST 화면에서 「RTL」→「RTL 실행」을 두 번 눌러야 나가고, 응답을 못 보니
+  3초 동안 6번 되풀이한다. 상행 두절은 FC 가 `NAV_DLL_ACT=2` 로 10초 뒤 RTL.
+
+## 백팩
+
+ELRS 백팩은 조종기 WiFi AP(SSID `SHADE01`, `10.0.0.1`)다. AP 프로파일은
+[QGC 문서](../gcs/qgroundcontrol/README.md#백팩-ap--networkmanager-프로파일).
+
+- 백팩은 **GCS 가 먼저 말을 걸어야** 그 주소로 텔레메트리를 보낸다. 재부팅하면 GCS 주소를 잊는다 — 깨우기 패킷이
+  1초 안에 다시 가르친다.
+- 포트는 백팩에 묻는다 (AP 가 돌아올 때마다). 두 포트는 **반대 방향**이다:
+
+```bash
+curl -s http://10.0.0.1/mavlink
+# "ports": {"listen": 14555,   ← 백팩이 듣는다. 깨우기를 여기로 보낸다
+#           "send":   14550}   ← 백팩이 보낸다. shadex-link 가 10.0.0.x:14550 에서 받는다
+# "ip": {"gcs": "10.0.0.100"}  ← IP UNSET 이면 보낼 곳을 모른다
+```
+
+| # | 확인 | 뜻 |
+|---|---|---|
+| 1 | `packets_down` 이 느나 | 안 늘면 기체·RF 문제 — 전원, 조종기 텔레메트리, TX `Link Mode = MAVLink`, 백팩 `Telemetry = wifi` |
+| 2 | `ip.gcs` 가 `IP UNSET` | 깨우기가 `listen` 포트로 안 간다 — `journalctl --user -u shadex-link` |
+| 3 | 늘어나는데 화면이 0 | 포트·주소 불일치 — `ports.send` 와 `ss -ulnp` 를 맞춰 본다 |
+| 4 | `ip.gcs` 가 남의 IP | 다른 GCS 가 먼저 잡았다 |
+
+`curl http://10.0.0.1/config` 가 `"RadioMaster Boxer Internal 2.4GHz TX"` 를 내는 것은 정상이다 (TX 와 백팩이 ESP 하나를 공유).
+`shade-backpack`(`backpack_poke.py`)은 퇴역했다 — 둘이 다 살아 있으면 백팩 포트를 다툰다.
+
+## SHADEX 백엔드
+
+`shadex/backend/server.py` — `127.0.0.1:4500`.
+
+- **정적**: `web/public` 을 그대로 서빙한다.
+- **텔레메트리**: `/api/live/state`·`/api/playback/*` 를 트래커(`127.0.0.1:4400`)로 프록시한다.
+- **미션** (`mission.py`, 로직은 `tools/fc/missionlib.py`): `GET /api/mission`(FC 에서 읽기),
+  `POST /api/mission/check`, `POST /api/mission/upload`(ARM 이면 거부 → 백업 → 업로드 → 되읽기 대조 →
+  `FC_CHANGELOG.md` 한 줄 → 커밋 → 푸시 재시도), `GET /api/missions`·`POST /api/missions/save`.
+  읽거나 올린 미션은 `~/.cache/shadex/fc_mission.json` → 트래커 → 웹 미션 탭으로 간다.
+- **점검**: `POST /api/preflight/stream` 이 `tools/preflight/preflight.py --stream` 을 실행한다.
+- **로그**: `logsync.py` — FC 로그 → 랩서버 (`shadex logs sync`).
+- **공유**: `POST /api/share {on}` 이 `systemctl --user start|stop shade-livepush`. 상태는 `GET /api/share`.
+- **링크 선택**: `/api/linkctl` → shadex-link `127.0.0.1:4590`.
+- **지도 타일**: `/tiles/{z}/{x}/{y}` 는 `~/.cache/shadex/tiles` 를 먼저 보고 없으면 받아 저장한다.

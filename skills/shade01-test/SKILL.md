@@ -9,13 +9,11 @@ description: 비행 전 마지막 점검. "./shade01 test" 로 FC 에 한 번 �
 ./shade01 test          # 판정만 (기본)
 ./shade01 test -v       # 정상·참고 항목까지 전부
 ./shade01 test -t 10    # 텔레메트리를 10초 모은다 (기본 6초)
-./shade01 test --json   # 같은 판정을 JSON 으로 (웹 화면·에이전트가 쓴다)
+./shade01 test --json   # 같은 판정을 JSON 으로
 ```
 
-**같은 점검이 웹에도 있다** — <https://shade01.shade-signals.com> 콕핏의 점검 탭 (암호 필요).
-버튼 하나로 FC 가 꽂힌 PC 의 에이전트를 통해 읽는다. **판정은 양쪽이 같은
-코드**(`preflight.py`)를 쓴다 — 화면이 값을 다시 해석하지 않는다.
-구조·배포는 [`tools/preflight/README.md`](../../tools/preflight/README.md).
+**SHADEX 앱 점검 탭도 같은 코드다** — 앱 백엔드가 `preflight.py` 를 불러 그 판정을 그대로 보여준다.
+구조는 [`tools/preflight/README.md`](../../tools/preflight/README.md).
 
 **실측 3~6초.** 종료코드로도 답한다 — `0` GO / `1` NO-GO / `2` 확인 후 판단.
 
@@ -55,44 +53,27 @@ FC 안의 값이 안 바뀌므로 `FC_CHANGELOG.md` 에 적을 일이 없다.
 | `fcfetch.py` | 로그를 내려받는 중 | 끝날 때까지 기다린다. **끊지 마라** — 남의 작업이다 |
 | QGC | 지상국이 잡았다 | 사용자 창이면 물어보고 닫는다 |
 
-연결 순서는 **시리얼 직결 → 이 PC 의 브리지 → 다른 PC 의 브리지** 다.
-
-🔴 **FC 가 다른 PC 에 꽂혀 있어도 점검할 수 있다.** 브리지가 상행을 Tailscale 로
-흘리므로, 분석 PC(`ku`)에 앉아 정비 PC(`rim3`)의 FC 를 그대로 읽는다 — 실측 3.8초,
-값이 그 PC 에서 직접 돌린 것과 같았다. **기체 옆으로 갈 필요가 없다.** 후보는
-Tailscale 에서 온라인인 `rim3`·`ku` 순으로 훑는다 (raspb1 사망·rim 수동 전용, 2026-09-10).
-
-주소를 직접 줄 수도 있다:
-
-```bash
-./shade01 test --conn udpout:100.117.47.105:14550    # rim3 의 FC
-```
-
-🔴 **`udpout` 은 우리가 먼저 말을 걸어야 한다.** 브리지가 보낸 쪽을 peer 로 등록한
-뒤에야 하행을 준다 — 가만히 기다리면 영영 안 온다 (실측: 15초 무응답). 도구는
-하트비트를 먼저 쏜다.
+연결 순서는 **시리얼 직결 → 이 PC 의 브리지(UDP)** 다. 브리지는 127.0.0.1 에만 열려 있다.
 
 ## 무엇을 보나
 
 | 묶음 | 항목 |
 |---|---|
-| 🔴 쿼드 전용 잠금 | `RC_MAP_TRANS_SW=0` · `VT_ELEV_MC_LOCK=1` · **미션 이착륙이 22/21 인가** · 비행모드 6슬롯 |
+| 🔴 쿼드 전용 잠금 | `VT_ELEV_MC_LOCK=1` · **미션 이착륙이 22/21 인가** · 비행모드 6슬롯 |
 | 🔴 failsafe | `NAV_RCL_ACT=2` · `NAV_DLL_ACT=2` · `RTL_*` 고도 · `RC_MAP_KILL_SW` 매핑 |
 | 지오펜스 | `GF_*` — **꺼진 것이 정상이다** (켜져 있으면 그게 이상) |
 | 전원 | 6S 전압·셀당 (21.0V 미만 NO-GO) · `BAT1_N_CELLS` |
 | GPS·추정 | fix·위성·eph · EKF 혁신비 4종 · 센서 건강 비트 |
 | 기체 | ARM 상태 · 지상 자세 · 진동 3축 · VTOL 상태 · RC 입력 · 홈 거리 |
 | FC 자신의 말 | `STATUSTEXT` 경고 — `Preflight Fail: …` 는 NO-GO 로 올린다 |
+| 천이 스위치 | `RC_MAP_TRANS_SW` — 판정 없이 값만: `막힘 (0)` / `CHn 로 천이` |
 
 ### 🔴 미션 이착륙이 `22/21` 이어야 하는 이유
 
 `84`(`VTOL_TAKEOFF`)는 이름과 달리 **"수직으로 떠서 → 고정익으로 전환하라"** 다.
 `mission.cpp` 가 상승 후 `set_vtol_transition_item(FW)` 를 부른다 — **스위치를
 거치지 않으므로 `RC_MAP_TRANS_SW=0` 으로도 못 막는다.** 미션 시동만으로 천이가 걸린다.
-
-2026-09-04 기록은 "84/85 라서 진입 경로가 닫혔다" 고 적었으나 **정반대였다**
-(`FC_CHANGELOG.md` 9/5 16:45 에서 규명). 쿼드 전용인 지금은 `22`/`21` 이 맞다.
-고정익을 풀 때 — 에어스피드 영점을 잡은 **뒤에** — `84`/`85` 로 되돌린다.
+쿼드 전용인 지금은 `22`/`21` 이 맞다 (`FC_CHANGELOG.md` 9/5 16:45).
 
 ## 판정이 모르는 것을 안전하다고 하지 않는다
 
@@ -108,21 +89,7 @@ Tailscale 에서 온라인인 `rim3`·`ku` 순으로 훑는다 (raspb1 사망·r
 판정 코드 대부분은 **뭔가 잘못됐을 때** 도는 코드다. 멀쩡한 실기에서는 NO-GO
 경로가 한 줄도 안 돌아 본 채로 남는다 — 정작 필요한 날에 처음 실행되는 코드가 된다.
 
-```bash
-# 터미널 A — FC 인 척한다
-.venv/bin/python tools/preflight/fakefc.py good --port 14999
-#   good  전부 정상 → GO
-#   fw    미션 84/85 + RC_MAP_TRANS_SW=7 → 쿼드 전용 위반
-#   nogps fix 1 · 3기      batt 20.4V      armed ARMED      vibe 진동 35 · EKF 1.4
-
-# 터미널 B
-./shade01 test -t 5 --conn udpout:127.0.0.1:14999
-```
-
-**화면을 고쳤으면 6개 프로필을 전부 돌려라.** `good` 만 GO 이고 나머지는 NO-GO
-여야 한다. 이 시험이 실제로 세 가지 결함을 잡았다 — `hgt_ratio` 오타(EKF 항목이
-통째로 빠졌다), 예외 하나가 점검 전체를 죽이던 것, 그리고 **ARMED 인데 GO 를
-내던 것**(하트비트 파싱이 조용히 실패했는데 `armed` 없음을 DISARMED 로 읽었다).
+fakefc 로 NO-GO 경로를 시험한다 — 절차는 [`tools/preflight/README.md`](../../tools/preflight/README.md).
 
 ## 임계값은 이 기체에 묶여 있다
 

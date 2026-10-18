@@ -56,6 +56,8 @@ PM08이 DroneCAN 노드 **125**로 정상 보고, `health=0`(OK) 유지, 끊김 
 
 ### 1. 🔴 에어스피드 음수 — 영점 오프셋 드리프트
 
+> 정정 (2026-10-18): 에어스피드 영점은 `SENS_DPRES_OFF=-3.0643` (2026-09-11~) 으로 판정 끝 — [FC_CHANGELOG 2026-10-13](../FC_CHANGELOG.md#2026-10-13--에어스피드-영점-판정-fc-값은-안-바꿨다). 천이는 영점과 별개로 전부 막혀 있다 ([CLAUDE.md](../CLAUDE.md#지금-걸려-있는-제한)).
+
 ```
 airspeed_validated:     평균 -6.4 m/s   범위 -8.4 ~ +12.0
 differential_pressure:  평균 -27.7 Pa   범위 -44.1 ~ -18.6  (항상 음수)
@@ -120,7 +122,7 @@ SENS_DPRES_OFF = -4.518 Pa   ← 보정값이 실제 오프셋보다 작다
 >70A:   4회, 누적 0.8초
 ```
 
-[PM08 문서](../components/power/holybro-pm08-can/README.md#-전류-용량-주의)에 예측해둔
+[PM08 문서](../components/power/holybro-pm08-can/README.md)에 예측해둔
 **XT90 연속 45A 병목이 실측으로 확인**됐다. 비행 시간의 40%가 정격 초과 구간이다.
 
 다만 **최장 연속 초과가 2.4초**로 짧고, 78A도 순간값이다. 즉각 위험은 아니나

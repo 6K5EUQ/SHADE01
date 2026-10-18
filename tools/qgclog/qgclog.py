@@ -129,7 +129,7 @@ def _time_from_name(path):
       `YYYY-MM-DD_HH_MM_SS.ulg`      FC SD 에서 그대로 가져온 이름 — **UTC**
 
     FC 안에서는 `/fs/microsd/log/<날짜>/<HH_MM_SS>.ulg` 로 UTC 로 저장된다
-    (PROCEDURE.md "파일명은 UTC — KST = UTC+9"). 둘을 같은 시간대로 읽으면
+    (파일명은 UTC — KST = UTC+9). 둘을 같은 시간대로 읽으면
     같은 비행이 9시간 어긋난 두 줄로 보인다 — 실측: `2026-08-31_09_38_28.ulg` 와
     `log_129_2026-8-31-18-46-02.ulg` 는 부팅시각이 같은 **한 비행**이다.
     """

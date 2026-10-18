@@ -35,30 +35,17 @@ PX4 ULog 를 읽어 **무엇이 문제였고, 무엇이 잘 됐고, 다음에 �
 | 명령 | 무엇 | 스킬 |
 |---|---|---|
 | `./shade01 test` | **비행 전** 점검 — GO / NO-GO | [`shade01-test`](../shade01-test/SKILL.md) |
-| `./qgc live` | **지금** 날고 있는 기체 (HUD + 흘러가는 차트, `localhost:4400`) | [`shade01-live`](../shade01-live/SKILL.md) |
+| — | **지금** 날고 있는 기체 (트래커 `localhost:4400`) | [`shade01-live`](../shade01-live/SKILL.md) |
 | `./shade01 sync` | 비행 **뒤** FC 로그를 랩서버로 | [`shade01-sync`](../shade01-sync/SKILL.md) |
 
 사용자가 "실시간"·"지금 상태" 를 물으면 로그 분석이 아니라 `shade01-live` 다.
 "날려도 되나"·"비행 전 점검" 은 `shade01-test` 다.
 
-## 🔴 통신 단 — 조종 링크 세기다 (2026-09-12)
+## 통신 단 — 조종 링크 세기
 
-로그 뷰어의 **「통신」** 단이 조종 링크 품질을 보여준다. 거리와 겹쳐 그리므로
-"멀어서 나빠진 것인가" 를 한 화면에서 가릴 수 있다.
-
+로그 뷰어의 **「통신」** 단이 조종 링크 품질(기체 RSSI·노이즈)을 홈 거리와 겹쳐 그린다.
 ⚠️ `input_rc.rssi` 가 100 고정인 것을 보고 "링크 값이 없다" 고 판단하지 마라 —
-PX4 내부 필드일 뿐이고, **ELRS 백팩이 `RADIO_STATUS` 로 실제 값을 보낸다.**
-근거: [web/live/README](../../web/live/README.md#-조종-링크-세기는-crsf-없이도-온다-2026-09-12-규명)
-
-| 계열 | 뜻 |
-|---|---|
-| **기체 RSSI** | 조종기 → 기체 도달 세기. **이것이 조종 링크** (−dBm, 0에 가까울수록 셈) |
-| 지상 RSSI | 기체 → 조종기. 91% 가 254 포화라 회색 점선으로만 |
-| **노이즈** | 배경 잡음. 낮을수록 좋다 |
-| **홈 거리** | 우축. 링크와 겹쳐 봐야 원인이 갈린다 |
-
-「링크 여유」 단의 **송신 버퍼**가 떨어지면 링크가 밀리고 있다는 뜻이다 —
-2026-09-09 "Sensor lost" 를 쫓을 때 이 값이 먼저 움직였다.
+실제 값은 ELRS 백팩의 `RADIO_STATUS` 다. 근거·계열 뜻은 [web/live/README](../../web/live/README.md).
 
 ## 사용법
 
@@ -124,11 +111,8 @@ qgclog 1 --dir ~/다른/Logs
    맥락이 짙다 — `Kill engaged`, `Preflight Fail: ...`, `Flight termination active`
    처럼 **무슨 일이 있었는지 이름으로** 나온다. 자세 이상·전류 첨두가 왜 생겼는지
    여기서 바로 갈리는 일이 많다 (예: 경사 105° 가 사고가 아니라 킬 스위치였다).
-   2026-09-03 까지는 이 절이 **한 번도 출력되지 않았다** — `log_level` 을 등급 숫자로
-   읽었는데 실제로는 그 숫자의 ASCII 바이트였다. 그전 분석 문서에는 FC 메시지가
-   통째로 빠져 있으니, 오래된 리포트를 인용하기 전에 다시 돌려라.
 5. **비행시간이 조종자 기억보다 짧으면 파싱을 의심하라.** 이건 흔한 오해의
-   출발점이다 — "SD 카드가 손상됐다" 로 넘어가기 전에 [파싱 절](#-파싱--반드시-qgclog-를-거쳐라)을
+   출발점이다 — "SD 카드가 손상됐다" 로 넘어가기 전에 [PARSING.md](../../PARSING.md) 를
    먼저 확인한다. 파일 크기 대비 비행시간이 안 맞는 것이 신호다
    (23MB 로그가 27초일 수는 없다).
 
@@ -137,116 +121,34 @@ qgclog 1 --dir ~/다른/Logs
 로그가 로컬에 없으면 **FC 내장 SD 에서 직접** 받는다. QGC 불필요, USB 만 있으면 된다.
 
 ```bash
-~/.venv-mav/bin/python <SHADE01>/tools/qgclog/fcfetch.py ls /fs/microsd/log/2026-08-24
-~/.venv-mav/bin/python <SHADE01>/tools/qgclog/fcfetch.py fetch 2026-08-24 /tmp/fclogs
+.venv/bin/python tools/qgclog/fcfetch.py ls /fs/microsd/log/2026-08-24
+.venv/bin/python tools/qgclog/fcfetch.py fetch 2026-08-24 /tmp/fclogs
 ```
 
 ⚠️ **파일명은 UTC** — KST = UTC+9. 19시 비행은 `10_*.ulg` 다.
-⚠️ **QGC 가 포트를 잡고 있으면 실패** — 먼저 `fuser -v /dev/ttyACM0` 확인. 사용자 창이면 물어볼 것.
+⚠️ **포트는 하나다** — 평소 `shade-bridge` 가 쥔다. 멈추고 받고 되살리는 절차는 FETCHING.md.
 
 절차·API 함정·복구 원리 전부: [FETCHING.md](../../tools/qgclog/FETCHING.md)
 
 ## 로그 디렉토리
 
-`--dir` > `$QGC_LOG_DIR` > **리포의 `logs/`** > `~/SHADE01/logs` >
-`~/SHADE01/QGroundControl/Logs` > `~/QGroundControl/SHADE01/logs` >
-`~/SHADE01/QGroundControl/Logs` > `~/Documents/QGroundControl/Logs` > `./Logs` 순으로 찾는다.
-
-뒤쪽 넷은 리포를 홈 아래로 옮기기 전 경로다 — 옛 PC 를 위해 폴백으로 남겨 뒀다.
+`--dir` > `$QGC_LOG_DIR` > 리포의 `logs/` > `~/SHADE01/logs` > `~/SHADE01/QGroundControl/Logs` >
+`~/QGroundControl/SHADE01/logs` > `~/QGroundControl/Logs` > `~/Documents/QGroundControl/Logs` > `./Logs`
+순으로 찾는다 (`qgclog.py` 의 `DEFAULT_DIRS`).
 
 ## 🔴 파싱 — 반드시 `qgclog` 를 거쳐라
 
-**`pyulog` 를 직접 부르지 마라.** 로그의 대부분을 조용히 잃는다.
-
-`pyulog` 의 읽기 루프는 메시지 종류마다 파서를 부르는데, 그 파서들이 `struct.unpack` 을
-길이 검사 없이 호출한다. **잘린 메시지 하나**를 만나면 `struct.error` 가 나고, 이 예외는
-루프 안쪽의 `except IndexError` 에 안 걸린 채 바깥의 `except struct.error: pass` 까지
-올라간다 — 거기서 **루프가 끝난다.** 파일에 데이터가 20MB 더 남아 있어도 버려진다.
-
-에러도 경고도 없다. **짧은 비행처럼 보일 뿐이다.**
-
-`qgclog.py` 의 `_patch_pyulog()` 가 이걸 막는다 (import 시 자동 적용).
-`_load()` 를 쓰면 구독 섹션이 통째로 없는 로그도 `_repair()` 로 복구한다.
-
-**실측 — `09_38_28.ulg` (23MB, 2026-09-01):**
-
-| | 읽은 지점 | DATA | 비행시간 |
-|---|---|---|---|
-| 순정 pyulog | 1.5 MB | 6.1% | **27초 (거짓)** |
-| `qgclog` | 22.97 MB (끝) | **100%** | **453초 (실제)** |
-
-7분 33초 비행이 27초로 보였다. 로그는 멀쩡했다.
-
-**전수 실측 (2026-08-31 자 21개):** 순정 pyulog 는 7개가 예외로 죽고 나머지도 값이
-축소됐다. `qgclog` 경로는 **실패 0개, DATA 99.36%** (805,765 → 800,602 포인트).
-15개는 100%. 남은 손실은 대부분 `09_12_51` 하나(20.4%, 구독 섹션 결손)다.
-
-### 직접 파싱해야 할 때 (커스텀 분석)
-
-리포트 밖의 값을 뽑아야 하면 **패치를 먼저 적용**한다:
-
-```python
-import sys; sys.path.insert(0, '<SHADE01>/tools/qgclog')
-import qgclog
-qgclog._patch_pyulog()          # ← 이 줄 없이는 데이터 대부분을 잃는다
-from pyulog import ULog
-ulog = ULog(path)
-
-# 또는 _repair 까지 포함한 완전한 경로
-ulog, repaired = qgclog._load(path)
-```
-
-> 🔴 **오래된 분석 문서를 의심하라.** 2026-09-01 이전에 쓰인 기록은 비행시간·고도·
-> 전류·소모량이 전부 축소돼 있을 수 있다. 파싱이 멈춘 지점까지만 본 값이다.
-> 결론을 인용하기 전에 **재분석하라.**
-
-원인·수정 상세: [PROCEDURE.md](../../PROCEDURE.md#분석기--잘린-메시지에서-멈추지-않는다-2026-09-01-수정)
-
-## 의존성
-
-`pyulog`, `numpy`. 런처가 아래 순으로 인터프리터를 찾는다:
-`$QGCLOG_PYTHON` → **리포의 `.venv/bin/python`** → `python3` → `python`.
-
-**새 PC 설치** — Ubuntu 24.04 는 `pip` 가 없을 수 있다. 그러면 venv 를 부트스트랩한다.
-**리포 안 `.venv/`** 에 만든다 (`.gitignore` 로 제외돼 있어 홈이 지저분해지지 않는다):
-
-```bash
-python3 -m venv --without-pip .venv
-curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
-.venv/bin/python /tmp/get-pip.py -q
-.venv/bin/pip install -r web/requirements.txt
-rm -f /tmp/get-pip.py
-.venv/bin/python -c "import pyulog, numpy; print('ok')"
-```
-
-`python3 -m pip install -r web/requirements.txt` 가 되면 그걸 써도 된다.
-
-⚠️ **버전을 직접 고르지 마라.** [`web/requirements.txt`](../../web/requirements.txt) 가
-`pyulog==1.2.4` / `numpy==2.5.2` 로 **고정**돼 있다 — pyulog 가 올라가면 파싱 결과가
-달라져 웹 캐시 지문과 실제 동작이 어긋난다. 같은 파일이 `pymavlink` 도 담고 있어
-`./qgc live` 까지 한 번에 갖춰진다 (로그 분석만 할 거면 없어도 된다).
+**`pyulog` 를 직접 부르지 마라.** 잘린 메시지 하나에서 조용히 멈춰 짧은 비행처럼 보인다.
+커스텀 분석도 `qgclog._load(path)` 를 거친다. 원인·의존성·venv 는 [PARSING.md](../../PARSING.md).
 
 ## 자동 검출 항목
 
-| 항목 | 임계값 | 의미 |
-|---|---|---|
-| 전류 | > 45A 연속 / 90A 순간 | 커넥터 정격 초과 (XT90 기준) |
-| 셀 전압 | < 3.5V | 배터리 처짐·용량 부족 |
-| 진동 | accel_vibration > 10 경고, > 30 위험 | 프로펠러 밸런스·마운트 |
-| 클리핑 | accel_clipping > 0 | IMU 포화, 방진 필요 |
-| EKF | innovation test ratio > 1.0 | 센서 간 불일치 |
-| 에어스피드 | 평균 < 0 | 피토관 역결선/영점 오류 |
-| 자세 | 경사 > 45° | 제어 상실 의심 |
-| 제어 배분 | 미배분 토크 > 0.3 | 추력 부족·불균형 |
-| 자기 간섭 | 전류-자기장 상관 > 0.5 | 전력선이 나침반 교란 |
-
-**임계값은 기체마다 다르다.** SHADE 기준값이므로 다른 기체면 `qgclog.py` 상단 상수를 고친다.
+임계값과 근거는 [`tools/qgclog/README.md`](../../tools/qgclog/README.md#자동-검출-항목과-임계값). 정본은 `qgclog.py` 상단 상수다.
 
 ## 해석 시 주의
 
 - 🔴 **비행시간·고도·소모량이 조종자 증언과 다르면 데이터를 의심하기 전에 파서를 의심하라.**
-  2026-09-01 이전에는 잘린 메시지 하나로 로그 대부분을 잃고 있었다.
-  파일 크기와 비행시간의 비율을 눈으로 대조하는 습관을 들여라.
+  파일 크기와 비행시간의 비율을 눈으로 대조하라.
 - **음수 고도는 대개 기준 프레임 문제다.** 로그의 `z` 는 EKF 원점(`ref_alt`) 기준이고,
   미션은 홈(`home_position.alt`) 기준이다. 기압계가 오염돼 있으면 둘이 십수 미터 어긋난다.
   GPS AMSL 과 대조해 판정하라 — 둘이 일치하면 EKF 는 정상이고 원점만 틀린 것이다.
@@ -259,16 +161,12 @@ rm -f /tmp/get-pip.py
 - **"파싱 실패" 를 손상으로 단정하지 마라.** `qgclog` 가 원인을 구분해 준다 —
   *구독 섹션 유실* 은 자동 복구되고(데이터는 멀쩡하다), *꼬리 N바이트 잘림* 은
   전원이 갑자기 끊긴 흔적일 뿐 앞 구간은 정상이다. *데이터 깨짐 N%* 만 실제 손상이다.
-  2026-09-03 에 목록 경로의 파서 버그 3개를 고쳤으므로, **그 전에 "파싱 실패" 로
-  넘긴 로그는 다시 열어봐라** — 대부분 읽힌다 (실측: 실패 4개 중 3개 복구).
 - **고도를 원점 기준으로 읽지 마라.** `local_position` 의 z 는 EKF 원점 기준이라
   이륙 지점과 다르다. `qgclog` 가 내는 "최고고도" 는 arm 시점을 0 으로 맞춘
   상대고도이므로 그대로 읽어도 되지만, **직접 파싱할 때는 반드시 직접 빼라.**
   실제 비행 여부는 고도 하나로 단정하지 말고 **수평속도·GPS 누적 이동거리·전류**를
   같이 보라.
   (지상 테스트: 이동 1~2m, 속도 0.5m/s 이하 / 실비행: 이동 수십 m, 속도 3m/s 이상)
-- **VTOL 전환이 없으면** 에어스피드 이상은 당장 비행에 영향 없다. 다만 고정익 전환 전에는
-  반드시 고쳐야 한다 — 전환 판단이 에어스피드에 걸려 있다.
 
 ## 조종자에게 물어라 — 가장 중요하다
 
@@ -319,4 +217,4 @@ CLI 는 시간축을 못 보여준다. 지도 위 궤적과 시계열이 **동�
 **조종자 증언은 반드시 리포트에 적어라.** 로그에 없는 정보이고, 나중에
 같은 로그를 다시 볼 때 그 맥락이 없으면 같은 오진을 반복한다.
 
-관련 문서: `<SHADE01>/README.md`, `components/power/holybro-pm08-can/README.md`
+관련 문서: [`README.md`](../../README.md), [`components/power/holybro-pm08-can/README.md`](../../components/power/holybro-pm08-can/README.md)

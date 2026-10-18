@@ -93,9 +93,9 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
 - ⚠️ **PM08↔FC 연결에 분기 케이블 필요** — PM08은 전원+CAN 통합 6핀(Molex 2.0mm), 6C Mini는 CAN1 4핀 + Power1 6핀(JST-GH 1.25mm)으로 분리 수용. 상세: [PM08-CAN FC 연결](../../components/power/holybro-pm08-can/README.md#fc-연결-pixhawk-6c-mini)
 - ⚠️ **FC 전원 이중화 불가** — [Pixhawk 6C Mini](../../components/fc/holybro-pixhawk-6c-mini/README.md)에 Power2 포트가 없어 PM08의 5.2V 2계통 중 1개만 사용. 배전 캐빈의 "2채널 이중화 비행제어 전원 공급" 옵션도 FC 입력이 1개이므로 활용 불가
 
-### 현재 구성 계통도 (2026-08-11 기준 — ✅ 실기 확인)
+### 현재 구성 계통도
 
-전원 계통과 FC 주변장치를 합친 현재 실제 구성. 아래 경로는 **통전·통신 모두 실물 검증된 상태**다.
+전원 계통과 FC 주변장치를 합친 현재 실제 구성. 기체와 양방향인 것은 **rim3 하나**다 — 운용 제한은 [CLAUDE.md](../../CLAUDE.md#지금-걸려-있는-제한).
 
 ```
 [배터리 6S 16000mAh]
@@ -109,26 +109,17 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
         │                    │
    (모터/ESC 전력)           ├── GPS1 ──────► [Holybro M10N GPS]
                              ├── I2C ───────► [Airspeed 센서] ──► 피토관
-                             └── Telem2 ────► [Raspberry Pi 5 "raspb1"]
-                              (UART 921600)         │
-                                              mav_bridge.py
-                                              (UDP :14550)
-                                                    │
-                                       WiFi → 인터넷 → Tailscale
-                                                    │
-                                        ┌───────────┴───────────┐
-                                        ▼                       ▼
-                                  [PC "ku-dgs1"]      [PC "rim" / "rim3"]
-                                  QGroundControl        QGroundControl
+                             ├── TELEM1 ────► [RP4TD-M 수신기] ··ELRS·· [Boxer 조종기] ── 백팩 ──► rim3 shadex-link
+                             │  (MAVLink, MAV_0_CONFIG=101)
+                             └── USB ───────► [rim3] 브리지 → 트래커 → 웹
 ```
 
-- **FC 무선 연결 성립** — FC를 PC에 USB로 연결하지 않아도 QGC가 붙는다 (raspb2 로 실증, 2026-08-11). 단 로컬 WiFi 직결이 아니라 **인터넷 경유 Tailscale VPN** 링크다. 상세: [Raspberry Pi 5 문서](../../components/companion/raspberry-pi-5/README.md) / 접속 절차: [QGroundControl 연결 절차](../../gcs/qgroundcontrol/README.md)
-- **배터리 잔량 QGC 표시 확인** — PM08의 CAN 센싱값이 FC → Pi → QGC까지 전 구간 도달함이 실증됨. PM08 배선과 CAN 설정이 정상임을 뜻한다.
-- 🟡 **WiFi + LTE 이중화 (2026-08-31)** — LTE 모뎀 장착으로 WiFi 범위 의존은 해소됐다. 다만 인터넷 + Tailscale 경유라 **장거리 비행 중 신뢰성은 미검증**이다.
-- ✅ **Telem 포트 경합 해소(2026-08-19)** — Pi는 **Telem2(UART5)** 유지, [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 **Telem1(UART7)**에 배치. 서로 다른 UART라 공존한다: [포트 배정](../../components/fc/holybro-pixhawk-6c-mini/README.md#-uart-포트-배정--충돌-해소-2026-08-19)
-- ✅ **커스텀 펌웨어 적용(2026-08-11)** — PX4 **v1.17.0** + `crsf_rc` 빌드·플래시 완료. ⚠️ 플래시 98.30%로 빠듯: [상세](../../components/fc/holybro-pixhawk-6c-mini/README.md#커스텀-펌웨어-px4-v1170--crsf_rc)
-- ✅ **RC 수신기 연결됨** — Telem1(UART7) CRSF, 바인딩 완료(2026-08-19). 위 계통도에는 미반영이며, 이후 갱신 시 `Telem1 ──► [RP4TD-M 수신기]` 분기를 추가할 것
-- ESC ×5 / 서보 ×5 결선 및 채널 배정 상태는 [채널 배정안](../../components/fc/holybro-pixhawk-6c-mini/README.md#채널-배정안-px4-기준) 참조 — 실물 배치가 배정안과 다르므로 별도 확인 필요
+- **RC·텔레메트리** — [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 TELEM1(UART7)에서 **MAVLink**(`MAV_0_CONFIG=101`)로 RC 와 텔레메트리를 함께 나른다. 백팩은 rim3 의 `shadex-link` 가 깨우고 받는다 — [SHADEX 설계](../../shadex/DESIGN.md). 트래커 링크 우선순위는 USB > ELRS.
+- **USB** — rim3 직결. 브리지는 rim3 트래커로만 보낸다 — [브리지](../../shade-bridge/README.md).
+- **배터리 잔량** — PM08 의 CAN 센싱값이 FC 를 거쳐 지상까지 도달한다.
+- **TELEM2 사망**(2026-08-31), **raspb1 은 2026-09-10 사망**.
+- **펌웨어** — PX4 **v1.17.0** 커스텀 `37e76b278a`, 플래시 89.7% — [빌드](../../docs/firmware/BUILD.md).
+- ESC ×5 / 서보 ×5 출력 배치는 [OPERATIONS.md](../../OPERATIONS.md) · [출력 배치](../../config/SETTINGS.md#2-출력-배치-실측-확정-2026-09-01).
 
 ## 부위별 사진 자료
 
@@ -281,9 +272,9 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
   - 에어스피드 센서: [Holybro Airspeed](../../components/sensors/holybro-airspeed-dronecan/README.md) (1개, 이중화 미적용) — ✅ **I2C 방식**, FC I2C 포트 연결 + 피토관 물려 **정상 작동 확인 완료**(2026-08-08). 원문 배선도의 날개 커넥터 1~4번 핀(Airspeed−/SDA/SCL/5V)이 그대로 유효
   - 파워 분배: [Holybro PDB 300A Side Entry](../../components/power/holybro-pdb-300a-side-entry/README.md)
   - 파워 모듈: [Holybro PM08-CAN (14S, 200A)](../../components/power/holybro-pm08-can/README.md)
-  - 지상통제(GCS): [QGroundControl](../../gcs/qgroundcontrol/README.md) — 접속 절차·트러블슈팅 통합 문서. QGC는 FC에 직접 붙지 않고 Pi의 UDP 14550 브리지에 접속한다
-  - 컴패니언 컴퓨터: [Raspberry Pi 5 "raspb1"](../../components/companion/raspberry-pi-5/README.md) — **이 기체의 유일한 링크 기기.** FC 와 **USB 직결**(`/dev/ttyACM0`), 자체 제작 `mav_bridge.py` 로 MAVLink↔UDP 14550 브리지. 고정 대상 4곳(`ku-dgs1`/`rim`/`rim3`/`gram-labtop`) 동시 수신. ✅ 2026-08-31 실비행 검증 완료(453초). WiFi + LTE 이중화.
-  - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — ✅ **FC Telem1(UART7)에 결선 + ELRS 바인딩 완료**(2026-08-19), `RC_CRSF_PRT_CFG=101`. CRSF 구동을 위해 PX4 v1.17.0 커스텀 펌웨어(`crsf_rc`) 플래시 완료
+  - 지상국: rim3 의 [SHADEX 앱](../../shadex/README.md) (제어) · [QGroundControl](../../gcs/qgroundcontrol/README.md)
+  - 컴패니언 컴퓨터: 없음 — [Raspberry Pi 5 "raspb1"](../../components/companion/raspberry-pi-5/README.md) 은 2026-09-10 사망
+  - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — FC TELEM1(UART7) 결선, ELRS 바인딩(2026-08-19), MAVLink(`MAV_0_CONFIG=101`)
   - RC 송신기: [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) — ELRS 바인딩은 **Binding Phrase 방식**(송신기 웹UI ↔ 수신기 웹UI에 동일 문구 입력)
 - **미포함 (별도 구매 필요)**:
   - 디지털 전송(텔레메트리/영상) 시스템 (T900 Pro, 안테나 등)

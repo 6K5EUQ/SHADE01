@@ -1,30 +1,10 @@
 # MFE M4112 KV460 — VTOL 모터
 
-Makeflyeasy(MFE)의 고효율 브러시리스 모터. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 **VTOL(수직 이착륙) 모터**로 사용되며, 로터암 4곳에 1개씩 총 4개 장착된다.
+Makeflyeasy(MFE)의 고효율 브러시리스 모터. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 **VTOL(수직 이착륙) 모터**로 사용되며, 로터암 4곳에 1개씩 — 보유·운용 4개.
 
 - 제조사: Makeflyeasy (MFE)
-- 제품명: "Makeflyeasy Aerial Survey High Efficiency Electrical Factory Custom Retrograde Striver Mini VTOL M4112KV460"
-- 모델: M4112, 명판상 KV460 (단, 아래 Technical Parameters 표의 실측 KV는 **400**으로 기재 — 원문 그대로 기록, 확인 필요 항목 참조)
-- 원산지: 중국(Made in China)
-- 판매처: uavmodel.com (UAVMODEL CO., LIMITED, Hong Kong), 단가 $95.00 (2026-08-02 확인)
-- 용도: Striver Mini VTOL 로터암 4곳의 VTOL 추력 모터
+- 모델: M4112, 모델명 KV460 / 스펙표 KV **400**
 - 장착 위치: [멀티로터 모터 베이스](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료) (알루미늄 합금 CNC 가공, 최대 외경 φ65mm 모터 지원)
-
-## 🔶 확인 필요 (스펙 불일치)
-
-- **모델명 vs 실측 KV**: 제품명/모델은 "M4112KV460"이나, Technical Parameters 표에는 KV=**400**으로 기재되어 있음. 제조사 표기 관행상 모델명의 "KV460"은 시리즈/버전 표기이고 실제 권선 KV값은 400일 가능성이 있음 — 실물 라벨 또는 제조사 문의로 교차 확인 권장.
-- **[MFE ESC 650 (6S 50A)](../../esc/mfe-esc-650-50a/README.md) 문서의 모터 호환 경고**와 대조: 해당 ESC는 "MFE 5008 KV400 모터 전용으로 최적화"라고 명시되어 있었음. 본 모터의 실측 KV가 400으로 숫자는 같지만, 프레임 표기("5008" vs "M4112", 49.8×27mm)가 달라 **동일 모델인지는 확인되지 않음** — 전류 정격(둘 다 50A)이 우연히 맞아떨어질 뿐일 수도 있으므로, 이 문서의 다른 수치가 일치한다고 해서 "정상 매칭이 확정됐다"고 단정하지 말 것. 실물 라벨 대조 또는 제조사 문의 전까지는 **불일치 가능성을 열어둔 상태**로 취급.
-- 본 모터의 권장 ESC는 **50A**로 명시되어 있고 보유 기체의 VTOL ESC도 6S 50A([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md))라 **전류 정격 숫자는 같음**. 다만 이는 "같은 모터라서 맞다"는 확인이 아니라 단순히 두 스펙표의 전류값이 같다는 것만 확인된 상태이며, 실물이 동일 모델인지는 위 항목과 마찬가지로 미확인.
-
-## 제품 소개 (원문 요약)
-
-MFE M4112 KV460, 1555 탄소섬유 프로펠러 장착 시, 6S 리튬폴리머 배터리 전원 공급 조건에서 단축 최대 추력 4100g. 모터 단품 무게 177g, IP35 방수/방진 등급, 로터 내장 "팬" 설계로 방열 가속 및 동력 변환 효율 향상.
-
-| 하이라이트 | 값 |
-|---|---|
-| 모터 무게 | 177g (경량화 10%) |
-| 순항 추력(Cruising Pull) | 4100g (기존 대비 20% 증가) |
-| 보호 등급 | IP35 방수/방진, 5008 IPE 대비 온도 5% 감소 |
 
 ## 기본 파라미터 (Basic Parameters)
 
@@ -32,7 +12,6 @@ MFE M4112 KV460, 1555 탄소섬유 프로펠러 장착 시, 6S 리튬폴리머 �
 |---|---|
 | 모터 모델 | M4112KV460 |
 | 슬롯/폴 구성 | 12N14P |
-| 스테이터 코어 | 수입 소재, 표면 방청 처리 |
 | 모터 크기 | 49.8×27mm |
 | 에나멜선 등급 | 180℃ 내열 |
 | 마그넷 등급 | 180℃ 내열 |
@@ -44,24 +23,15 @@ MFE M4112 KV460, 1555 탄소섬유 프로펠러 장착 시, 6S 리튬폴리머 �
 | 프로펠러 장착 홀 위치 | M3⌀12×4 / M3⌀15×4 |
 | 모터 장착 홀 위치 | M3⌀30×4 |
 
-## 🔶 출력선 커넥터 — 규격/성별 미확인 (2026-08-08 조사)
+## 출력선 커넥터
 
-**제조사 자료에 커넥터 정보가 전혀 없다.** 기본 파라미터의 "출력선 규격 100mm"는 길이만 기재하고 있으며, 커넥터 종류·직경·성별 어느 것도 명시되지 않았다.
-
-보유 이미지로도 판독 불가 — [01-product-page.png](images/01-product-page.png)의 제품 사진 4장과 상세 소개 사진 모두 **리드선 끝단이 프레임 밖으로 잘려** 단자가 보이지 않는다.
-
-| 대상 | 상태 |
-|---|---|
-| 짝 부품: [MFE ESC 650 50A](../../esc/mfe-esc-650-50a/README.md#커넥터-궁합-2026-08-08-확인) 3상 출력 | **3.5mm 바나나 암(female)** — 확정 |
-| 본 모터 3상 입력 | **미확인** — 관행상 수(male)로 추정되나 근거 없음 |
-
-⚠️ 이 조합은 [모터 모델 자체가 불일치 의혹](#-확인-필요-스펙-불일치) 상태(ESC는 "5008 KV400 전용" 명시)이므로, **커넥터까지 관행으로 추정하지 말 것.** 실물 리드선 끝단을 육안 확인해 규격(3.5mm 여부)과 성별을 함께 대조해야 한다.
+[MFE ESC 650](../../esc/mfe-esc-650-50a/README.md#커넥터-궁합-2026-08-08-확인) 3상 출력(3.5mm 바나나 암)과 결선·비행 정상.
 
 ## 기술 파라미터 (Technical Parameters)
 
 | 항목 | 값 |
 |---|---|
-| KV | 400 (모델명 표기는 KV460 — 위 "확인 필요" 참조) |
+| KV | 400 (모델명 표기는 KV460) |
 | 정격 전압 | 6S |
 | 무부하 전류 | 1.1A / 20V |
 | 상간 내부 저항 | 113mΩ |
@@ -73,7 +43,7 @@ MFE M4112 KV460, 1555 탄소섬유 프로펠러 장착 시, 6S 리튬폴리머 �
 | 권장 ESC | 50A |
 | 권장 프로펠러 | 1555 탄소섬유 프로펠러 |
 
-> Striver Mini VTOL 기체의 VTOL ESC는 **6S 50A**([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md))로 본 모터의 권장 ESC(50A)와 전류 스펙 일치. VTOL 프로펠러는 기체 [구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list) 기준 1550이며, 본 모터 권장(1555)과 근사함(반올림/시리즈 표기 차이로 추정).
+> 조합: VTOL ESC 6S 50A ([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md)), 프로펠러 1550 ([구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list)).
 
 ## 테스트 데이터 (Tested Parameters, 24V 기준 / 탄소섬유 1555 프로펠러)
 
@@ -99,30 +69,16 @@ MFE M4112 KV460, 1555 탄소섬유 프로펠러 장착 시, 6S 리튬폴리머 �
 | 35.9 | 3810 | 861.6 | 4.42 |
 | 39.8 | 4108 | 955.2 | 4.30 |
 
-전류 증가에 따라 추력 대비 효율(g/W)이 15.31 → 4.30으로 감소. VTOL(수직 이착륙) 구간은 순간적으로 높은 추력이 필요해 상대적으로 낮은 효율 구간(4~6 g/W대)에서 동작하는 것이 일반적.
-
 효율 곡선 그래프: [images/09-tensile-force-curve.png](images/09-tensile-force-curve.png)
-
-## 패킹 리스트 (Packing List)
-
-| 품목 | 수량 |
-|---|---|
-| M4112KV460 모터 본체 | 1개 |
-| Paddle Platen(프로펠러 어댑터) | 1개 |
-| 모터 장착 나사 M3×5mm | 6개 |
-| 프로펠러 장착 나사 M3×10mm | (동일 6개 세트 내 포함) |
 
 ## 사진/자료
 
 | 항목 | 파일 | 비고 |
 |---|---|---|
-| 제품 페이지 (외형, 4방향 사진, 가격/옵션) | [images/01-product-page.png](images/01-product-page.png) | uavmodel.com 제품 페이지 캡처 |
-| 기본/기술 파라미터 + 패킹리스트 + 테스트 데이터 표 | [images/02-basic-technical-params-and-test-data.png](images/02-basic-technical-params-and-test-data.png) | 도면(모터/패들 장착홀 위치) 포함 |
+| 외형 | [images/01-product-page.png](images/01-product-page.png) | |
+| 기본/기술 파라미터 + 테스트 데이터 표 | [images/02-basic-technical-params-and-test-data.png](images/02-basic-technical-params-and-test-data.png) | 도면(모터/패들 장착홀 위치) 포함 |
 | 추력-효율 곡선 그래프 (Tensile Force Effect Curve) | [images/09-tensile-force-curve.png](images/09-tensile-force-curve.png) | 원본 풀페이지 캡처에서 그래프 영역만 크롭 |
-
-> 원본 자료는 uavmodel.com 제품 페이지의 풀페이지 스크린샷(PDF, 4페이지)이며, 이 문서에는 Tensile Force Effect Curve까지의 제품 정보만 반영함. 이후 페이지의 "You may also like", 관련 뉴스, 사이트 푸터 등은 제품 스펙과 무관해 제외.
 
 ## 보유 수량 (SHADE 기체)
 
-- PNP 옵션 기준 **4개 포함** (VTOL 로터암 4곳, [구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list) 참조)
-- 조합 부품: VTOL ESC 6S 50A ([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md)), VTOL 프로펠러 1550/1555
+- 4개 (VTOL 로터암 4곳)

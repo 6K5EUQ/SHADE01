@@ -29,8 +29,8 @@ flowchart LR
 | 위성 지도 위 재생 | 모터 부하 · 예측 경로 · 홈 |
 |:---:|:---:|
 | ![콕핏 위성 지도](docs/images/07-cockpit-replay.jpg) | ![콕핏 3D 재생](docs/images/10-cockpit-replay-3d.jpg) |
-| **동력 계통 · 로터 회전 방향** | **동체 내부 부품** |
-| ![콕핏 동력](docs/images/09-cockpit-power.jpg) | ![콕핏 탑재칸](docs/images/08-cockpit-bay.jpg) |
+| **동력 계통 · 로터 회전 방향** | |
+| ![콕핏 동력](docs/images/09-cockpit-power.jpg) | |
 
 ---
 
@@ -52,7 +52,7 @@ flowchart LR
 
 ## 3. 비행 전 점검
 
-콕핏의 점검 탭에서 FC 를 읽어 failsafe · 지오펜스 · GPS · 배터리 · 센서 상태를 확인하고 비행 가능 여부를 판정합니다.
+지상국 앱(SHADEX) 콕핏의 점검 탭에서 FC 를 읽어 failsafe · 지오펜스 · GPS · 배터리 · 센서 상태를 확인하고 비행 가능 여부를 판정합니다. 웹 콕핏에는 점검 탭이 없습니다.
 
 ---
 

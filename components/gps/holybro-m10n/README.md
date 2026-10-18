@@ -1,9 +1,8 @@
 # Holybro M10N — GPS 모듈
 
-Holybro의 GNSS+컴퍼스 통합 모듈. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [RTK/GPS 캐빈](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)에 장착되며, PNP 옵션에는 미포함이라 별도 구매한 부품. [Holybro Pixhawk 6C Mini](../../fc/holybro-pixhawk-6c-mini/README.md)의 GPS1 포트에 연결된다.
+Holybro의 GNSS+컴퍼스 통합 모듈. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [RTK/GPS 캐빈](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)에 장착. 보유·운용 1개 (PNP 미포함). [Holybro Pixhawk 6C Mini](../../fc/holybro-pixhawk-6c-mini/README.md)의 GPS1 포트에 연결된다.
 
 - 제조사: Holybro
-- 제품명: M10N GPS (Standard M10/M9N/M8N GPS 시리즈)
 - 공식 문서: https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview
 - 용도: 위치/헤딩 측위 + 지자기 컴퍼스
 
@@ -88,5 +87,5 @@ JST-GH-10P 커넥터는 1:1 대응이라 별도 변환 없이 Pixhawk GPS1 포�
 
 ## 보유 수량 (SHADE 기체)
 
-- 1개, PNP 옵션에는 미포함되어 별도 구매
+- 1개
 - 연결 대상: [Holybro Pixhawk 6C Mini](../../fc/holybro-pixhawk-6c-mini/README.md) GPS1 포트

@@ -88,7 +88,7 @@ sudo apt-get install -y build-essential ninja-build cmake \
 요구한다 (`.github/build-config.json` 의 `qt.version`). `aqtinstall` 로 받는다:
 
 ```bash
-~/SHADE01/.venv/bin/pip install aqtinstall          # venv-ardupilot 은 2026-09-07 삭제
+~/SHADE01/.venv/bin/pip install aqtinstall
 ~/SHADE01/.venv/bin/python -m aqt install-qt linux desktop 6.11.1 linux_gcc_64 \
   -O ~/Qt \
   -m qtgraphs qtlocation qtpositioning qtspeech qtmultimedia qtserialport \
@@ -198,10 +198,12 @@ scp build/QGroundControl_5.1.4-*_amd64.deb rim3@100.117.47.105:/tmp/
 미션 시간 외에도 UI·동작이 달라진다. 실비행 전에 **미션 업로드/다운로드와
 파라미터 읽기가 정상인지** 확인한다.
 
-### UDP 14550 은 하나만 잡는다
+### QGC 는 shadex-link 포트로 붙는다
 
-QGC 가 켜져 있으면 `mav_bridge` 나 분석 스크립트가 붙지 못한다. 반대도 같다.
+브리지는 `127.0.0.1:14550` 을 쥐고 있다. QGC 는 거기가 아니라 shadex-link 가 여는
+로컬 포트(QGC 가 `14570` 을 듣고 `127.0.0.1:14571` 로 보낸다)로 붙는다 —
+[링크 구성](README.md#링크-구성).
 
 ```bash
-ss -ulnp | grep 14550
+ss -ulnp | grep -E '1455[0-9]|1457[0-9]'
 ```

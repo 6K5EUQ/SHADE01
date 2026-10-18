@@ -1,12 +1,18 @@
-# FC 에 올리기 — `extras.txt` · 미션
+# FC 에 붙는 도구
 
 | 도구 | 대상 | 경로 |
 |---|---|---|
+| [`fcport.py`](fcport.py) | FC 포트 고르기 — USB id(Pixhawk 6C)·첫 하트비트(PX4·VTOL) 확인 | — |
 | [`extras_push.py`](extras_push.py) | `/fs/microsd/etc/extras.txt` (TELEM1 스트림) | MAVFTP |
-| [`mission_push.py`](mission_push.py) | **미션 전량** | MISSION 프로토콜 |
+| [`loggertopics_push.py`](loggertopics_push.py) | `/fs/microsd/etc/logging/logger_topics.txt` | MAVFTP |
+| [`mission_push.py`](mission_push.py) | **미션 전량** (CLI) | MISSION 프로토콜 |
+| [`missionlib.py`](missionlib.py) | 미션 읽기·쓰기 공용 — `mission_push.py` 와 SHADEX 백엔드가 같이 쓴다 | MISSION 프로토콜 |
+| [`param_backup.py`](param_backup.py) | 파라미터 전량 → `.params` | PARAM |
+| [`param_restore.py`](param_restore.py) | `.params` → FC | PARAM |
 | [`reboot.py`](reboot.py) | 재부팅 | — |
+| [`elrs_hz.py`](elrs_hz.py) | ELRS 경로 도착 Hz 재기 (읽기 전용) — [MEASURING.md](MEASURING.md) | 백팩 UDP |
 
-둘 다 `backup` / `verify` / `push` 세 갈래이고 **`push` 만 FC 에 쓴다.**
+`extras_push.py`·`mission_push.py` 는 `backup` / `verify` / `push` 세 갈래이고 **`push` 만 FC 에 쓴다.**
 붙을 때마다 `SAFETY_ARMED` 를 보고 **ARM 이면 중단**한다.
 
 미션은 [`missions/README.md`](../../missions/README.md) 가 정본이다 —

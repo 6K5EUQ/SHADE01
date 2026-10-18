@@ -14,21 +14,21 @@
 
 ## 절차
 
-백팩은 **자기를 마지막으로 찌른 클라이언트에게** 보낸다. `mav_live.py` 가
-`10.0.0.100:14550` 을 쥐고 있으면 우리 소켓에는 한 패킷도 안 온다 — 그래서
-트래커를 잠시 멈추고 그 자리를 받는다. ([포트 절차](../../FC_CHANGELOG.md#-포트를-쓰는-작업은-상태-파악--잠시-끄고--우리-것--되살리기))
+백팩은 **자기를 마지막으로 찌른 클라이언트에게** 보낸다. 평소 `10.0.0.100:14550` 은
+`shadex-link` 가 쥔다 — 그래서 링크 서비스를 잠시 멈추고 그 자리를 받는다. 멈춘 동안 앱·트래커의
+ELRS 경로가 끊기므로 **지상에서만** 한다. ([포트 절차](../../FC_CHANGELOG.md#-포트를-쓰는-작업은-상태-파악--잠시-끄고--우리-것--되살리기))
 
 ```bash
 # rim3 에서. 백팩 AP 에 붙어 있어야 한다 (ESSID "ExpressLRS TX Backpack …")
 iwgetid; ip -4 addr show wlo1 | grep inet     # 10.0.0.100/24 여야 한다
 
-systemctl --user is-active shade-live shade-backpack   # 끄기 전 상태를 적어 둔다
-systemctl --user stop shade-live                        # 🔴 poker 는 켜 둔다
+systemctl --user is-active shadex-link                  # 끄기 전 상태를 적어 둔다
+systemctl --user stop shadex-link
 for i in $(seq 1 15); do ss -ulnp | grep -q "10.0.0.100:14550" || break; sleep 1; done
 
 .venv/bin/python tools/fc/elrs_hz.py 90                 # 90초 권장
 
-systemctl --user start shade-live                       # 🔴 반드시 되살린다
+systemctl --user start shadex-link                      # 🔴 반드시 되살린다
 ```
 
 ## 읽는 법
@@ -41,8 +41,6 @@ systemctl --user start shade-live                       # 🔴 반드시 되살�
 
 ## 함정
 
-- ⚠️ **`pin` 이 풀린다.** `shade-live` 를 재시작하면 auto 로 돌아간다. 화면에서 ELRS 를
-  계속 보려면 데이터 원천 배지를 다시 눌러라.
 - ⚠️ **`UNKNOWN_###`** 는 pymavlink 사전에 없는 PX4 전용 메시지다. 합쳐서 20 B/s 쯤이라
   무시해도 된다.
 - ⚠️ **지상 정지 값이다.** 비행 중에는 거리·자세로 `txbuf` 가 떨어져 PX4 가 깎는다

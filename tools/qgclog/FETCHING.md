@@ -20,10 +20,9 @@ scp 'ku@100.86.239.31:~/shade01-data/logs/*2026-9-11*.ulg' /tmp/analyze/
 | FC 포트 | **안 건드린다** | 브리지를 매번 stop/start 해야 한다 |
 | 속도 | scp — 10편 수 초 | 편당 8~24초 |
 | 파일명 | `log_339_2026-9-11-17-25-34.ulg` — **로그 번호가 그대로** | `08_23_14.ulg` — 시각뿐, 번호 매핑이 따로 필요 |
-| 위험 | 없음 | 브리지 복구를 빼먹으면 다른 PC 에서 기체가 사라진다 |
+| 위험 | 없음 | 브리지 복구를 빼먹으면 트래커(→ 웹)의 USB 경로가 끊긴 채 남는다 |
 
-⚠️ **랩서버에는 venv 가 없다.** 거기서 파싱하려 하지 말고 파일만 받아 분석 PC 에서 돌려라
-(실측: `ModuleNotFoundError: No module named 'numpy'`).
+⚠️ **랩서버에서 파싱하지 마라.** 파일만 받아 분석 PC 에서 돌려라.
 
 **FC MAVFTP 는 아직 웹에 안 올라간 로그에만 쓴다.** 비행 직후 회수가 그 경우다 —
 `./qgc sync` 가 그 흐름이고, 아래 절차가 그 속을 설명한다.
@@ -62,38 +61,34 @@ mv ~/SHADE01/QGroundControl/Logs/*.ulg <SHADE01>/logs/
 구독 섹션 유실 복구가 **같은 디렉토리의 다른 로그를 도너로 쓰기 때문에**, 한 곳에
 모아 두는 것이 복구 성공률도 올린다.
 
-## 준비 — pymavlink (sudo 없이)
+## 준비
 
-Ubuntu 24.04 는 `python3-venv` 가 없어 `python3 -m venv` 가 실패한다.
-`--without-pip` + `get-pip` 부트스트랩으로 우회한다. **시스템 패키지를 건드리지 않는다.**
+리포 `.venv` 를 쓴다 — 만드는 법은 [PARSING.md](../../PARSING.md). 시리얼용으로 `pyserial` 을 더한다:
 
 ```bash
-python3 -m venv --without-pip ~/.venv-mav
-curl -sS https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
-~/.venv-mav/bin/python /tmp/get-pip.py -q
-~/.venv-mav/bin/pip install pymavlink pyserial
-rm -f /tmp/get-pip.py
-~/.venv-mav/bin/python -c "import pymavlink;print(pymavlink.__version__)"
+.venv/bin/pip install pyserial
 ```
 
 ## 절차
 
 ### 1. 포트 점유 해제 — 필수
 
-**QGC 가 떠 있으면 MAVFTP 가 붙지 못한다.** 먼저 확인한다.
+**FC 시리얼은 한 번에 하나만 쓴다.** 평소 점유자는 `shade-bridge` 다.
 
 ```bash
 fuser -v /dev/serial/by-id/usb-Auterion*v6C*-if00   # 점유 프로세스
-ps -eo pid,cmd | grep -i qground | grep -v grep
+systemctl --user stop shade-bridge                  # 받는 동안 멈춘다
+# … 받기 …
+systemctl --user start shade-bridge                 # 🔴 반드시 되살린다
 ```
 
-QGC 가 잡고 있으면 종료한다. ⚠️ **사용자가 보고 있는 창일 수 있으니 임의로 죽이지 말고 물어볼 것.**
+QGC 가 잡고 있으면 ⚠️ **사용자가 보고 있는 창일 수 있으니 임의로 죽이지 말고 물어볼 것.**
 
 ### 2. 로그 목록
 
 ```bash
-~/.venv-mav/bin/python fcfetch.py ls                        # 날짜 폴더
-~/.venv-mav/bin/python fcfetch.py ls /fs/microsd/log/2026-08-24
+.venv/bin/python tools/qgclog/fcfetch.py ls                        # 날짜 폴더
+.venv/bin/python tools/qgclog/fcfetch.py ls /fs/microsd/log/2026-08-24
 ```
 
 ⚠️ **파일명은 UTC 다.** KST = UTC + 9시간.
@@ -105,10 +100,10 @@ QGC 가 잡고 있으면 종료한다. ⚠️ **사용자가 보고 있는 창�
 
 ```bash
 # 하루치 전부 (이미 받은 것은 크기 비교 후 건너뜀)
-~/.venv-mav/bin/python fcfetch.py fetch 2026-08-24 <SHADE01>/logs
+.venv/bin/python tools/qgclog/fcfetch.py fetch 2026-08-24 <SHADE01>/logs
 
 # 하나만
-~/.venv-mav/bin/python fcfetch.py get /fs/microsd/log/2026-08-24/10_11_12.ulg <SHADE01>/logs/log_94.ulg
+.venv/bin/python tools/qgclog/fcfetch.py get /fs/microsd/log/2026-08-24/10_11_12.ulg <SHADE01>/logs/log_94.ulg
 ```
 
 ### 4. 원격 PC 라면 회수

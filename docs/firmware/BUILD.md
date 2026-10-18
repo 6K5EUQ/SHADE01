@@ -7,9 +7,9 @@
 
 두 가지 때문이다.
 
-**① dataman 미션 실패** — 2026-09-11 야외에서 미션 3회 전부 실패했다.
-`dataman_client timeout after 5000 ms!` 로 미션 항목을 못 읽었다.
-분석은 [`flights/2026-09-11-mission-failure.md`](../../flights/2026-09-11-mission-failure.md).
+**① dataman 미션 실패** — 2026-09-11 미션 3회가 `dataman_client timeout` 으로 실패해 upstream
+dataman 수정을 넣었다. 원인은 그 뒤 **부팅 후 USB 분리**로 확정됐다 (2026-10-13) — 이 수정이
+고친 것이 아니다. [OPERATIONS.md](../../OPERATIONS.md#미션-실패--usb-분리).
 
 **② 플래시 98.3%** — 안 쓰는 모듈이 기본으로 켜져 있었다.
 
@@ -80,16 +80,8 @@ git submodule update --init --recursive     # 🔴 이걸 빼먹지 마라 (아�
 지우는 변경인데 v1.17.0 에는 그 조건문이 없다. 그래서 체리픽이 충돌한다.
 결과값(2000)은 같다.
 
-`5fd7fed8d8` 의 주석이 우리 증상을 그대로 서술한다:
-
-> Drain queued replies first so a response from an aborted or **timed-out**
-> operation cannot be matched to the next request.
-
-우리 로그의 `5000ms → 500ms` 연쇄 타임아웃이 이 패턴이다.
-
 **넣지 않은 것:** [`bd0b15d434`](https://github.com/PX4/PX4-Autopilot/commit/bd0b15d434)
-(DO_JUMP 를 저장 실패로 오보하지 않음). 우리 미션은 이륙·호버·착륙 3항목이라
-DO_JUMP 가 없다. 변경을 최소로 둔다.
+(DO_JUMP 를 저장 실패로 오보하지 않음). 우리 미션에는 DO_JUMP 가 없다. 변경을 최소로 둔다.
 
 ## 보드 설정 — `boards/px4/fmu-v6c/shade01.px4board`
 
@@ -118,7 +110,7 @@ PWM_AUX_TIM0~2=100    아날로그 서보용 (FC_CHANGELOG 9/5 15:50)
 ```
 
 **파라미터가 "없다" 는 것은 "안 쓴다" 의 근거가 못 된다.** 다른 이름으로 있을 수
-있다. 빌드 산출물 ↔ 백업 diff (아래 「플래시 전 관문」) 가 이걸 잡아냈다.
+있다. 빌드 산출물 ↔ 백업 diff ([FLASHING.md §2](FLASHING.md#2--플래시-전-관문--파라미터-diff)) 가 이걸 잡아냈다.
 
 ### 🔴 UAVCAN 은 빼지 마라 — 170.6 KB 지만 필수다
 
@@ -210,47 +202,13 @@ px4io      107      ✅
 clearPendingResponse 1  ✅
 ```
 
-## 🔴 플래시 전 관문 — 파라미터 diff 를 반드시 밟아라
+## 🔴 플래시 전 관문 — 파라미터 diff
 
-빌드가 정의하는 파라미터와 실기 백업을 대조한다. **이 검사가 PX4IO 실수를 잡았다.**
+[FLASHING.md §2](FLASHING.md#2--플래시-전-관문--파라미터-diff) 를 반드시 밟아라.
 
-```bash
-cd ~/SHADE01
-~/opt/px4-venv/bin/python - <<'EOF'
-import json, io
-meta = json.load(io.open(
-  '/home/rim3/PX4-Autopilot/build/px4_fmu-v6c_shade01/parameters.json'))
-std = {p['name'] for p in meta['parameters'] if p.get('name')}
-have = set()
-for line in io.open('params/px4_params_20260912-final.params', encoding='utf-8'):
-    if line.startswith('#'): continue
-    f = line.rstrip('\n').split('\t')
-    if len(f) >= 4: have.add(f[2])
-lost = sorted(have - std)
-print('사라지는 파라미터: %d개' % len(lost))
-for n in lost: print('  ', n)
-EOF
-```
-
-**사라지는 것이 나오면 그 하나하나가 현재 "꺼짐" 값인지 확인해야 한다.**
-켜져 있는 것이 사라지면 기능이 죽는다.
-
-실측 (2026-09-12) — 10개, 전부 꺼짐이라 안전:
-
-| 파라미터 | 값 | |
-|---|---|---|
-| `MNT_MODE_IN` | -1 | gimbal 안 씀 |
-| `RC_CRSF_PRT_CFG` | 0 | CRSF 안 씀 |
-| `SEP_PORT1/2_CFG` | 0 | Septentrio 안 씀 |
-| `TC_A/B/G/M_ENABLE` | 0 | 온도보상 안 씀 |
-| `UXRCE_DDS_CFG` | 0 | ROS2 안 씀 |
-| `_HASH_CHECK` | — | PX4 자동 계산 |
-
-⚠️ **`gimbal` 은 100개가 남는다 — 정상이다.** MAVLink 메시지 정의와 uORB 토픽
+⚠️ **`gimbal` 심볼은 100개가 남는다 — 정상이다.** MAVLink 메시지 정의와 uORB 토픽
 심볼이라 모듈과 무관하다. `libdrivers__gimbal.a` 가 링크되지 않은 것을 확인했다.
 
-## 플래시 — 아직 안 했다
+## 플래시 — 2026-09-12 완료 (`37e76b278a`)
 
-플래시 절차와 복원은 [`FLASHING.md`](FLASHING.md) 에 따로 있다.
-🔴 **플래시는 파라미터를 전부 날린다.** 복원 정본은
-`params/px4_params_20260912-184540-preflash.params` (1354개) 다.
+절차와 복원은 [`FLASHING.md`](FLASHING.md). 기록은 [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) 2026-09-12 18:45.
