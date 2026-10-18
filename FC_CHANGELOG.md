@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-10-18 18:12 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 6개 → **6개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-10-18 01:30 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `WV_EN` (풍향 정렬) | `1` → **`0`** | 조종자 지시: MC 미션에서 기수를 웨이포인트로 돌리고 이동하는 것을 보려고. 켜져 있으면 미션 기수값이 빈 항목에서 `MPC_YAW_MODE=4`(기수 먼저)가 무시되고 이동 중 기수를 안 돌린다(9/15 로그: 동쪽 이동·북쪽 기수). 바람 센 날은 비행하지 않는다는 전제. 저장 ACCEPTED·되읽기 `0`, 스냅샷 `params/px4_params_20261018-0128-pre-wven0.params` → `…-0130-post-wven0.params` (차이는 `WV_EN`·`_HASH_CHECK` 뿐). 아래 절 |
 | 2026-10-17 14:23 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 3개 → **6개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-10-16 00:15 | `rim3` | USB (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
