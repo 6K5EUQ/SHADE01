@@ -83,8 +83,7 @@ autoConnectSiKRadio=true
 autoConnectUDP=false
 ```
 
-- 브리지를 돌리는 동안 QGC 를 켜려면 `autoConnectPixhawk=false` 로 두고 shadex-link 포트로 붙는다 —
-  [QGC 링크 구성](../gcs/qgroundcontrol/README.md#링크-구성).
+- 브리지를 돌리는 동안 QGC 를 켜려면 `autoConnectPixhawk=false` 로 두고 shadex-link 포트로 붙는다.
 - `true` 는 브리지를 멈추고 QGC 로 USB 직결할 때(펌웨어·ESC 캘리브레이션)의 값이다.
 - ⚠️ QGC 는 **종료할 때 설정을 덮어쓴다.** QGC 를 끄고 고치고, 켰다 끈 뒤 값이 남았는지 확인한다.
 

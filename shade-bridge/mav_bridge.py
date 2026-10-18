@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """FC 시리얼 ↔ UDP MAVLink 브리지.
 
-기체에 탑재된 Raspberry Pi 5 에서 돈다. FC 를 USB 로 읽어
-지상국(QGC)에 UDP 14550 으로 중계하고, 반대 방향도 그대로 흘린다.
+FC 를 USB 로 직결한 PC 에서 돈다. FC 를 USB 로 읽어
+UDP 로 중계하고, 반대 방향도 그대로 흘린다.
 
     ./mav_bridge.py 100.99.120.110:14550 100.107.83.47:14550
 

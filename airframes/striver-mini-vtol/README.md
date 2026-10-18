@@ -272,8 +272,8 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
   - 에어스피드 센서: [Holybro Airspeed](../../components/sensors/holybro-airspeed-dronecan/README.md) (1개, 이중화 미적용) — ✅ **I2C 방식**, FC I2C 포트 연결 + 피토관 물려 **정상 작동 확인 완료**(2026-08-08). 원문 배선도의 날개 커넥터 1~4번 핀(Airspeed−/SDA/SCL/5V)이 그대로 유효
   - 파워 분배: [Holybro PDB 300A Side Entry](../../components/power/holybro-pdb-300a-side-entry/README.md)
   - 파워 모듈: [Holybro PM08-CAN (14S, 200A)](../../components/power/holybro-pm08-can/README.md)
-  - 지상국: rim3 의 [SHADEX 앱](../../shadex/README.md) (제어) · [QGroundControl](../../gcs/qgroundcontrol/README.md)
-  - 컴패니언 컴퓨터: 없음 — [Raspberry Pi 5 "raspb1"](../../components/companion/raspberry-pi-5/README.md) 은 2026-09-10 사망
+  - 지상국: rim3 의 [SHADEX 앱](../../shadex/README.md) (제어) · QGroundControl (USB 직결 작업용)
+  - 컴패니언 컴퓨터: 없음 — Raspberry Pi 5 "raspb1" 은 2026-09-10 사망
   - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — FC TELEM1(UART7) 결선, ELRS 바인딩(2026-08-19), MAVLink(`MAV_0_CONFIG=101`)
   - RC 송신기: [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) — ELRS 바인딩은 **Binding Phrase 방식**(송신기 웹UI ↔ 수신기 웹UI에 동일 문구 입력)
 - **미포함 (별도 구매 필요)**:

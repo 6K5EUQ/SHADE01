@@ -143,13 +143,10 @@ SSHL=(ssh -n -o BatchMode=yes -o ConnectTimeout=60 -o ServerAliveInterval=30)
 
 # ── 브리지 ──────────────────────────────────────────────────────────
 # FC 시리얼 포트는 하나뿐이다. 브리지가 잡고 있으면 MAVFTP 가 못 붙는다.
-# 유닛이 --user 인지 시스템인지는 PC 마다 다르다 (rim3=user, raspb1=system).
 BRIDGE_SCOPE=""; BRIDGE_UNIT=""
 bridge_detect() {
   if "${SSH[@]}" "$FC_HOST" 'systemctl --user is-active shade-bridge.service >/dev/null 2>&1'; then
     BRIDGE_SCOPE="user"; BRIDGE_UNIT="shade-bridge.service"
-  elif "${SSH[@]}" "$FC_HOST" 'systemctl is-active mavlink-bridge.service >/dev/null 2>&1'; then
-    BRIDGE_SCOPE="system"; BRIDGE_UNIT="mavlink-bridge.service"
   else
     BRIDGE_SCOPE="none"
   fi
@@ -157,7 +154,6 @@ bridge_detect() {
 bridge() {
   case "$BRIDGE_SCOPE" in
     user)   "${SSH[@]}" "$FC_HOST" "systemctl --user $1 $BRIDGE_UNIT" ;;
-    system) "${SSH[@]}" "$FC_HOST" "sudo systemctl $1 $BRIDGE_UNIT" ;;
     *)      return 0 ;;
   esac
 }

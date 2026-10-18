@@ -2,7 +2,7 @@
 """ELRS 백팩 경로로 실제 무엇이 몇 Hz 로 오는지 센다. 읽기 전용.
 
 백팩 AP(10.0.0.1:14555)가 보내는 것을 받으려면 우리가 먼저 한 번 찔러야 한다
-(backpack_poke.py 가 1초마다 하는 일과 같다). 소켓은 새로 열고, FC 로는
+(shadex-link 가 1초마다 하는 일과 같다). 소켓은 새로 열고, FC 로는
 아무것도 안 보낸다 — 백팩을 깨우는 UDP 만 나간다.
 """
 import socket, sys, time, collections

@@ -5,8 +5,6 @@
 - 공식 문서: https://docs.holybro.com/autopilot/pixhawk-6c-mini/overview
 - 펌웨어: **PX4 v1.17.0 커스텀** — [아래](#커스텀-펌웨어-px4-v1170--37e76b278a)
 
-> GCS 접속은 [QGroundControl 연결 절차](../../../gcs/qgroundcontrol/README.md).
-
 ## 프로세서 / 센서
 
 | 항목 | 값 |

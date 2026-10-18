@@ -116,7 +116,7 @@ def wake_packet(mode):
     raise ValueError('wake 는 %s 중 하나다: %s' % ('|'.join(WAKE_MODES), mode))
 
 
-# ── 백팩 감지 (web/live/backpack_poke.py 의 _ap_up·포트 조회를 옮겼다) ──────────
+# ── 백팩 감지 ──────────
 def local_backpack_addr(host='10.0.0.1'):
     """이 PC 에 붙은 백팩 대역(10.0.0.x) 주소. 없으면 None.
 
@@ -137,7 +137,7 @@ def backpack_ports(host='10.0.0.1', default=(14555, 14550)):
     """백팩의 (listen, send) 포트. GET /mavlink → {"ports":{"listen":14555,"send":14550}}.
 
     🔴 말을 걸 곳은 listen 이다(send 가 아니다). 헷갈리면 백팩이 GCS 주소를 못 배운다
-       (backpack_poke.py 주석, 실측 rim3 2026-09-05). 실패하면 ELRS 기본값.
+       (실측 rim3 2026-09-05). 실패하면 ELRS 기본값.
     """
     try:
         with urllib.request.urlopen('http://%s/mavlink' % host, timeout=3) as r:
@@ -238,7 +238,7 @@ class ElrsLink(Link):
             self.want = None
         elif self.want is None or self.want[0] != addr:
             # 🔴 포트는 AP 가 돌아올 때마다 다시 묻는다 — 한 번 실패해 기본값으로 굳으면
-            #    나중에 AP 가 올라와도 틀린 포트로 계속 쏜다 (backpack_poke.py, 실측 2026-09-06).
+            #    나중에 AP 가 올라와도 틀린 포트로 계속 쏜다 (실측 2026-09-06).
             listen, send = self.ports_fn()
             self.want = (addr, listen, send)
 

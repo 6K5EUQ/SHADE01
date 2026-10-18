@@ -10,7 +10,7 @@ SHADE01 데스크톱 지상국 앱. 실행·CLI 는 [README.md](README.md). **�
 | 항목 | 결정 (2026-10-15) |
 |---|---|
 | 스택 | Electron + 로컬 Python 백엔드 |
-| 연결 | FC USB(브리지) · ELRS 백팩 WiFi. Pi 컴패니언은 자리만 (raspb1 은 2026-09-10 사망) |
+| 연결 | FC USB(브리지) · ELRS 백팩 WiFi |
 | 업로드 | **시동 꺼짐에서만** (어느 링크든) |
 | 기록 | 업로드하면 `FC_CHANGELOG.md` 자동 기록 + 커밋. 푸시는 인터넷 될 때 |
 | QGC | 평소 끔. 필요할 때만 shadex-link 포트로 붙는다 |
@@ -84,8 +84,7 @@ PX4 근거 (소스):
 
 ## 백팩
 
-ELRS 백팩은 조종기 WiFi AP(SSID `SHADE01`, `10.0.0.1`)다. AP 프로파일은
-[QGC 문서](../gcs/qgroundcontrol/README.md#백팩-ap--networkmanager-프로파일).
+ELRS 백팩은 조종기 WiFi AP(SSID `SHADE01`, `10.0.0.1`)다. AP 프로파일은 [아래](#백팩-ap--networkmanager-프로파일).
 
 - 백팩은 **GCS 가 먼저 말을 걸어야** 그 주소로 텔레메트리를 보낸다. 재부팅하면 GCS 주소를 잊는다 — 깨우기 패킷이
   1초 안에 다시 가르친다.
@@ -106,7 +105,26 @@ curl -s http://10.0.0.1/mavlink
 | 4 | `ip.gcs` 가 남의 IP | 다른 GCS 가 먼저 잡았다 |
 
 `curl http://10.0.0.1/config` 가 `"RadioMaster Boxer Internal 2.4GHz TX"` 를 내는 것은 정상이다 (TX 와 백팩이 ESP 하나를 공유).
-`shade-backpack`(`backpack_poke.py`)은 퇴역했다 — 둘이 다 살아 있으면 백팩 포트를 다툰다.
+
+### 백팩 AP — NetworkManager 프로파일
+
+NM 은 **SSID 로** 맞추므로 프로파일의 `802-11-wireless.ssid` 가 실제 방송 이름과 같아야 자동 재연결된다.
+
+```bash
+DEV=$(nmcli -t -f DEVICE,TYPE dev status | grep ':wifi$' | cut -d: -f1 | head -1)
+read -rs -p '백팩 AP 비번: ' BP_PSK; echo      # 비번은 리포에 적지 않는다
+nmcli con add type wifi con-name "SHADE01" ifname "$DEV" ssid "SHADE01" \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$BP_PSK" \
+  connection.autoconnect-priority 100 \
+  ipv4.method auto ipv4.never-default yes ipv6.never-default yes ipv4.dns-priority 200
+nmcli -f 802-11-wireless.ssid,connection.autoconnect-priority,ipv4.never-default con show SHADE01
+# SHADE01 / 100 / yes
+```
+
+**백팩 AP 에는 인터넷이 없다.** `never-default yes` 가 없으면 NM 연결성 검사가 「인터넷 없음」으로 보고
+30초~2분 뒤 라디오를 다른 WiFi 로 도로 가져간다 —
+`journalctl -u NetworkManager --since "5 minutes ago" | grep -E "SHADE01|new-activation"`.
+`nmcli con add` 는 폴킷 권한이 필요해 SSH 로는 `Insufficient privileges` 가 난다 — 그 PC 에서 직접 한다.
 
 ## SHADEX 백엔드
 

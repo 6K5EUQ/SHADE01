@@ -2,9 +2,6 @@
 # FC 를 USB 로 직결한 PC 에서 실행한다. 스트림은 이 PC 의 트래커(→ 웹)로만 보낸다.
 #
 #   ./pc_bridge.sh
-#
-# raspb1 이 FC USB 를 잡고 있으면 이 스크립트는 쓰지 않는다 (FC USB 는 하나뿐).
-# 펌웨어 작업 등으로 raspb1 USB 를 뽑고 PC 에 직결했을 때만 쓴다.
 
 set -u
 

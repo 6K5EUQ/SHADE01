@@ -1,5 +1,5 @@
 [Unit]
-# 실시간 트래킹 페이지. `./qgc live on|off` 가 이 유닛을 켜고 끈다.
+# 실시간 트래킹 페이지.
 #
 # 읽기 전용이다 — FC 로 나가는 바이트가 없다 (web/live/README.md 참조).
 # systemd --user 로 도는 이유는 터미널을 닫아도 살아 있어야 하기 때문이다.
@@ -21,8 +21,7 @@ StartLimitIntervalSec=300
 
 [Service]
 Type=simple
-# 포트는 `./qgc live on <포트>` 가 이 파일을 건드리지 않고 넘길 수 있도록
-# 환경파일로 뺀다. 없으면 기본값(14550/4400)이 쓰인다.
+# 포트는 이 파일을 건드리지 않고 바꿀 수 있도록 환경파일로 뺀다. 없으면 기본값(14550/4400)이 쓰인다.
 EnvironmentFile=-%h/.config/shade-live.env
 ExecStart=%h/SHADE01/web/live/live
 Restart=on-failure
