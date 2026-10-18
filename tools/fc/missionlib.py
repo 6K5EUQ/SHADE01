@@ -418,18 +418,16 @@ def download(m, timeout=10, retries=0, log=print):
 
 
 def _param(v, i, yaw_unspecified):
-    # None 은 "지정 안 함" 이다. MAVLink 로는 NaN 이 아니라 0 으로 보낸다 —
-    # QGC 도 그렇게 보내고, NaN 을 넣으면 FC 가 항목을 거부한다 (missions/README.md 함정).
-    # 🔴 그런데 TAKEOFF·WAYPOINT 의 p4(yaw)를 0 으로 보내면 PX4 는 「북쪽을 봐라」로 읽는다
-    #    (NaN 이어야 「현재 방향 유지」). 그래서 yaw_unspecified=True 면 p4 만 NaN 으로 보낸다.
-    #    「NaN 이면 거부」가 p4 에도 해당하는지는 실기로 확인하지 않았다 —
-    #    실기 시험 전까지 기본은 False(지금까지와 같은 0)다.
+    # None 은 "지정 안 함" 이다. p1~p3 은 0 으로 보낸다.
+    # 🔴 p4(yaw)를 0 으로 보내면 PX4 는 「북쪽을 봐라」로 읽고 MPC_YAW_MODE 를 무시한다
+    #    (FlightTaskAuto: 유한한 yaw 가 있으면 그대로 쓴다). NaN 이어야 MPC_YAW_MODE 대로
+    #    웨이포인트를 향한다 — 그래서 기본은 p4 만 NaN (yaw_unspecified=True).
     if v is None:
         return float('nan') if (i == 3 and yaw_unspecified) else 0.0
     return float(v)
 
 
-def upload(m, items, timeout=10, retries=0, yaw_unspecified=False, log=print):
+def upload(m, items, timeout=10, retries=0, yaw_unspecified=True, log=print):
     """.plan 항목을 FC 로 올린다. 🔴 여기서만 FC 에 쓴다.
 
     FC 가 항목을 요청하면 보낸다. timeout 동안 아무 요청도 없으면 마지막으로 보낸 것

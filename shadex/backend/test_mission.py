@@ -341,8 +341,8 @@ def test_upload_readback_record_commit(repo, fc, tmp_path):
     assert d['push'] == 'pending' and s.push.pending == 1
     assert len(d['commit']) >= 7
     assert fc.items[1].param1 == 8.0 and fc.items[1].frame == 3
-    # p4(yaw) null → 0 (기본, 예전과 같다)
-    assert fc.items[0].param4 == 0.0
+    # p4(yaw) null → NaN (기본)
+    assert fc.items[0].param4 != fc.items[0].param4
     # 이전 미션 백업
     bak = Path(d['backup'])
     assert bak.parent == tmp_path / 'fc-backup'
@@ -382,10 +382,10 @@ def test_upload_retries_lost_requests(repo, tmp_path):
         f.close()
 
 
-def test_upload_yaw_unspecified_sends_nan(repo, fc, tmp_path):
-    code, d = svc(repo, fc, tmp_path, yaw_unspecified=True).upload(API3, None)
+def test_upload_yaw_specified_sends_zero(repo, fc, tmp_path):
+    code, d = svc(repo, fc, tmp_path, yaw_unspecified=False).upload(API3, None)
     assert code == 200 and d['readback_ok']
-    assert fc.items[0].param4 != fc.items[0].param4   # NaN
+    assert fc.items[0].param4 == 0.0
 
 
 def test_upload_armed_409(repo, tmp_path):

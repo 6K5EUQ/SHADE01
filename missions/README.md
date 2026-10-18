@@ -71,7 +71,6 @@ systemctl --user start shade-bridge         # 🔴 반드시 되살린다
   실측 2026-09-11: 트래커는 0 이라고 했는데 FC 에는 6항목이 들어 있었다.
 - ⚠️ **`plannedHomePosition` 은 QGC 표시용이다.** 실제 홈은 ARM 할 때 FC 가 잡는다.
   미션 항목의 위경도는 절대좌표이므로, 엉뚱한 자리에서 ARM 하면 그 좌표까지 날아간다.
-- ⚠️ **기수값(p4)은 NaN(빈 값)이어야 웨이포인트 방향을 본다. `0` 은 북쪽이다.**
-  지금 `mission_push.py`·SHADEX 는 `null` 을 전부 **0 으로 보낸다** (`missionlib._param`,
-  `yaw_unspecified=False` 기본). p4 만 NaN 으로 보내는 `yaw_unspecified=True` 는 실기 미확인이다.
-  p1~p3 은 0 으로 보낸다 — NaN 이면 FC 가 항목을 거부한다.
+- ⚠️ **기수값(p4)은 비워 둬라(`null`).** `mission_push.py`·SHADEX 는 `null` 을 NaN 으로 보내고
+  (2026-10-18 부터, FC 수락 확인), FC 는 `MPC_YAW_MODE=4` 대로 웨이포인트를 향한다. **`0` 을 적으면 북쪽 고정이다.**
+  p1~p3 의 `null` 은 0 으로 보낸다.

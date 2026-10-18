@@ -119,7 +119,7 @@ class MissionService:
     def __init__(self, repo=ROOT, mav=None, link_in=LINK_IN, link_out=LINK_OUT,
                  backup_dir=None, tracker='http://127.0.0.1:4400', hostname=None,
                  git=_git_run, push_interval=PUSH_INTERVAL, hb_timeout=HB_TIMEOUT,
-                 item_timeout=ITEM_TIMEOUT, retries=RETRIES, yaw_unspecified=False,
+                 item_timeout=ITEM_TIMEOUT, retries=RETRIES, yaw_unspecified=True,
                  publish=None):
         self.repo = Path(repo)
         self.mav = mav or os.environ.get('SHADEX_MAV', 'link')
@@ -133,7 +133,7 @@ class MissionService:
         self.hb_timeout = hb_timeout
         self.item_timeout = item_timeout
         self.retries = retries
-        # 🔴 기본 False — p4 null 을 지금까지처럼 0 으로 보낸다. missionlib._param 주석.
+        # p4 null → NaN (기수는 MPC_YAW_MODE 대로). missionlib._param 주석.
         self.yaw_unspecified = yaw_unspecified
         self._op = threading.Lock()   # FC 와 미션을 주고받는 일은 한 번에 하나
         self.publish = publish        # publish_fc_mission — 읽기·올리기 결과를 트래커에 알린다
