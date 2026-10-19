@@ -1642,19 +1642,14 @@ function renderStrip(d) {
   we.hidden = !w;
   if (w) we.textContent = w.text.replace(/^\s*\[[^\]]*\]\s*/, '');   // [모듈] 머리는 뗀다
 }
-// 조종기 입력 — FC 의 RC_MAP_* 배정 (params 스냅샷): CH1 롤 · CH2 피치 · CH3 스로틀 · CH4 요 · CH5 시동 · CH6 모드 · CH9 킬.
-// PWM 1000~2000 을 −1~1 로. 값이 없으면(조종기 꺼짐·재생) 흐리게 가운데.
+// 조종기 입력 — FC 의 RC_MAP_* 배정 (params 스냅샷): CH1 롤 · CH2 피치 · CH3 스로틀 · CH4 요.
+// PWM 1000~2000 을 −1~1 로. 값이 없으면(조종기 꺼짐) 흐리게 가운데.
 function renderRc(ch) {
   const has = Array.isArray(ch) && ch.length >= 4 && ch[2] > 0;
   $('rc').classList.toggle('off', !has);
   const n = (i) => has && ch[i] > 0 ? Math.max(-1, Math.min(1, (ch[i] - 1500) / 500)) : 0;
   const dot = (id, x, y) => { const c = $(id); c.setAttribute('cx', (x * 24).toFixed(1)); c.setAttribute('cy', (-y * 24).toFixed(1)); };
   dot('rcL', n(3), n(2)); dot('rcR', n(0), n(1));
-  const v = (i) => has && ch[i] > 0 ? ch[i] : null;
-  $('rcArm').className = v(4) > 1500 ? 'on' : '';
-  $('rcKill').className = v(8) > 1500 ? 'kill' : '';
-  const m = v(5) == null ? -1 : v(5) < 1300 ? 0 : v(5) > 1700 ? 2 : 1;
-  [...$('rcMode').children].forEach((b, i) => b.classList.toggle('on', i === m));
 }
 // FC 경고 — 최근 15초 안의 WARNING 이상 한 줄. 없으면 칸도 없다.
 const SEV_N = { EMERG: 0, ALERT: 1, CRIT: 2, ERROR: 3, WARN: 4, WARNING: 4 };

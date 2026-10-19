@@ -261,6 +261,8 @@ def load_flight(path):
                  {'vib': 'accel_vibration_metric', 'gvib': 'gyro_vibration_metric',
                   'c0': 'accel_clipping[0]', 'c1': 'accel_clipping[1]',
                   'c2': 'accel_clipping[2]'}, t0)
+    # 조종기 입력 — 라이브 RC_CHANNELS 의 `rc_chan` 과 같은 모양(PWM 리스트). 콕핏 스틱 그림이 CH1~4 를 쓴다.
+    rc = _track(ulog, 'input_rc', {'c%d' % k: 'values[%d]' % k for k in range(4)}, t0)
 
     # ── 홈 위치 ────────────────────────────────────────────────────
     # 🔴 home_position 은 비행 중에도 다시 찍힌다 (log_363: 5번, 마지막은 착지 뒤).
@@ -491,6 +493,12 @@ def load_flight(path):
                 sv[name] = None if (v is None or v < 900 or v > 2500) else \
                     round(max(-1.0, min(1.0, (v - 1500.0) / 500.0)), 3)
             d['servos'] = sv
+
+        i = rc.at(ts) if rc else None
+        if i is not None:
+            ch = [_val(rc, i, 'c%d' % k) for k in range(4)]
+            if all(v for v in ch):
+                d['rc_chan'] = [int(v) for v in ch]
 
         frames.append({'t': round(ts, 2), 'd': d})
 
