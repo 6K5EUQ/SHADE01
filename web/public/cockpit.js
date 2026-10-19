@@ -1648,7 +1648,7 @@ function renderRc(ch) {
   const has = Array.isArray(ch) && ch.length >= 4 && ch[2] > 0;
   $('rc').classList.toggle('off', !has);
   const n = (i) => has && ch[i] > 0 ? Math.max(-1, Math.min(1, (ch[i] - 1500) / 500)) : 0;
-  const dot = (id, x, y) => { const c = $(id); c.setAttribute('cx', (x * 24).toFixed(1)); c.setAttribute('cy', (-y * 24).toFixed(1)); };
+  const dot = (id, x, y) => { const c = $(id); c.setAttribute('cx', (x * 41).toFixed(1)); c.setAttribute('cy', (-y * 41).toFixed(1)); };
   dot('rcL', n(3), n(2)); dot('rcR', n(0), n(1));
 }
 // FC 경고 — 최근 15초 안의 WARNING 이상 한 줄. 없으면 칸도 없다.
