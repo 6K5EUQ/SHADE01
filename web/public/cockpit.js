@@ -1538,7 +1538,6 @@ async function pbStart(name, utc) {
   clearTimeout(pollTimer);
   Object.assign(pb, { on: true, t: 0, playing: true, last: performance.now() });
   document.body.classList.add('replay');
-  txt('replayWhen', pb.when);
   $('pbName').textContent = pb.when;
   $('pbSeek').disabled = false;
   trkHave = 0; track = [];
