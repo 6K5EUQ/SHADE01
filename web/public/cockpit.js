@@ -210,7 +210,7 @@ const hatches = {};         // hatch_F/R → { node, base, t }
 const bays = {};            // gps/battery/... → { look, a } — 점검에서 문제가 난 부위의 실제 부품 메시(색을 바꾼다)
 const skin = [];            // 반투명이 되는 겉면 재질
 let skinT = 0;              // 0 불투명 ~ 1 반투명
-const discMat = new THREE.MeshBasicMaterial({ color: 0x5a5d63, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const discMat = new THREE.MeshBasicMaterial({ color: 0x5a5d63, transparent: true, opacity: 0, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
 function addDisc(node, R) {
   const d = new THREE.Mesh(new THREE.CircleGeometry(R, 64), discMat.clone());
   d.rotation.x = -Math.PI / 2; node.add(d); return d;
@@ -250,7 +250,6 @@ function setupModel(m) {
     o.castShadow = true; o.receiveShadow = true;
     if (SKIN.test(o.name)) {
       o.material = o.material.clone();
-      o.material.transparent = true;
       skin.push(o.material);
     }
   });
@@ -559,7 +558,7 @@ function ribbon(order) {
     if (i < PRED_N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: predTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: predTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   m.frustumCulled = false; m.renderOrder = order; craft.add(m);
   return m;
 }
@@ -569,7 +568,7 @@ const predTicks = (() => {      // 0.5초마다 화살촉
   const n = Math.round(PRED_SEC / PRED_TICK);
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 9), 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 12), 4));
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   m.frustumCulled = false; m.renderOrder = 3; craft.add(m);
   return m;
 })();
@@ -897,8 +896,37 @@ function trailStep() {
 const selBox = new THREE.Box3();
 const timer = new THREE.Timer();
 let shiftX = 0, distK = 1;   // 정보 카드를 피해 화면 중심을 옮긴 폭(px), 물러선 배율
-function frame() {
+// 화면이 안 바뀌면 다시 그리지 않는다 — 카메라·물체 위치·재질·텍스처·버퍼 값을 지난 프레임과 비교
+let sigPrev = new Float64Array(0), sigCur = new Float64Array(4096), sigN = 0, lastDraw = 0, lastT = -1e9;
+const sigPush = (v) => { if (sigN === sigCur.length) { const a = new Float64Array(sigN * 2); a.set(sigCur); sigCur = a; } sigCur[sigN++] = +v || 0; };
+const sigM = (m) => { const e = m.elements; for (let i = 0; i < 16; i++) sigPush(e[i]); };
+function sceneChanged() {
+  sigN = 0;
+  sigPush(canvas.width); sigPush(canvas.height);
+  sigM(camera.matrixWorld); sigM(camera.projectionMatrix);
+  scene.updateMatrixWorld();
+  scene.traverseVisible((o) => {
+    sigPush(o.id); sigM(o.matrixWorld);
+    if (o.isLight) { sigPush(o.intensity); sigPush(o.color.r); sigPush(o.color.g); sigPush(o.color.b); }
+    const g = o.geometry;
+    if (g) { sigPush(g.drawRange.start); sigPush(g.drawRange.count); for (const k in g.attributes) sigPush(g.attributes[k].version); }
+    const m = o.material;
+    if (m && !Array.isArray(m)) {
+      sigPush(m.opacity); sigPush(m.transparent); sigPush(m.depthWrite); sigPush(m.version);
+      if (m.color) { sigPush(m.color.r); sigPush(m.color.g); sigPush(m.color.b); }
+      if (m.map) sigPush(m.map.version);
+      if (m.alphaMap) sigPush(m.alphaMap.version);
+    }
+  });
+  let same = sigN === sigPrev.length;
+  for (let i = 0; same && i < sigN; i++) same = sigCur[i] === sigPrev[i];
+  if (!same) { if (sigPrev.length !== sigN) sigPrev = new Float64Array(sigN); sigPrev.set(sigCur.subarray(0, sigN)); }
+  return !same;
+}
+function frame(now = performance.now()) {
   requestAnimationFrame(frame);
+  if (now - lastT < 1000 / 60 - 2) return;   // 60fps 상한 — 120Hz 화면에서는 두 번에 한 번
+  lastT = now;
   if (pb.on) pbAdvance();
   if (!renderer || mode !== '3d') return;
   timer.update();
@@ -991,6 +1019,8 @@ function frame() {
   // 겉면 — 칸을 고르면 비친다
   skinT += ((sel && !BAYS[sel].outside ? 1 : 0) - skinT) * ease(5);
   for (const m of skin) {
+    // 비칠 때만 반투명 — 반투명·양면 재질은 three 가 매 프레임 두 번 그리며 셰이더를 다시 고른다
+    m.transparent = skinT > 0.001;
     m.opacity = 1 - 0.85 * skinT;
     m.depthWrite = skinT < 0.5;
   }
@@ -1000,7 +1030,7 @@ function frame() {
     for (const p of b.look) p.m.color.copy(p.c).lerp(BAD_COLOR, 0.85 * b.a);
   }
   drawPred(ease(4));
-  renderer.render(scene, camera);
+  if (sceneChanged() || now - lastDraw > 1000) { renderer.render(scene, camera); lastDraw = now; }
   placeCalls();
   placeHome();
 }
