@@ -1625,25 +1625,36 @@ function renderHud(d) {
   $('hudRoll').style.transform = `rotate(${(-r).toFixed(1)}deg)`;
 }
 
-// ── 계기판 — /live 와 같은 값·같은 판정 (live.js 의 sc·SPREAD·MOT 기준) ──
-const SPREAD_WARN = 10, SPREAD_BAD = 20;
+// ── 계기판 — /live 와 같은 값·같은 판정 (live.js 의 sc·MOT 기준) ──
 function renderStrip(d) {
   const sc = (id, c) => { $(id).className = 'sc' + (c ? ' ' + c : ''); };
   const u = (v, n, unit) => v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(n)}<small>${unit}</small>`;
-  const z = (v) => Number.isFinite(v) ? v : 0;   // 전류·편차는 데이터가 없으면 0
+  const z = (v) => Number.isFinite(v) ? v : 0;   // 전류는 데이터가 없으면 0
   html('st-cur', u(z(d.cur), 1, 'A'));
   sc('sc-cur', d.cur > 60 ? 'bad' : d.cur > 45 ? 'warn' : '');
   const mt = d.motors || {}, vs = ['LF', 'RF', 'LB', 'RB'].map((k) => mt[k]).filter((v) => v != null);
-  const spread = vs.length ? Math.max(...vs) - Math.min(...vs) : null;
   const avg = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
-  html('st-mspread', u(z(spread), 1, '%'));
-  sc('sc-mspread', spread == null ? '' : spread > SPREAD_BAD ? 'bad' : spread > SPREAD_WARN ? 'warn' : '');
   html('st-mavg', u(avg, 0, '%'));
   sc('sc-mavg', avg == null ? '' : avg > 90 ? 'bad' : avg > 85 ? 'warn' : '');
   html('st-alt', u(d.alt, 1, 'm'));
+  renderRc(d.rc_chan);
   const w = fcWarn(), we = $('fcWarn');
   we.hidden = !w;
   if (w) we.textContent = w.text.replace(/^\s*\[[^\]]*\]\s*/, '');   // [모듈] 머리는 뗀다
+}
+// 조종기 입력 — FC 의 RC_MAP_* 배정 (params 스냅샷): CH1 롤 · CH2 피치 · CH3 스로틀 · CH4 요 · CH5 시동 · CH6 모드 · CH9 킬.
+// PWM 1000~2000 을 −1~1 로. 값이 없으면(조종기 꺼짐·재생) 흐리게 가운데.
+function renderRc(ch) {
+  const has = Array.isArray(ch) && ch.length >= 4 && ch[2] > 0;
+  $('rc').classList.toggle('off', !has);
+  const n = (i) => has && ch[i] > 0 ? Math.max(-1, Math.min(1, (ch[i] - 1500) / 500)) : 0;
+  const dot = (id, x, y) => { const c = $(id); c.setAttribute('cx', (x * 24).toFixed(1)); c.setAttribute('cy', (-y * 24).toFixed(1)); };
+  dot('rcL', n(3), n(2)); dot('rcR', n(0), n(1));
+  const v = (i) => has && ch[i] > 0 ? ch[i] : null;
+  $('rcArm').className = v(4) > 1500 ? 'on' : '';
+  $('rcKill').className = v(8) > 1500 ? 'kill' : '';
+  const m = v(5) == null ? -1 : v(5) < 1300 ? 0 : v(5) > 1700 ? 2 : 1;
+  [...$('rcMode').children].forEach((b, i) => b.classList.toggle('on', i === m));
 }
 // FC 경고 — 최근 15초 안의 WARNING 이상 한 줄. 없으면 칸도 없다.
 const SEV_N = { EMERG: 0, ALERT: 1, CRIT: 2, ERROR: 3, WARN: 4, WARNING: 4 };
