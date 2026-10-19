@@ -8,6 +8,7 @@
 //    를 그대로 그린다 (임계값은 preflight.py 한 곳).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const txt = (id, s) => { const e = $(id); if (e && e.textContent !== s) e.textContent = s; };
@@ -248,7 +249,7 @@ function setupModel(m) {
   m.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
-    if (SKIN.test(o.name)) {
+    if (o.userData.skin ?? SKIN.test(o.name)) {
       o.material = o.material.clone();
       skin.push(o.material);
     }
@@ -296,6 +297,55 @@ function setupModel(m) {
   return { root: m, rotors: { ...rotors }, surfaces: { ...surfaces }, hatches: { ...hatches }, bays: { ...bays },
            skin: [...skin], parts: [...parts], nose, anchors };
 }
+// 평소 모델의 고정 부품을 재질별로 한 덩어리로 합친다 — 조각마다 그리기 명령이 따로 나가
+// 137조각이 그림자·본 화면 두 번씩 매 프레임 CPU 를 먹었다 (2026-10-19). 움직이는 것(로터·프롭·조종면·해치),
+// 이름으로 찾는 노드는 그대로 둔다. 점검에서 물드는 부위는 부위끼리만 합쳐 부위 이름을 붙인다 (bays 가 이름으로 찾는다).
+// 부품 탭의 정밀 모델은 합치지 않는다.
+const KEEP = /^(rotor_|prop_nose|aileron_|elevator_|rudder$|hatch_F$|hatch_R$|gps$|bay_|part_)/;
+function mergeStatic(m) {
+  m.updateMatrixWorld(true);
+  const inv = m.matrixWorld.clone().invert(), bayRx = new RegExp(`^(?:in_)?(${Object.keys(BAYS).join('|')})(?:_|$)`);
+  const groups = new Map();
+  m.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    let bay = '';
+    for (let p = o; p && p !== m; p = p.parent) {
+      if (KEEP.test(p.name)) return;
+      const b = !p.name.startsWith('bay_') && bayRx.exec(p.name);
+      if (b && !bay) bay = b[1];
+    }
+    const g = o.geometry, sk = SKIN.test(o.name);
+    const key = [o.material.uuid, sk, bay, !!g.index, Object.keys(g.attributes).sort().join()].join('|');
+    if (!groups.has(key)) groups.set(key, { mat: o.material, sk, bay, meshes: [] });
+    groups.get(key).meshes.push(o);
+  });
+  for (const { mat, sk, bay, meshes } of groups.values()) {
+    if (meshes.length < 2) continue;
+    const geos = meshes.map((o) => {
+      const mx = inv.clone().multiply(o.matrixWorld), g = o.geometry.clone().applyMatrix4(mx);
+      if (mx.determinant() < 0 && g.index) {   // 거울 배치 — 감은 방향을 되돌린다
+        const a = g.index.array;
+        for (let i = 0; i < a.length; i += 3) { const t = a[i + 1]; a[i + 1] = a[i + 2]; a[i + 2] = t; }
+      }
+      return g;
+    });
+    const merged = mergeGeometries(geos);
+    if (!merged) continue;
+    for (const o of meshes) {
+      if (o.children.length) {   // 자식(조종면 등)이 매달린 조각 — 빈 노드로 바꿔 자리를 지킨다
+        const n = new THREE.Object3D();
+        n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale);
+        o.parent.add(n);
+        while (o.children.length) n.add(o.children[0]);
+      }
+      o.removeFromParent();
+    }
+    const mesh = new THREE.Mesh(merged, mat);
+    if (bay) mesh.name = bay + '_merged';
+    mesh.userData.skin = sk;
+    m.add(mesh);
+  }
+}
 function loadParts() {
   if (partsCtx || partsLoading || !renderer) return;
   partsLoading = true;
@@ -312,6 +362,7 @@ function loadParts() {
 }
 new GLTFLoader().load('/model/striver.glb', (g) => {
   const m = g.scene;
+  mergeStatic(m);
   extCtx = setupModel(m);
   attitude.add(m);
   useModel(extCtx);
@@ -901,7 +952,7 @@ const timer = new THREE.Timer();
 let shiftX = 0, distK = 1;   // 정보 카드를 피해 화면 중심을 옮긴 폭(px), 물러선 배율
 // 화면이 안 바뀌면 다시 그리지 않는다 — 카메라·물체 위치·재질·텍스처·버퍼 값을 지난 프레임과 비교
 let sigPrev = new Float64Array(0), sigCur = new Float64Array(4096), sigN = 0, lastDraw = 0, lastT = -1e9;
-const sigPush = (v) => { if (sigN === sigCur.length) { const a = new Float64Array(sigN * 2); a.set(sigCur); sigCur = a; } sigCur[sigN++] = +v || 0; };
+const sigPush = (v) => { if (sigN === sigCur.length) { const a = new Float64Array(sigN * 2); a.set(sigCur); sigCur = a; } v = +v; sigCur[sigN++] = Number.isFinite(v) ? v : 0; };   // Infinity 끼리 빼면 NaN — 늘 「바뀜」이 된다
 const sigM = (m) => { const e = m.elements; for (let i = 0; i < 16; i++) sigPush(e[i]); };
 function sceneChanged() {
   sigN = 0;
@@ -921,8 +972,9 @@ function sceneChanged() {
       if (m.alphaMap) sigPush(m.alphaMap.version);
     }
   });
+  // 마지막으로 그린 화면과 비교한다 — 1 px 안팎(0.001)보다 작은 변화는 쌓여서 넘을 때 그린다
   let same = sigN === sigPrev.length;
-  for (let i = 0; same && i < sigN; i++) same = sigCur[i] === sigPrev[i];
+  for (let i = 0; same && i < sigN; i++) same = Math.abs(sigCur[i] - sigPrev[i]) <= 0.001;
   if (!same) { if (sigPrev.length !== sigN) sigPrev = new Float64Array(sigN); sigPrev.set(sigCur.subarray(0, sigN)); }
   return !same;
 }
