@@ -752,7 +752,7 @@ const SAT = {
   tiles: 5,               // 한 변 타일 수 (5 × 256 px ≈ 625 m)
 };
 const SAT_FIELD = [35.1811, 128.5538];   // 링크가 없을 때 가운데 — 비행장 (server.js ADSB_LAT/LON)
-const sat = { on: false, mesh: null, key: '', lat: 0, lon: 0 };
+const sat = { on: false, mesh: null, ref: null, lat: 0, lon: 0 };
 function satBuild(lat, lon) {
   const z = SAT.zoom, n = 2 ** z, N = SAT.tiles, T = 256, rad = Math.PI / 180;
   const xt = (lon + 180) / 360 * n, yt = (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * n;
@@ -780,10 +780,13 @@ function satBuild(lat, lon) {
 function satStep() {
   grid.visible = !sat.on;   // 지도일 때는 격자를 걷어 사진만
   if (!sat.on) { if (sat.mesh) sat.mesh.visible = false; return; }
-  const ref = geo.hs || SAT_FIELD, key = ref.join(',');
-  if (!sat.mesh || sat.key !== key) {
+  const ref = geo.hs || SAT_FIELD;
+  // 홈이 100 m 넘게 옮겨졌을 때만 새로 깐다 — 새로 깔면 타일이 올 때까지 빈 판이라 하얗게 깜빡인다.
+  // 실내 GPS 로 홈이 2초마다 cm 씩 흔들려 매번 다시 깔던 것 (2026-10-19). 작은 차이는 아래 위치 계산이 맞춘다.
+  const moved = sat.ref ? Math.hypot((ref[0] - sat.ref[0]) * 111320, (ref[1] - sat.ref[1]) * 111320 * Math.cos(ref[0] * Math.PI / 180)) : Infinity;
+  if (!sat.mesh || moved > 100) {
     if (sat.mesh) { world.remove(sat.mesh); sat.mesh.material.map.dispose(); sat.mesh.geometry.dispose(); }
-    sat.mesh = satBuild(ref[0], ref[1]); sat.key = key;
+    sat.mesh = satBuild(ref[0], ref[1]); sat.ref = ref.slice();
   }
   sat.mesh.visible = true;
   sat.mesh.material.opacity = SAT.opacity;
