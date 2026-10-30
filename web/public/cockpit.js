@@ -1629,8 +1629,7 @@ function renderHud(d) {
 function renderStrip(d) {
   const sc = (id, c) => { $(id).className = 'sc' + (c ? ' ' + c : ''); };
   const u = (v, n, unit) => v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(n)}<small>${unit}</small>`;
-  const z = (v) => Number.isFinite(v) ? v : 0;   // 전류는 데이터가 없으면 0
-  html('st-cur', u(z(d.cur), 1, 'A'));
+  html('st-cur', u(d.cur, 1, 'A'));
   sc('sc-cur', d.cur > 60 ? 'bad' : d.cur > 45 ? 'warn' : '');
   const mt = d.motors || {}, vs = ['LF', 'RF', 'LB', 'RB'].map((k) => mt[k]).filter((v) => v != null);
   const avg = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
