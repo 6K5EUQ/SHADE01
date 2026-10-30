@@ -1758,8 +1758,6 @@ async function loadRec() {
     if (tab === 'rec') renderTiles();
   } catch {}
 }
-function tick() { const n = new Date(); txt('clk', `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`); }
-tick(); setInterval(tick, 5000);
 renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
 // 웹에서는 점검 탭이 없다 (2026-10-16 제거) — 점검은 rim3 의 SHADEX 앱(마스터)에서만.
