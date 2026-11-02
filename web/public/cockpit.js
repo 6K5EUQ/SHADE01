@@ -801,68 +801,10 @@ function placeHome() {
   const b = el.querySelector('b'); if (b.innerHTML !== t) b.innerHTML = t;
 }
 
-// ── 위성 바닥 — 지도 버튼. 홈 둘레 위성 타일을 땅과 같은 축척(G)으로 격자 밑에 연하게 깐다.
-// 🔧 조정값 — 보면서 맞춘다.
-const SAT = {
-  opacity: 0.7,           // 0 안 보임 ~ 1 원본. 지도 화면(#map 타일 .7)과 같게
-  zoom: 18,               // 타일 줌 (18 ≈ 0.5 m/px). 비행장은 Esri 에 18 까지만 있다 — 19 는 회색 「없음」 타일
-  tiles: 5,               // 한 변 타일 수 (5 × 256 px ≈ 625 m)
-};
 const SAT_FIELD = [35.1811, 128.5538];   // 링크가 없을 때 가운데 — 비행장 (server.js ADSB_LAT/LON)
-const sat = { on: false, g3: false, mesh: null, ref: null, lat: 0, lon: 0 };   // [globe] g3 = 3D 뷰
-function satBuild(lat, lon) {
-  const z = SAT.zoom, n = 2 ** z, N = SAT.tiles, T = 256, rad = Math.PI / 180;
-  const xt = (lon + 180) / 360 * n, yt = (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * n;
-  const x0 = Math.floor(xt) - (N >> 1), y0 = Math.floor(yt) - (N >> 1);
-  const c = document.createElement('canvas'); c.width = c.height = N * T;
-  const g = c.getContext('2d');
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  // 올리기는 모아서 — 사진 한 장마다 캔버스 전체를 GPU 로 다시 보내지 않는다. 0.25초에 한 번, 마지막 장에 한 번
-  let left = N * N, upAt = 0, upT = 0;
-  const up = () => { clearTimeout(upT); upT = 0; upAt = performance.now(); tex.needsUpdate = true; };
-  const done = () => {
-    if (--left === 0) up();
-    else if (!upT) upT = setTimeout(up, Math.max(0, 250 - (performance.now() - upAt)));
-  };
-  const imgs = [];
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const img = new Image(); img.crossOrigin = 'anonymous';
-    img.onload = () => { g.drawImage(img, i * T, j * T); done(); };
-    img.onerror = done;
-    imgs.push(img);
-    img.src = APP ? `/tiles/${z}/${x0 + i}/${y0 + j}` : `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y0 + j}/${x0 + i}`;
-  }
-  // 캔버스 가운데의 위경도와 한 변 길이(m)
-  const cx = x0 + N / 2, cy = y0 + N / 2;
-  sat.lon = cx / n * 360 - 180;
-  sat.lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * cy / n))) / rad;
-  const size = N * T * 156543.03392 * Math.cos(lat * rad) / n;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size * G, size * G),
-    new THREE.MeshBasicMaterial({ map: tex, alphaMap: grid.material.alphaMap, transparent: true, opacity: SAT.opacity, depthWrite: false }));
-  mesh.rotation.set(-Math.PI / 2, 0, Math.PI);   // 이미지 위 = 북(+z), 오른쪽 = 동(-x)
-  mesh.renderOrder = -2;                          // 격자 밑
-  world.add(mesh);
-  // 새로 깔 때 — 받는 중인 사진과 남은 올리기를 끊는다
-  mesh.userData.stop = () => { clearTimeout(upT); for (const im of imgs) { im.onload = im.onerror = null; im.src = ''; } };
-  return mesh;
-}
-function satStep() {
-  grid.visible = !sat.on && !sat.g3;   // 지도일 때는 격자를 걷어 사진만 [globe] 3D 는 땅이 따로 있다
-  if (!sat.on) { if (sat.mesh) sat.mesh.visible = false; return; }
-  const ref = geo.hs || SAT_FIELD;
-  // 홈이 100 m 넘게 옮겨졌을 때만 새로 깐다 — 새로 깔면 타일이 올 때까지 빈 판이라 하얗게 깜빡인다.
-  // 실내 GPS 로 홈이 2초마다 cm 씩 흔들려 매번 다시 깔던 것 (2026-10-19). 작은 차이는 아래 위치 계산이 맞춘다.
-  const moved = sat.ref ? Math.hypot((ref[0] - sat.ref[0]) * 111320, (ref[1] - sat.ref[1]) * 111320 * Math.cos(ref[0] * Math.PI / 180)) : Infinity;
-  if (!sat.mesh || moved > 100) {
-    if (sat.mesh) { sat.mesh.userData.stop(); world.remove(sat.mesh); sat.mesh.material.map.dispose(); sat.mesh.geometry.dispose(); }
-    sat.mesh = satBuild(ref[0], ref[1]); sat.ref = ref.slice();
-  }
-  sat.mesh.visible = true;
-  sat.mesh.material.opacity = SAT.opacity;
-  // 이미지 가운데가 홈에서 떨어진 만큼 — 땅 좌표(+z 북, -x 동)로 옮긴다
-  const nC = (sat.lat - ref[0]) * 111320, eC = (sat.lon - ref[1]) * 111320 * Math.cos(ref[0] * Math.PI / 180);
-  sat.mesh.position.set((geo.e - eC) * G, FLOOR - 0.002, (nC - geo.n) * G);
-}
+const sat = { g3: false };   // [globe] g3 = 공간(3D) 뷰
+// 격자 — 공간 뷰는 땅이 따로 있다 [globe]
+function satStep() { grid.visible = !sat.g3; }
 
 // ── 지나온 길 — 재생 중 꼬리가 지나온 자리. 실제 높이로 뜨고 고도로 색이 변한다.
 // 선은 **꼬리 끝이 지난 궤적**이다 — 기체 중심의 GPS 경로가 아니다. 중심 경로를 그리면 몸통 방향과
@@ -1311,15 +1253,12 @@ async function setMode(m) {
   if (m === 'map') { await ensureMap(); lmap.invalidateSize(); trkHave = 0; track = []; if (!pb.on) pollLive(true); }
   renderTiles(); renderInfo(); resize();
 }
-// 기체 / 지도 / 공간 / 3D — 지도는 위에서 내려다본 2D 위성사진, 공간은 기체 화면 바닥에 위성사진을 깐다 (satStep),
-// 3D 는 기체 화면에 브이월드 땅·건물을 얹는다 (cockpit-globe.js) [globe]
-const VIEW_ORDER = ['3d', 'sat', 'map', 'geo3d'];
+// 기체 / 공간 / 지도 — 공간은 기체 화면에 브이월드 땅·건물을 얹는다 (cockpit-globe.js) [globe], 지도는 위에서 내려다본 2D 위성사진
+const VIEW_ORDER = ['3d', 'geo3d', 'map'];
 let viewMode = '3d';
 function pickView(v) {
   viewMode = v;
-  sat.on = v === 'sat';
   sat.g3 = v === 'geo3d';   // [globe]
-  document.querySelector('.main').classList.toggle('satmode', v === 'sat');
   document.querySelector('.main').classList.toggle('geo3dmode', v === 'geo3d');   // [globe]
   const want = v === 'map' ? 'map' : '3d';
   if (mode !== want) setMode(want);
@@ -1844,7 +1783,7 @@ renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 // 주소로 바로 열기 — /cockpit#pf 점검, #map 지도
 // 웹에서는 점검 탭이 없다 (2026-10-16 제거) — 점검은 rim3 의 SHADEX 앱(마스터)에서만.
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
-if (location.hash === '#map') pickView('sat');
+if (location.hash === '#map') pickView('geo3d');
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; }
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
