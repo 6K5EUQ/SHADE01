@@ -1513,6 +1513,7 @@ $('recF').addEventListener('click', (e) => {
   const b = e.target.closest('[data-f]');
   if (b) { rec.f = rec.f === b.dataset.f ? null : b.dataset.f; recDraw(); }
 });
+$('recX').addEventListener('click', () => document.querySelector('#tabs [data-t=rec]').click());   // 로그 탭을 다시 누른 것과 같다 — 탭이 풀린다
 $('recList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-log]');
   if (b) pbStart(b.dataset.log, b.dataset.utc);
@@ -2100,7 +2101,7 @@ function appInit() {
     b._t = setTimeout(rtlReset, 4000);
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
-  document.querySelector('#recPane .ih').insertAdjacentHTML('beforeend', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><i class="spin"></i><span></span></button>');
+  $('recX').insertAdjacentHTML('beforebegin', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><i class="spin"></i><span></span></button>');
   $('pbUp').onclick = upStart;
   appOn = true;
   appLoop(); linkLoop();

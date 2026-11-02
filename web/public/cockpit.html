@@ -205,20 +205,20 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .pbl .b.misn, .pbl .b.rtl { background: #fbefd9; color: #8a5a00; }
 .pbl .t { display: flex; flex-wrap: wrap; gap: 4px; }
 .pbl .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#pbBar { position: absolute; left: 18px; right: 18px; bottom: 16px; z-index: 5; height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 14px 0 8px;
+#pbBar { position: absolute; left: 18px; right: 18px; bottom: 8px; z-index: 5; height: 28px; display: flex; align-items: center; gap: 14px; padding: 0 12px 0 4px;
   background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 #pbBar[hidden] { display: none; }
-#pbPlay { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
-#pbPlay svg { width: 16px; height: 16px; fill: currentColor; }
+#pbPlay { width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--ink); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+#pbPlay svg { width: 9px; height: 9px; fill: currentColor; }
 #pbTime { font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
 #pbSeek { flex: 1; min-width: 80px; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; cursor: pointer;
   background: linear-gradient(90deg, var(--acc) var(--p, 0%), var(--track) var(--p, 0%)); }
 #pbSeek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid var(--acc); }
 #pbSeek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--acc); }
-#pbRate { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 4px 10px; font-weight: 700; font-size: 13px; cursor: pointer; }
+#pbRate { border: 1px solid var(--line); background: var(--card); border-radius: 5px; padding: 1px 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
 #pbName { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-#pbX { border: 0; background: none; font-size: 22px; color: var(--dim); cursor: pointer; padding: 0 4px; }
-.main.pbmode .tiles { bottom: 86px; }
+#pbX { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--dim); cursor: pointer; padding: 0 4px; }
+.main.pbmode .tiles { bottom: 46px; }
 .scr:has(.main.pbmode) #info { max-height: calc(100% - 300px); }
 
 /* 미션 탭은 좌측 패널을 미션 항목으로 바꾼다. 로그 탭은 좌측 패널 옆 작은 패널에 로그 파일 */
@@ -228,6 +228,7 @@ body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #misPane { border-top: 1px solid var(--line); padding-top: 14px; }
 #recPane { grid-column: 2; grid-row: 1; align-self: start; justify-self: start; position: relative; margin: 100px 0 0 18px; width: 270px; max-height: calc(100% - 230px); z-index: 3;
   background: rgba(237,237,239,.94); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+#recX { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--dim); cursor: pointer; padding: 0 2px; flex: none; }
 #recList { overflow-y: auto; min-height: 0; max-height: 360px; scrollbar-width: none; }   /* 한 번에 6줄 (60 px × 6) */
 #recList button { height: 60px; padding: 0 8px; border-radius: 8px; }
 #recList button:hover, #recList button.on, #recList button:hover + button, #recList button.on + button { border-top-color: transparent; }   /* 둥근 칸 위아래 줄은 숨긴다 */
@@ -310,7 +311,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   .tabs button { font-size: 14px; padding: 6px 8px; white-space: nowrap; }
   .tabs { overflow-x: auto; scrollbar-width: none; }   /* 탭이 많아 넘치면 글자를 세로로 접지 말고 옆으로 민다 */
   .tiles { justify-content: flex-start; overflow-x: auto; bottom: 12px; }
-  .main.pbmode .tiles { bottom: 80px; }
+  .main.pbmode .tiles { bottom: 44px; }
   .tile { width: 104px; flex: none; }
   .spd .v { font-size: 72px; }
   .tabs button, .pbbtn, #pbRate { min-height: 40px; } .seg button { min-height: 36px; }
@@ -441,7 +442,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
     </div>
   </section>
   <div id="info" hidden></div>
-  <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
+  <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div><button id="recX" aria-label="닫기">×</button></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
 
 </div>
 
