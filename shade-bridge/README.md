@@ -1,7 +1,7 @@
 # PC 직결 브리지
 
 FC 를 **rim3 에 USB 로 직결**하고, 그 시리얼을 localhost UDP 로 중계한다.
-기체와 양방향인 PC 는 rim3 하나다 (USB + ELRS 백팩). raspb1 은 2026-09-10 사망.
+기체와 양방향인 PC 는 rim3 하나다 (USB + ELRS 백팩).
 
 ```
 FC ─USB─ mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (읽기 전용) ─► 웹

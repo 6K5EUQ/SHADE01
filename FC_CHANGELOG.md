@@ -1329,7 +1329,7 @@ TELEM1 이 실제로 내보내던 양을 분해하니:
   실측에서 전체의 **65%** 가 여기서 탈락했다 — 대부분 RX 가 100Hz 로 만드는
   `RADIO_STATUS`(`compid=68`, `SerialMavlink.cpp:93-105`)다.
 - 🟡 **`MAV_0_FORWARD=0` 의 대가**: raspb1 컴패니언이 TELEM2 로 복귀하면 그 메시지가
-  조종기 쪽으로 안 나간다. 지금은 휴면이라 무해하나 **복귀 시 확인할 것.** → 해당 없음 (raspb1 2026-09-10 사망)
+  조종기 쪽으로 안 나간다. 지금은 휴면이라 무해하나 **복귀 시 확인할 것.**
 - 🟡 **`FM` 은 늘 `MANU`/`MANU*` 로 뜬다.** ELRS 가 `MAV_TYPE=22` 를 목록에서 못 찾아
   `AP_VEHICLE_PLANE` 으로 떨어뜨리고(`ardupilot_protocol.h:240-265`), **ArduPlane 모드표**로
   PX4 `custom_mode` 를 해석하기 때문이다. `*` 는 DISARM 표시다.

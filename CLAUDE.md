@@ -99,7 +99,6 @@ ku·gram 앱(remote)은 rim3 백엔드를 거쳐 **미션 업로드까지 똑같
   `pyulog` 직접 호출 금지 · `logs/` 평면 · `.ulg` git 제외도 거기가 정본이다.
 - **`rim3` 는 SSH origin 으로 push 한다** — [절차](gcs/ACCESS.md#rim3-push-해결--ssh-키로-2026-09-06).
   **`rim` 은 수동 갱신 전용이다** — 원격 조작 없이 그 PC 에서 `git pull` 로만 맞춘다.
-- raspb1 은 2026-09-10 사망 — 컴패니언·공중 노드 없음.
 
 ## 진단 교훈 — 원인을 말하기 전에
 

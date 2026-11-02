@@ -117,7 +117,7 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
 - **RC·텔레메트리** — [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 TELEM1(UART7)에서 **MAVLink**(`MAV_0_CONFIG=101`)로 RC 와 텔레메트리를 함께 나른다. 백팩은 rim3 의 `shadex-link` 가 깨우고 받는다 — [SHADEX 설계](../../shadex/DESIGN.md). 트래커 링크 우선순위는 USB > ELRS.
 - **USB** — rim3 직결. 브리지는 rim3 트래커로만 보낸다 — [브리지](../../shade-bridge/README.md).
 - **배터리 잔량** — PM08 의 CAN 센싱값이 FC 를 거쳐 지상까지 도달한다.
-- **TELEM2 사망**(2026-08-31), **raspb1 은 2026-09-10 사망**.
+- **TELEM2 사망**(2026-08-31).
 - **펌웨어** — PX4 **v1.17.0** 커스텀 `37e76b278a`, 플래시 89.7% — [빌드](../../docs/firmware/BUILD.md).
 - ESC ×5 / 서보 ×5 출력 배치는 [OPERATIONS.md](../../OPERATIONS.md) · [출력 배치](../../config/SETTINGS.md#2-출력-배치-실측-확정-2026-09-01).
 
@@ -273,7 +273,6 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
   - 파워 분배: [Holybro PDB 300A Side Entry](../../components/power/holybro-pdb-300a-side-entry/README.md)
   - 파워 모듈: [Holybro PM08-CAN (14S, 200A)](../../components/power/holybro-pm08-can/README.md)
   - 지상국: rim3 의 [SHADEX 앱](../../shadex/README.md) (제어) · QGroundControl (USB 직결 작업용)
-  - 컴패니언 컴퓨터: 없음 — Raspberry Pi 5 "raspb1" 은 2026-09-10 사망
   - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — FC TELEM1(UART7) 결선, ELRS 바인딩(2026-08-19), MAVLink(`MAV_0_CONFIG=101`)
   - RC 송신기: [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) — ELRS 바인딩은 **Binding Phrase 방식**(송신기 웹UI ↔ 수신기 웹UI에 동일 문구 입력)
 - **미포함 (별도 구매 필요)**:

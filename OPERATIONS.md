@@ -12,7 +12,6 @@
 | FC | [Pixhawk 6C Mini](components/fc/holybro-pixhawk-6c-mini/README.md) — `PX4_FMU_V6C`, HW `V6C002002` |
 | 펌웨어 | **PX4 v1.17.0 커스텀** (`37e76b278a`, 2026-09-12 빌드, 플래시 89.7%) — [빌드](docs/firmware/BUILD.md)·[플래시](docs/firmware/FLASHING.md) |
 | SD 카드 | FAT32 32 GiB — 2026-10-12 교체 |
-| 컴패니언 | 없음 (raspb1 은 2026-09-10 사망) |
 | 조종기 | [RadioMaster Boxer](components/transmitters/radiomaster-boxer/README.md) (EdgeTX 2.12.1) |
 | 수신기 | [RP4TD-M](components/receivers/radiomaster-rp4td-m/README.md) — TELEM1 MAVLink (`MAV_0_CONFIG=101`) |
 | 전원 | [PM08 DroneCAN](components/power/holybro-pm08-can/README.md) — `UAVCAN_ENABLE=2`, `BAT1_SOURCE=1` |
