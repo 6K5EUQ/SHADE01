@@ -1292,13 +1292,13 @@ function pickView(v) {
 }
 $('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickView(b.dataset.m); });
 
-// [globe] 3D 위성 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js 를 지운다.
+// [globe] 3D 위성 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js·vworld3d.html 을 지운다.
 const VWORLD_KEY = '5ADF4480-BD49-48FC-963F-1401671F0D38';
 let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js')
+  globeLoading = import('/cockpit-globe.js?v=2')
     .then((m) => m.createGlobe(document.getElementById('globe'), { key: VWORLD_KEY, modelUrl: '/model/striver.glb' }))
     .then((g) => { globe = g; g.setActive(viewMode === 'geo3d'); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });

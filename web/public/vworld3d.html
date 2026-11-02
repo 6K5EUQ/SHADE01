@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D</title>
+<!-- [globe] 콕핏 3D 뷰 — 브이월드 3D 지도를 그대로 띄우는 페이지. 콕핏이 iframe 으로 끼우고 postMessage 로 기체 위치를 보낸다.
+     브이월드 스크립트는 document.write 로 붙기 때문에 모듈인 콕핏 페이지에 직접 못 넣는다 — 그래서 별도 페이지다. -->
+<style>html, body, #vmap { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0d12; }</style>
+<script src="https://map.vworld.kr/js/webglMapInit.js.do?version=3.0&apiKey=5ADF4480-BD49-48FC-963F-1401671F0D38&domain=https://shade-signals.com"></script>
+</head>
+<body>
+<div id="vmap"></div>
+<script>
+// 비행장 (server.js ADSB_LAT/LON)
+const FIELD = [128.5538, 35.1811];
+const map = new vw.Map();
+map.setOption({
+  mapId: 'vmap',
+  initPosition: new vw.CameraPosition(new vw.CoordZ(FIELD[0], FIELD[1], 1500), new vw.Direction(0, -50, 0)),
+  logo: true, navigation: false,
+});
+map.start();
+
+let V = null, C = null, ac = null, home = null, trk = null, mis = [], misLine = null, placed = false, last = null;
+// 엔진이 뜰 때까지 기다렸다가 가볍게 맞춘다
+const wait = setInterval(() => {
+  if (!(window.ws3d && ws3d.viewer && ws3d.viewer.scene)) return;
+  clearInterval(wait);
+  V = ws3d.viewer; C = window.Cesium || ws3d.common;
+  const sc = V.scene;
+  try {
+    sc.requestRenderMode = true; sc.maximumRenderTimeChange = Infinity;   // 바뀔 때만 그린다
+    if (sc.skyAtmosphere) sc.skyAtmosphere.show = false;
+    if (sc.skyBox) sc.skyBox.show = false;
+    if (sc.sun) sc.sun.show = false;
+    if (sc.moon) sc.moon.show = false;
+    if (sc.fog) sc.fog.enabled = false;
+    V.resolutionScale = Math.min(devicePixelRatio || 1, 1);
+    sc.globe.maximumScreenSpaceError = 3;   // 먼 곳 디테일 낮춤
+    sc.globe.tileCacheSize = 60;
+    sc.screenSpaceCameraController.maximumZoomDistance = 6000;   // 비행장에서 너무 멀리 못 나간다
+  } catch (e) { console.warn('[3d] 경량 설정 일부 실패', e); }
+  parent.postMessage({ globe: 'ready' }, location.origin);
+  if (last) draw(last);
+}, 200);
+
+const P = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
+function draw(s) {
+  if (!V) { last = s; return; }
+  const ents = V.entities;
+  // 기체
+  if (s.ac) {
+    const pos = P(s.ac.lon, s.ac.lat, s.ac.h);
+    if (!ac) ac = ents.add({ model: { uri: '/model/striver.glb', minimumPixelSize: 48, maximumScale: 300 } });
+    ac.position = pos;
+    if (C.Transforms && C.HeadingPitchRoll) {
+      const r = Math.PI / 180;
+      ac.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(s.ac.heading * r, s.ac.pitch * r, s.ac.roll * r));
+    }
+    ac.show = true;
+    if (!placed) { placed = true; V.trackedEntity = ac; }
+  } else if (ac) ac.show = false;
+  // 홈
+  if (s.home) {
+    if (!home) home = ents.add({ point: { pixelSize: 10, color: C.Color.WHITE, outlineColor: C.Color.fromCssColorString('#3e6ae1'), outlineWidth: 2 } });
+    home.position = P(s.home.lon, s.home.lat, s.home.h); home.show = true;
+  } else if (home) home.show = false;
+  // 항적
+  const tp = s.track.map((p) => P(p[0], p[1], p[2]));
+  if (!trk) trk = ents.add({ polyline: { positions: tp, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
+  else trk.polyline.positions = tp;
+  // 미션
+  for (const e of mis) ents.remove(e);
+  mis = [];
+  const line = [];
+  for (const m of s.mission) {
+    if (m.h == null) continue;
+    const p = P(m.lon, m.lat, m.h);
+    line.push(p);
+    mis.push(ents.add({ position: p,
+      point: { pixelSize: 7, color: C.Color.fromCssColorString('#ffcf4d'), outlineColor: C.Color.BLACK, outlineWidth: 1 },
+      label: { text: String(m.seq), font: '12px sans-serif', fillColor: C.Color.WHITE, pixelOffset: new C.Cartesian2(0, -14) } }));
+  }
+  if (line.length > 1) mis.push(ents.add({ polyline: { positions: line, width: 2, material: C.Color.fromCssColorString('#ffcf4d') } }));
+  V.scene.requestRender();
+}
+
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data) return;
+  if ('active' in e.data) { if (V) { V.useDefaultRenderLoop = !!e.data.active; if (e.data.active) { V.resize(); V.scene.requestRender(); } } return; }
+  if (e.data.snap) draw(e.data.snap);
+});
+</script>
+</body>
+</html>
