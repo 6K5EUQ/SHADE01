@@ -1298,7 +1298,7 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=3')
+  globeLoading = import('/cockpit-globe.js?v=4')
     .then((m) => m.createGlobe(document.getElementById('globe'), { key: VWORLD_KEY, modelUrl: '/model/striver.glb' }))
     .then((g) => { globe = g; g.setActive(viewMode === 'geo3d'); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });

@@ -7,7 +7,7 @@
 
 export async function createGlobe(container) {
   const f = document.createElement('iframe');
-  f.src = '/vworld3d.html';
+  f.src = '/vworld3d.html?v=2';
   f.style.cssText = 'border:0;width:100%;height:100%;display:block';
   container.append(f);
 

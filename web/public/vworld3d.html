@@ -22,7 +22,7 @@ map.setOption({
 });
 map.start();
 
-let V = null, C = null, ac = null, home = null, trk = null, trkArr = [], mis = [], placed = false, lastAc = '', pend = null;
+let V = null, C = null, ac = null, home = null, trk = [], trkArr = [], mis = [], placed = false, lastAc = '', pend = null;
 // 엔진이 뜰 때까지 기다렸다가 가볍게 맞춘다
 const wait = setInterval(() => {
   if (!(window.ws3d && ws3d.viewer && ws3d.viewer.scene)) return;
@@ -37,9 +37,15 @@ const wait = setInterval(() => {
     if (sc.moon) sc.moon.show = false;
     if (sc.fog) sc.fog.enabled = false;
     V.resolutionScale = Math.min(devicePixelRatio || 1, 1);
-    sc.globe.maximumScreenSpaceError = 3;   // 먼 곳 디테일 낮춤
+    V.targetFrameRate = 30;
+    sc.globe.maximumScreenSpaceError = 4;   // 먼 곳 디테일 낮춤
+    sc.globe.preloadSiblings = false;
     sc.globe.tileCacheSize = 60;
     sc.screenSpaceCameraController.maximumZoomDistance = 6000;   // 비행장에서 너무 멀리 못 나간다
+    // 건물(3D 타일) 디테일도 낮춘다 — 나중에 붙는 것까지
+    const lite = (p) => { if (p && 'maximumScreenSpaceError' in p) p.maximumScreenSpaceError = Math.max(p.maximumScreenSpaceError, 24); };
+    for (let i = 0; i < sc.primitives.length; i++) lite(sc.primitives.get(i));
+    if (sc.primitives.primitiveAdded) sc.primitives.primitiveAdded.addEventListener(lite);
   } catch (e) { console.warn('[3d] 경량 설정 일부 실패', e); }
   parent.postMessage({ globe: 'ready' }, location.origin);
   if (pend) { applyNow(pend); pend = null; }
@@ -58,21 +64,32 @@ function setAircraft(a) {
   ac.position = pos;
   if (C.Transforms && C.HeadingPitchRoll) {
     const r = Math.PI / 180;
-    ac.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(a.heading * r, a.pitch * r, a.roll * r));
+    // 모델 코는 glTF +Z — 세슘은 이를 +X 로 바꾸고 방위 0 을 동쪽으로 본다. 북쪽 기준 yaw 에서 90° 를 뺀다
+    ac.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll((a.heading - 90) * r, a.pitch * r, a.roll * r));
   }
   ac.show = true;
   if (!placed) { placed = true; V.trackedEntity = ac; }   // 첫 좌표에 카메라를 기체에 건다
   return true;
 }
+// 항적은 토막으로 나눈다 — 점이 붙을 때 끝 토막만 다시 만든다(전체를 매번 다시 만들면 재생이 무거워진다)
+const SEG = 200;
+let trkE = null;   // 끝 토막
+function flushTrack() {
+  if (trkArr.length < 2) return;
+  if (!trkE) { trkE = V.entities.add({ polyline: { width: 3, material: C.Color.fromCssColorString('#8fb0ff') } }); trk.push(trkE); }
+  trkE.polyline.positions = trkArr.slice();
+}
 function resetTrack(arr) {
-  trkArr = arr.map((p) => P(p[0], p[1], p[2]));
-  if (!trk) trk = V.entities.add({ polyline: { positions: trkArr, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
-  else trk.polyline.positions = trkArr;
+  for (const e of trk) V.entities.remove(e);
+  trk = []; trkArr = []; trkE = null;
+  appendTrack(arr);
 }
 function appendTrack(arr) {
-  for (const p of arr) trkArr.push(P(p[0], p[1], p[2]));
-  if (!trk) trk = V.entities.add({ polyline: { positions: trkArr, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
-  else trk.polyline.positions = trkArr;
+  for (const p of arr) {
+    trkArr.push(P(p[0], p[1], p[2]));
+    if (trkArr.length >= SEG) { flushTrack(); trkE = null; trkArr = [trkArr[trkArr.length - 1]]; }
+  }
+  flushTrack();
 }
 function setHome(h) {
   if (!h) { if (home) home.show = false; return; }
