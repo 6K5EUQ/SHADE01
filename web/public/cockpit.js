@@ -803,7 +803,7 @@ const SAT = {
   tiles: 5,               // 한 변 타일 수 (5 × 256 px ≈ 625 m)
 };
 const SAT_FIELD = [35.1811, 128.5538];   // 링크가 없을 때 가운데 — 비행장 (server.js ADSB_LAT/LON)
-const sat = { on: false, mesh: null, ref: null, lat: 0, lon: 0 };
+const sat = { on: false, g3: false, mesh: null, ref: null, lat: 0, lon: 0 };   // [globe] g3 = 3D 뷰
 function satBuild(lat, lon) {
   const z = SAT.zoom, n = 2 ** z, N = SAT.tiles, T = 256, rad = Math.PI / 180;
   const xt = (lon + 180) / 360 * n, yt = (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * n;
@@ -829,7 +829,7 @@ function satBuild(lat, lon) {
   return mesh;
 }
 function satStep() {
-  grid.visible = !sat.on;   // 지도일 때는 격자를 걷어 사진만
+  grid.visible = !sat.on && !sat.g3;   // 지도일 때는 격자를 걷어 사진만 [globe] 3D 는 땅이 따로 있다
   if (!sat.on) { if (sat.mesh) sat.mesh.visible = false; return; }
   const ref = geo.hs || SAT_FIELD;
   // 홈이 100 m 넘게 옮겨졌을 때만 새로 깐다 — 새로 깔면 타일이 올 때까지 빈 판이라 하얗게 깜빡인다.
@@ -1019,6 +1019,7 @@ function frame(now = performance.now()) {
   camera.position.set(look.x, look.y + Math.sin(cam.tilt) * dist, look.z + Math.cos(cam.tilt) * dist);
   camera.up.set(0, Math.cos(cam.tilt), -Math.sin(cam.tilt));   // 궤도 접선 — 90° 에서도 안 뒤집힌다
   camera.lookAt(look);
+  if (sat.g3 && globe) globe.step(geo.hs || SAT_FIELD, geo.e * G, -geo.n * G);   // [globe] 땅·건물
 
   // 실시간 자세 — 기체가 붙어 있을 때만, 없으면 수평으로 돌아온다.
   // 첫 화면은 연결돼 있어도 똑바로 선 기체 — 자세·로터·조종면을 반영하지 않는다
@@ -1272,67 +1273,55 @@ async function setMode(m) {
   mode = m;
   document.querySelector('.main').classList.toggle('mapmode', m === 'map');
   if (m === 'map') { await ensureMap(); lmap.invalidateSize(); trkHave = 0; track = []; if (!pb.on) pollLive(true); }
-  else if (m === 'geo3d') { trkHave = 0; track = []; if (!pb.on) pollLive(true); }   // [globe] 항적을 받게
   renderTiles(); renderInfo(); resize();
 }
 // 기체 / 지도 / 공간 / 3D — 지도는 위에서 내려다본 2D 위성사진, 공간은 기체 화면 바닥에 위성사진을 깐다 (satStep),
-// 3D 는 브이월드 입체 지도 (cockpit-globe.js) [globe]
+// 3D 는 기체 화면에 브이월드 땅·건물을 얹는다 (cockpit-globe.js) [globe]
 const VIEW_ORDER = ['3d', 'sat', 'map', 'geo3d'];
 let viewMode = '3d';
 function pickView(v) {
   viewMode = v;
   sat.on = v === 'sat';
+  sat.g3 = v === 'geo3d';   // [globe]
   document.querySelector('.main').classList.toggle('satmode', v === 'sat');
   document.querySelector('.main').classList.toggle('geo3dmode', v === 'geo3d');   // [globe]
-  const want = v === 'map' ? 'map' : v === 'geo3d' ? 'geo3d' : '3d';   // [globe] 3d·sat 은 THREE, map·geo3d 는 THREE 정지
+  const want = v === 'map' ? 'map' : '3d';
   if (mode !== want) setMode(want);
-  if (v === 'geo3d') { gForce = true; ensureGlobe(); }                // [globe] 재진입 시 전부 재동기
+  if (v === 'geo3d') { gForce = true; trkHave = 0; track = []; ensureGlobe(); if (!pb.on) pollLive(true); }   // [globe] 항적을 받게, 재진입 시 전부 재동기
   if (globe) globe.setActive(v === 'geo3d');                          // [globe]
   for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === v);
 }
 $('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickView(b.dataset.m); });
 
-// [globe] 3D 위성 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js·vworld3d.html 을 지운다.
+// [globe] 3D 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js·vendor/3d-tiles 를 지운다.
 const VWORLD_KEY = '5ADF4480-BD49-48FC-963F-1401671F0D38';
 let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=4')
-    .then((m) => m.createGlobe(document.getElementById('globe'), { key: VWORLD_KEY, modelUrl: '/model/striver.glb' }))
-    .then((g) => { globe = g; g.setActive(viewMode === 'geo3d'); })
+  globeLoading = import('/cockpit-globe.js?v=5')
+    .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
-// [globe] 증분 — 매 폴마다 전체를 다시 보내지 않는다. 기체만 매번, 항적은 새 점만 덧붙이고,
-// 미션·홈은 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 맞춘다(뷰 재진입·iframe 준비 직후).
-let gTrkN = 0, gTrkReset = false, gMisSig = '', gHomeSig = '', gForce = false;
+// [globe] 항적·미션 — 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 보낸다(뷰 재진입·모듈 준비 직후).
+// 기체·자세는 기체 화면 그대로라 보낼 것이 없다. 재생 중 항적은 꼬리 궤적(trailStep)이 그린다.
+let gTrkN = 0, gTrkReset = false, gMisSig = '', gForce = false;
 function globeFeed() {
   if (!globe || viewMode !== 'geo3d') return;
   const force = gForce; gForce = false;
-  const d = D();
   const hs = geo.hs || (Array.isArray(S.home) ? S.home : null);
   const homeAmsl = hs ? demAt(hs[0], hs[1]) : null;
-  const msg = {};
-  // 기체 — 매번(가장 잦다). iframe 쪽이 안 바뀌면 다시 그리지 않는다.
-  const acMsl = d.alt_msl != null ? d.alt_msl : (homeAmsl != null && d.alt != null ? homeAmsl + d.alt : null);
-  msg.ac = (S.live && d.lat != null && d.lon != null && acMsl != null) ? {
-    lon: d.lon, lat: d.lat, h: acMsl,
-    heading: d.yaw != null ? d.yaw : (d.hdg || 0), pitch: d.pitch || 0, roll: d.roll || 0,
-  } : null;
-  // 항적 — 해발을 쓰려면 DEM 이 있어야 한다. 전체교체(reset) vs 새 점만(append).
-  if (homeAmsl != null) {
-    const pt = (p) => [p[1], p[0], homeAmsl + (p[2] || 0)];
-    if (force || gTrkReset) { msg.trackReset = track.map(pt); gTrkN = track.length; gTrkReset = false; }
-    else if (track.length > gTrkN) { msg.trackAppend = track.slice(gTrkN).map(pt); gTrkN = track.length; }
+  globe.showTrack(!pb.on);
+  if (homeAmsl != null && (force || gTrkReset || track.length !== gTrkN)) {
+    globe.setTrack(track.map((p) => [p[0], p[1], homeAmsl + (p[2] || 0)]));
+    gTrkN = track.length; gTrkReset = false;
   }
-  // 홈 — 바뀔 때만
-  const homeSig = hs && homeAmsl != null ? `${hs[0]},${hs[1]},${homeAmsl}` : '';
-  if (force || homeSig !== gHomeSig) { gHomeSig = homeSig; msg.home = homeSig ? { lon: hs[1], lat: hs[0], h: homeAmsl } : null; }
-  // 미션 — 바뀔 때만
   const mv = misView().filter(misPos);
   const misSig = `${homeAmsl == null ? 'x' : homeAmsl.toFixed(1)}|` + mv.map((it) => `${it.seq},${it.lat},${it.lon},${it.alt},${it.cmd}`).join(';');
-  if (force || misSig !== gMisSig) { gMisSig = misSig; msg.mission = mv.map((it) => ({ lon: it.lon, lat: it.lat, h: misAmsl(it, homeAmsl), seq: it.seq, cmd: it.cmd })); }
-  globe.update(msg);
+  if (force || misSig !== gMisSig) {
+    gMisSig = misSig;
+    globe.setMission(mv.map((it) => [it.lat, it.lon, misAmsl(it, homeAmsl)]).filter((p) => p[2] != null));
+  }
 }
 // 왼쪽 Ctrl 을 혼자 눌렀다 떼면 기체 → 공간 → 지도 순으로 돈다. 다른 키·클릭·휠과 섞이면(Ctrl+C 등) 안 돈다
 let ctrlAlone = false;
@@ -1781,11 +1770,11 @@ async function pollLive(now) {
   if (idle()) { pollTimer = setTimeout(pollLive, 1000); return; }   // 가려진 원격 창은 rim3 에 묻지 않는다
   try {
     // 지도일 때만 항적을 받는다 — 증분(since)으로, 서버가 앞을 버렸으면 새로 받는다
-    const q = (mode === 'map' || mode === 'geo3d') ? `since=${trkHave}` : 'track=0';   // [globe]
+    const q = (mode === 'map' || viewMode === 'geo3d') ? `since=${trkHave}` : 'track=0';   // [globe]
     const r = await fetch('/api/live/state?' + q, { cache: 'no-store' });
     if (r.ok) {
       S = await r.json();
-      if ((mode === 'map' || mode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
+      if ((mode === 'map' || viewMode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
         if (S.track_from === trkHave) track.push(...S.track); else { track = S.track.slice(); gTrkReset = true; }   // [globe]
         trkHave = S.track_n || track.length;
       }
