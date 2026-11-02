@@ -10,7 +10,34 @@ const CESIUM_VER = '1.146.0';
 const CESIUM_BASE = `https://cdnjs.cloudflare.com/ajax/libs/cesium/${CESIUM_VER}/`;
 const VW_SAT = (key) => `https://api.vworld.kr/req/wmts/1.0.0/${key}/Satellite/{z}/{y}/{x}.jpeg`;
 const VW_BUILDINGS = 'https://cdn.vworld.kr/TDServer/services/map4/TG9ENA.json';
-const GEOID_N = 25;   // 한국 지오이드고 — 받은 고도는 해발(MSL)이라 타원체고로 바꿀 때 더한다
+// 높이는 전부 해발(m)을 그대로 쓴다 — 브이월드 건물 바닥이 해발 기준이다(창원 타일 135개, DEM 과 중앙값 −4 m).
+// 지오이드 보정을 더하면 기체·미션이 건물보다 25 m 높게 그려진다.
+
+// 바닥 지형 — 우리 DEM(Copernicus 30 m, /terrain/dem.*). 격자 밖은 해수면(0).
+async function loadDem() {
+  const [m, b] = await Promise.all([fetch('/terrain/dem.json').then((r) => r.json()), fetch('/terrain/dem.bin').then((r) => r.arrayBuffer())]);
+  const h = new Int16Array(b);
+  return (lat, lon) => {
+    const y = (m.lat0 - lat) / m.step, x = (lon - m.lon0) / m.step;
+    if (!(y >= 0 && x >= 0 && y <= m.rows - 1 && x <= m.cols - 1)) return 0;
+    const r = Math.min(Math.floor(y), m.rows - 2), c = Math.min(Math.floor(x), m.cols - 2), fy = y - r, fx = x - c, n = m.cols, i = r * n + c;
+    return ((h[i] * (1 - fx) + h[i + 1] * fx) * (1 - fy) + (h[i + n] * (1 - fx) + h[i + n + 1] * fx) * fy) * m.scale;
+  };
+}
+function demTerrain(C, at) {
+  const W = 33, ts = new C.GeographicTilingScheme();
+  return new C.CustomHeightmapTerrainProvider({
+    width: W, height: W, tilingScheme: ts,
+    callback: (x, y, lv) => {
+      const r = ts.tileXYToRectangle(x, y, lv), out = new Float32Array(W * W);
+      for (let j = 0; j < W; j++) {
+        const lat = C.Math.toDegrees(r.north - (r.north - r.south) * j / (W - 1));
+        for (let i = 0; i < W; i++) out[j * W + i] = at(lat, C.Math.toDegrees(r.west + (r.east - r.west) * i / (W - 1)));
+      }
+      return out;
+    },
+  });
+}
 
 let loadingCesium = null;
 function loadCesium() {
@@ -31,7 +58,7 @@ function loadCesium() {
 
 // cockpit.js 가 부른다. 컨테이너와 옵션(key, modelUrl)을 받아 뷰 하나를 만들어 돌려준다.
 export async function createGlobe(container, opt) {
-  await loadCesium();
+  const [at] = await Promise.all([loadDem().catch(() => null), loadCesium()]);
   const C = window.Cesium;
   const KEY = opt.key;
 
@@ -39,7 +66,7 @@ export async function createGlobe(container, opt) {
     baseLayer: new C.ImageryLayer(new C.UrlTemplateImageryProvider({
       url: VW_SAT(KEY), maximumLevel: 19, credit: '브이월드(국토교통부)',
     })),
-    terrainProvider: new C.EllipsoidTerrainProvider(),   // 평면 — 건물은 자체 높이로 선다
+    terrainProvider: at ? demTerrain(C, at) : new C.EllipsoidTerrainProvider(),   // DEM 을 못 받으면 평면
     baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
     navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false,
     selectionIndicator: false, infoBox: false, vrButton: false,
@@ -87,7 +114,7 @@ export async function createGlobe(container, opt) {
     if (!active) return;
     // 기체
     if (s.ac) {
-      const pos = C.Cartesian3.fromDegrees(s.ac.lon, s.ac.lat, s.ac.h + GEOID_N);
+      const pos = C.Cartesian3.fromDegrees(s.ac.lon, s.ac.lat, s.ac.h);
       ac.position = pos;
       ac.orientation = C.Transforms.headingPitchRollQuaternion(pos,
         new C.HeadingPitchRoll(C.Math.toRadians(s.ac.heading), C.Math.toRadians(s.ac.pitch), C.Math.toRadians(s.ac.roll)));
@@ -97,16 +124,16 @@ export async function createGlobe(container, opt) {
       ac.show = false;
     }
     // 홈
-    if (s.home) { home.position = C.Cartesian3.fromDegrees(s.home.lon, s.home.lat, s.home.h + GEOID_N); home.show = true; }
+    if (s.home) { home.position = C.Cartesian3.fromDegrees(s.home.lon, s.home.lat, s.home.h); home.show = true; }
     else home.show = false;
     // 항적
-    trkPts = s.track.map((p) => C.Cartesian3.fromDegrees(p[0], p[1], p[2] + GEOID_N));
+    trkPts = s.track.map((p) => C.Cartesian3.fromDegrees(p[0], p[1], p[2]));
     // 미션 — 점·번호 + 경유선
     misG.entities.removeAll();
     const line = [];
     for (const m of s.mission) {
       if (m.h == null) continue;
-      const p = C.Cartesian3.fromDegrees(m.lon, m.lat, m.h + GEOID_N);
+      const p = C.Cartesian3.fromDegrees(m.lon, m.lat, m.h);
       line.push(p);
       misG.entities.add({ position: p,
         point: { pixelSize: 7, color: C.Color.fromCssColorString('#ffcf4d'), outlineColor: C.Color.BLACK, outlineWidth: 1 },
