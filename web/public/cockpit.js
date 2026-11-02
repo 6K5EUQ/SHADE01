@@ -1453,7 +1453,6 @@ const rec = { rows: null, at: 0, err: false, f: null };
 const REC_F = [['flight', '비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만
 async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
-  if (!rec.rows) txt('recMsg', '불러오는 중');
   try {
     const r = await fetch('/api/logs' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
     if (!r.ok) { r.body?.cancel(); throw new Error(); }   // 안 읽은 본문은 /dev/shm 을 붙잡는다 (preload.js)
@@ -1467,7 +1466,7 @@ async function recLoad(force) {
   recDraw();
 }
 function recDraw() {
-  if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : '불러오는 중'); return; }
+  if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : ''); return; }
   const rows = rec.f ? rec.rows.filter((x) => x.badge === rec.f || (x.auto || []).includes(rec.f)) : rec.rows;
   html('recF', REC_F.map(([k, n]) => `<button data-f="${k}"${rec.f === k ? ' class="on"' : ''}>${n}</button>`).join(''));
   txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
@@ -1528,7 +1527,7 @@ async function pbStart(name, utc) {
   $('pbBar').hidden = false;
   $('pbName').textContent = pb.when;
   $('pbSeek').disabled = true;
-  pb.t = 0; pbSync(); txt('pbTime', '여는 중');
+  pb.t = 0; pbSync();
   recDraw();
   const q = '?name=' + encodeURIComponent(name);
   let fl;
