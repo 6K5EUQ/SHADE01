@@ -89,13 +89,13 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 
 /* ── 우: 무대 ── */
 .main { position: relative; min-width: 0; min-height: 0; background: radial-gradient(ellipse 70% 60% at 50% 58%, #fbfbfc 0%, var(--stage) 70%, #e6e6ea 100%); overflow: hidden; }
-.bar { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 18px; padding: 0 22px;   /* 글자 줄 가운데 26px — 위아래 같은 간격 */ background: var(--bg); z-index: 3; font-size: 14px; color: var(--ink2); font-weight: 500; }
+.bar { position: absolute; top: 0; left: 0; right: 0; height: 47px; display: flex; align-items: center; gap: 18px; padding: 0 22px;   /* 글자 줄 가운데 23.5px — 위아래 같은 간격 (.tabs top 과 같게) */ background: var(--bg); z-index: 3; font-size: 14px; color: var(--ink2); font-weight: 500; }
 .bar .grow { flex: 1; }
 .bar .st { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 #linkSt.off svg.i { opacity: .35; }
 .bar .st svg.i { width: 18px; height: 18px; }
 .bar .st.warn { color: var(--warn); } .bar .st.bad { color: var(--bad); }
-.tabs { position: absolute; top: 26px; left: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 16px); display: flex; gap: 2px; z-index: 3; }
+.tabs { position: absolute; top: 23.5px; left: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 16px); display: flex; gap: 2px; z-index: 3; }
 /* 탭·기체/공간/지도 — 상태줄(위성·시간)처럼 글자만. 고른 것만 진하게 */
 .tabs button, .seg button { background: none; border: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--dim); padding: 6px 10px; cursor: pointer; white-space: nowrap; flex: none; }
 .tabs button.on, .seg button.on { color: var(--ink2); font-weight: 700; }
@@ -307,7 +307,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   .pbbtn { padding: 5px 9px; }
   #pbBar { left: 10px; right: 10px; gap: 8px; }
   .bar { padding: 0 16px; gap: 12px; font-size: 13px; }
-  .tabs { top: 52px; transform: translateX(-50%); }
+  .tabs { top: 47px; transform: translateX(-50%); }
   .tabs button { font-size: 14px; padding: 6px 8px; white-space: nowrap; }
   .tabs { overflow-x: auto; scrollbar-width: none; }   /* 탭이 많아 넘치면 글자를 세로로 접지 말고 옆으로 민다 */
   .tiles { justify-content: flex-start; overflow-x: auto; bottom: 12px; }
