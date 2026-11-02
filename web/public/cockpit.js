@@ -1272,19 +1272,51 @@ async function setMode(m) {
   mode = m;
   document.querySelector('.main').classList.toggle('mapmode', m === 'map');
   if (m === 'map') { await ensureMap(); lmap.invalidateSize(); trkHave = 0; track = []; if (!pb.on) pollLive(true); }
+  else if (m === 'geo3d') { trkHave = 0; track = []; if (!pb.on) pollLive(true); }   // [globe] 항적을 받게
   renderTiles(); renderInfo(); resize();
 }
-// 기체 / 지도 / 공간 — 지도는 위에서 내려다본 2D 위성사진, 공간은 기체 화면 바닥에 위성사진을 깐다 (satStep)
-const VIEW_ORDER = ['3d', 'sat', 'map'];
+// 기체 / 지도 / 공간 / 3D — 지도는 위에서 내려다본 2D 위성사진, 공간은 기체 화면 바닥에 위성사진을 깐다 (satStep),
+// 3D 는 브이월드 입체 지도 (cockpit-globe.js) [globe]
+const VIEW_ORDER = ['3d', 'sat', 'map', 'geo3d'];
 let viewMode = '3d';
 function pickView(v) {
   viewMode = v;
   sat.on = v === 'sat';
   document.querySelector('.main').classList.toggle('satmode', v === 'sat');
-  if ((v === 'map') !== (mode === 'map')) setMode(v === 'map' ? 'map' : '3d');
+  document.querySelector('.main').classList.toggle('geo3dmode', v === 'geo3d');   // [globe]
+  const want = v === 'map' ? 'map' : v === 'geo3d' ? 'geo3d' : '3d';   // [globe] 3d·sat 은 THREE, map·geo3d 는 THREE 정지
+  if (mode !== want) setMode(want);
+  if (v === 'geo3d') ensureGlobe();                                   // [globe]
+  if (globe) globe.setActive(v === 'geo3d');                          // [globe]
   for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === v);
 }
 $('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pickView(b.dataset.m); });
+
+// [globe] 3D 위성 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js 를 지운다.
+const VWORLD_KEY = '5ADF4480-BD49-48FC-963F-1401671F0D38';
+let globe = null, globeLoading = null;
+function ensureGlobe() {
+  if (globe || globeLoading) return;
+  demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
+  globeLoading = import('/cockpit-globe.js')
+    .then((m) => m.createGlobe(document.getElementById('globe'), { key: VWORLD_KEY, modelUrl: '/model/striver.glb' }))
+    .then((g) => { globe = g; g.setActive(viewMode === 'geo3d'); })
+    .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
+}
+function globeSnap() {
+  const d = D();
+  const hs = geo.hs || (Array.isArray(S.home) ? S.home : null);
+  const homeAmsl = hs ? demAt(hs[0], hs[1]) : null;
+  const acMsl = d.alt_msl != null ? d.alt_msl : (homeAmsl != null && d.alt != null ? homeAmsl + d.alt : null);
+  const ac = (S.live && d.lat != null && d.lon != null && acMsl != null) ? {
+    lon: d.lon, lat: d.lat, h: acMsl,
+    heading: d.yaw != null ? d.yaw : (d.hdg || 0), pitch: d.pitch || 0, roll: d.roll || 0,
+  } : null;
+  const home = hs && homeAmsl != null ? { lon: hs[1], lat: hs[0], h: homeAmsl } : null;
+  const trk = homeAmsl != null ? track.map((p) => [p[1], p[0], homeAmsl + (p[2] || 0)]) : [];
+  const mis = misView().filter(misPos).map((it) => ({ lon: it.lon, lat: it.lat, h: misAmsl(it, homeAmsl), seq: it.seq, cmd: it.cmd }));
+  return { live: !!S.live, ac, home, track: trk, mission: mis };
+}
 // 왼쪽 Ctrl 을 혼자 눌렀다 떼면 기체 → 공간 → 지도 순으로 돈다. 다른 키·클릭·휠과 섞이면(Ctrl+C 등) 안 돈다
 let ctrlAlone = false;
 addEventListener('keydown', (e) => { if (e.code === 'ControlLeft') { if (!e.repeat) ctrlAlone = true; } else ctrlAlone = false; });
@@ -1719,6 +1751,7 @@ function render() {
 
   renderTiles();
   if (mode === 'map' || tab === 'mis') renderMap();
+  if (globe && viewMode === 'geo3d') globe.render(globeSnap());   // [globe]
   misSync();
   if (APP) appRender();
 }
@@ -1731,11 +1764,11 @@ async function pollLive(now) {
   if (idle()) { pollTimer = setTimeout(pollLive, 1000); return; }   // 가려진 원격 창은 rim3 에 묻지 않는다
   try {
     // 지도일 때만 항적을 받는다 — 증분(since)으로, 서버가 앞을 버렸으면 새로 받는다
-    const q = mode === 'map' ? `since=${trkHave}` : 'track=0';
+    const q = (mode === 'map' || mode === 'geo3d') ? `since=${trkHave}` : 'track=0';   // [globe]
     const r = await fetch('/api/live/state?' + q, { cache: 'no-store' });
     if (r.ok) {
       S = await r.json();
-      if (mode === 'map' && Array.isArray(S.track)) {
+      if ((mode === 'map' || mode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
         if (S.track_from === trkHave) track.push(...S.track); else track = S.track.slice();
         trkHave = S.track_n || track.length;
       }
