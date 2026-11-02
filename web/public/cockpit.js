@@ -730,6 +730,11 @@ function flyFloor(k) {
 // 위치는 1초마다 온다 — 사이는 속도로 이어 가다 받은 값으로 당긴다.
 // 홈은 FC 의 HOME_POSITION(ARM 때 잡힌다), 없으면 ARM 한 순간의 위치.
 const geo = { n: 0, e: 0, alt: 0, psi: 0, armHome: null, armed: false, home: null, hs: null };
+// [globe] 홈 지면 대비 그 자리 지면 높이(m) — DEM 이 없으면 0
+function gndRel(lat, lon, hs) {
+  const a = demAt(lat, lon), b = demAt(hs[0], hs[1]);
+  return a == null || b == null ? 0 : a - b;
+}
 function groundStep(dt, ease) {
   const d = D();
   if (d.armed && !geo.armed && d.lat != null) geo.armHome = [d.lat, d.lon];
@@ -750,7 +755,8 @@ function groundStep(dt, ease) {
   const yaw = d.yaw != null ? d.yaw : d.hdg;
   geo.psi += unwrap((on && yaw != null ? yaw : 0) - geo.psi) * k(4);
   // 바닥 — 내려가고, 기수만큼 돌고, 무늬가 흐른다. 멀어질수록 넓게 깔아 화면에 남긴다.
-  const depth = Math.max(0, geo.alt) * G;
+  // [globe] 3D 뷰는 땅에 높낮이가 있다 — 이착륙 때 GPS 고도가 그 자리 지면 아래로 내려가도 기체가 묻히지 않게 지면에서 멈춘다
+  const depth = Math.max(sat.g3 && on ? gndRel(d.lat, d.lon, hs) : 0, geo.alt) * G;
   floorY = FLOOR - depth;
   world.position.y = -depth;
   world.rotation.y = THREE.MathUtils.degToRad(geo.psi);
@@ -914,7 +920,7 @@ function trailBuild(F) {
     tE.set(-rad(r[ix.pitch] ?? 0), 0, rad(r[ix.roll] ?? 0)); tQ.setFromEuler(tE);
     tQ.premultiply(tQy.setFromAxisAngle(yAxis, -rad(r[ix.yaw] ?? r[ix.hdg] ?? 0)));
     const p = tOff.clone().applyQuaternion(tQ);
-    p.x += -(lon - hs[1]) * kE; p.y += alt * G; p.z += (lat - hs[0]) * kN;
+    p.x += -(lon - hs[1]) * kE; p.y += (sat.g3 ? Math.max(alt, gndRel(lat, lon, hs)) : alt) * G; p.z += (lat - hs[0]) * kN;   // [globe] 3D 뷰는 지면 아래로 안 내려간다
     const last = trail.pts[trail.pts.length - 1];
     if (last && last.distanceToSquared(p) < 1.6e-5) return;   // 거의 안 움직였다 — 점을 늘리지 않는다
     trail.ts.push(i / F.hz); trail.pts.push(p);
@@ -939,7 +945,7 @@ function trailBuild(F) {
 function trailStep() {
   const F = pb.on && pb.fl;
   if (!F || !geo.hs || !anchors.tail || intro) { trailG.visible = false; return; }
-  if (trail.fl !== F) trailBuild(F);
+  if (trail.fl !== F || trail.g3 !== sat.g3) { trail.g3 = sat.g3; trailBuild(F); }   // [globe] 3D 뷰 들고 날 때 높이를 다시 굽는다
   // 재생 시각까지 찍힌 점 수
   let lo = 0, hi = trail.ts.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (trail.ts[mid] <= pb.t) lo = mid + 1; else hi = mid; }
@@ -1329,7 +1335,7 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=6')
+  globeLoading = import('/cockpit-globe.js?v=7')
     .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
@@ -1346,7 +1352,7 @@ function globeFeed() {
   // 항적은 새 점만 붙인다 — 앞이 바뀌었으면(새로 받음·앞을 잘라 냄) 또는 홈 해발이 바뀌었으면 전부 다시
   const n = track.length;
   if (homeAmsl != null && !pb.on && (force || gTrkReset || n !== gTrkN)) {   // 재생 중에는 숨긴다 — 보내지 않는다
-    const cv = (p) => [p[0], p[1], homeAmsl + (p[2] || 0)];
+    const cv = (p) => { const h = homeAmsl + (p[2] || 0), g = demAt(p[0], p[1]); return [p[0], p[1], g == null ? h : Math.max(h, g)]; };   // 지면 아래로 안 내려간다
     const same = n >= gTrkN && (!gTrkN || (track[0] === gTrk0 && track[gTrkN - 1] === gTrkL));
     const all = force || gTrkReset || !same || !(Math.abs(homeAmsl - gTrkH) <= 0.1);
     if (all) globe.setTrack(track.map(cv)); else if (n > gTrkN) globe.addTrack(track.slice(gTrkN).map(cv));
@@ -1968,7 +1974,7 @@ const misRenum = () => MIS.items.forEach((it, i) => { it.seq = i; });
 async function paneSync() {
   const mis = tab === 'mis', recT = tab === 'rec';
   document.body.classList.toggle('mispane', mis); $('misPane').hidden = !mis;
-  document.body.classList.toggle('recpane', recT); $('recPane').hidden = !recT;
+  $('recPane').hidden = !recT;
   document.querySelector('.main').classList.toggle('mismode', mis);
   resize();
   if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다

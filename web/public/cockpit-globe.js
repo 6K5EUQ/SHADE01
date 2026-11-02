@@ -27,7 +27,8 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   // 위경도·해발 → base 기준 로컬 (x = -동, z = 북)
   const local = (lat, lon, h, out) => out.set(-(lon - base.lon) * base.kE * G, (h - base.h) * G, (lat - base.lat) * base.kN * G);
 
-  function buildLayer({ zoom, half, seg }, order) {
+  // hole — 선명한 판이 덮는 자리(반폭 m). 거친 판은 그 안을 비우고 둘레를 낮춰, 높이가 어긋난 곳에서 흐린 판이 뚫고 올라오지 않게 한다
+  function buildLayer({ zoom, half, seg }, order, hole) {
     const n = 2 ** zoom, T = 256, rad = Math.PI / 180;
     const tx = (lon) => (lon + 180) / 360 * n, ty = (lat) => (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2 * n;
     const dLat = half / base.kN, dLon = half / base.kE;
@@ -58,8 +59,9 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     const N = seg + 1, pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), v = new THREE.Vector3();
     for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
       const lat = base.lat + dLat * (1 - 2 * r / seg), lon = base.lon + dLon * (2 * q / seg - 1);
-      const h = demAt(lat, lon);
-      local(lat, lon, h == null ? base.h : h, v);
+      let h = demAt(lat, lon); if (h == null) h = base.h;
+      if (hole && Math.max(Math.abs(2 * q / seg - 1), Math.abs(1 - 2 * r / seg)) * half <= hole + 2 * half / seg + 1e-6) h -= 3;
+      local(lat, lon, h, v);
       const k = r * N + q;
       pos.set([v.x, v.y + FLOOR, v.z], k * 3);
       uv.set([(tx(lon) - x0) / W, 1 - (ty(lat) - y0) / H], k * 2);
@@ -67,6 +69,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     const ix = [];
     for (let r = 0; r < seg; r++) for (let q = 0; q < seg; q++) {
       const a = r * N + q, b = a + 1, d = a + N, e = d + 1;
+      if (hole && Math.max(Math.abs(2 * q / seg - 1), Math.abs(2 * (q + 1) / seg - 1), Math.abs(1 - 2 * r / seg), Math.abs(1 - 2 * (r + 1) / seg)) * half < hole) continue;
       ix.push(a, b, d, b, e, d);
     }
     const geom = new THREE.BufferGeometry();
@@ -105,7 +108,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     layers.length = 0;
     const kN = 111320;
     base = { lat, lon, h, kN, kE: kN * Math.cos(lat * Math.PI / 180) };
-    LAYERS.forEach((L, i) => layers.push(buildLayer(L, i)));
+    LAYERS.forEach((L, i) => layers.push(buildLayer(L, i, i ? 0 : LAYERS[1].half)));
     const enu = tiles.ellipsoid.getEastNorthUpFrame(lat * Math.PI / 180, lon * Math.PI / 180, h, new THREE.Matrix4());
     const toWorld = new THREE.Matrix4().set(-G, 0, 0, 0, 0, 0, G, FLOOR, 0, G, 0, 0, 0, 0, 0, 1);
     bG.matrix.multiplyMatrices(toWorld, enu.invert());

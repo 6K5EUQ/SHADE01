@@ -224,11 +224,15 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .main.pbmode .tiles { bottom: 86px; }
 .scr:has(.main.pbmode) #info { max-height: calc(100% - 300px); }
 
-/* 좌측 패널을 탭의 목록으로 바꾼다 — 기록 탭은 로그 파일, 미션 탭은 미션 항목 */
-body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane, .ident) { display: none; }
+/* 미션 탭은 좌측 패널을 미션 항목으로 바꾼다. 로그 탭은 좌측 패널 옆 작은 패널에 로그 파일 */
+body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recPane, #misPane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 #recPane[hidden], #misPane[hidden] { display: none; }
-#recPane, #misPane { border-top: 1px solid var(--line); padding-top: 14px; }
+#misPane { border-top: 1px solid var(--line); padding-top: 14px; }
+#recPane { grid-column: 2; grid-row: 1; align-self: start; justify-self: start; position: relative; margin: 100px 0 0 18px; width: 270px; max-height: min(460px, calc(100% - 230px)); z-index: 3;
+  background: rgba(237,237,239,.94); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+#recList { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.scr:has(.main.pbmode) #recPane { max-height: min(460px, calc(100% - 300px)); }
 #recPane .ih, #misPane .ih { display: flex; align-items: center; gap: 8px; }
 .rf { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
 .rf button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; color: var(--dim); cursor: pointer; }
@@ -298,6 +302,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   .pane { order: 2; border-right: 0; padding: 14px 16px; overflow: visible; }
     .strip { gap: 14px; } .strip .sc b { font-size: 38px; }   /* 폰 — 패널이 화면 폭이라 줄이지 않는다 */
   #info { order: 3; width: auto; max-height: none; margin: 0 10px 10px; justify-self: stretch; }
+  #recPane { grid-column: 1; grid-row: auto; order: 3; width: auto; max-height: 60vh; margin: 0 10px 10px; justify-self: stretch; }
   body.intro .main { height: auto; }
   #pbName { display: none; }
   .pbbtn { padding: 5px 9px; }
@@ -404,7 +409,6 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
         <circle r="2" fill="#171a20"/>
       </svg>
     </div>
-    <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
     <div id="misPane" hidden><div class="ih" id="misH"></div><div class="mt" id="misTbl"></div><div class="prof" id="misProf"></div></div>
   </aside>
 
@@ -439,6 +443,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
     </div>
   </section>
   <div id="info" hidden></div>
+  <div id="recPane" hidden><div class="ih"><div class="rf" id="recF"></div></div><div class="pbmsg" id="recMsg"></div><div class="pbl" id="recList"></div></div>
 
 </div>
 
