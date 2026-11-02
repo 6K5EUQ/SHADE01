@@ -154,13 +154,13 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .seg { display: flex; margin-left: -10px; }   /* 첫 글자를 상태줄 여백에 맞춘다 */
 #map { position: absolute; inset: 0; z-index: 1; display: none; background: #dcdde1; }
 .main.mapmode #map { display: block; }
-.main.mapmode #view, .main.mapmode .tabs, .main.mapmode #calls, .main.mapmode .tiles { display: none; }
+.main.mapmode #view, .main.mapmode #calls { display: none; }   /* [globe] 탭·타일은 보인다 */
 .main.mapmode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 #map .leaflet-tile-pane { filter: saturate(.75) brightness(1.04); opacity: .7; }   /* 투명도 30% — 뒤의 밝은 바탕이 비쳐 뿌옇게 */
 /* [globe] 3D 위성 뷰 — #map 과 같은 방식으로 보이고 숨긴다 */
 #globe { position: absolute; inset: 0; z-index: 1; display: none; background: #0b0d12; }
 .main.geo3dmode #globe { display: block; }
-.main.geo3dmode #view, .main.geo3dmode .tabs, .main.geo3dmode #calls, .main.geo3dmode .tiles { display: none; }
+.main.geo3dmode #view, .main.geo3dmode #calls { display: none; }   /* [globe] 탭·타일은 보인다 */
 .main.geo3dmode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 .ac svg { transition: transform .4s; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
 
@@ -239,8 +239,8 @@ body.recpane .pane > :not(#recPane, .ident), body.mispane .pane > :not(#misPane,
 #recPane .ih .rf, #misPane .ih .rf { flex: 1; margin: 0; }
 #misPane .ih:empty { display: none; }
 #misPane .up:disabled { opacity: .35; cursor: default; }
-.main.mismode #map { display: block; }
-.main.mismode #view, .main.mismode #calls, .main.mismode .tiles, .main.mismode #htag { display: none; }
+.main.mismode:not(.geo3dmode) #map { display: block; }   /* [globe] globe 뷰에선 미션도 3D 위에 */
+.main.mismode #view, .main.mismode #calls, .main.mismode #htag { display: none; }   /* [globe] .tiles 는 보이게 */
 .main.mismode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }
 .main.mapmode.mismode .tabs { display: flex; }
 .main.satmode .bar { background: linear-gradient(rgba(244,244,246,.9), rgba(244,244,246,0)); }

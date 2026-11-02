@@ -1159,7 +1159,7 @@ const TILES = {
   mis: () => [],
 };
 function renderTiles() {
-  html('tiles', mode !== '3d' || !tab ? '' : TILES[tab](D()).map(([ic, l, v, u, c, on]) =>
+  html('tiles', !tab || !TILES[tab] ? '' : TILES[tab](D()).map(([ic, l, v, u, c, on]) =>   // [globe] 세 뷰 모두 타일
     `<div class="tile ${c || ''}${on ? ' on' : ''}"><b class="num">${v}${u && v !== '—' ? `<small>${u}</small>` : ''}</b><span>${l}</span></div>`).join(''));
   renderCalls();
 }
@@ -1286,7 +1286,7 @@ function pickView(v) {
   document.querySelector('.main').classList.toggle('geo3dmode', v === 'geo3d');   // [globe]
   const want = v === 'map' ? 'map' : v === 'geo3d' ? 'geo3d' : '3d';   // [globe] 3d·sat 은 THREE, map·geo3d 는 THREE 정지
   if (mode !== want) setMode(want);
-  if (v === 'geo3d') ensureGlobe();                                   // [globe]
+  if (v === 'geo3d') { gForce = true; ensureGlobe(); }                // [globe] 재진입 시 전부 재동기
   if (globe) globe.setActive(v === 'geo3d');                          // [globe]
   for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.m === v);
 }
@@ -1298,24 +1298,41 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=2')
+  globeLoading = import('/cockpit-globe.js?v=3')
     .then((m) => m.createGlobe(document.getElementById('globe'), { key: VWORLD_KEY, modelUrl: '/model/striver.glb' }))
     .then((g) => { globe = g; g.setActive(viewMode === 'geo3d'); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
-function globeSnap() {
+// [globe] 증분 — 매 폴마다 전체를 다시 보내지 않는다. 기체만 매번, 항적은 새 점만 덧붙이고,
+// 미션·홈은 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 맞춘다(뷰 재진입·iframe 준비 직후).
+let gTrkN = 0, gTrkReset = false, gMisSig = '', gHomeSig = '', gForce = false;
+function globeFeed() {
+  if (!globe || viewMode !== 'geo3d') return;
+  const force = gForce; gForce = false;
   const d = D();
   const hs = geo.hs || (Array.isArray(S.home) ? S.home : null);
   const homeAmsl = hs ? demAt(hs[0], hs[1]) : null;
+  const msg = {};
+  // 기체 — 매번(가장 잦다). iframe 쪽이 안 바뀌면 다시 그리지 않는다.
   const acMsl = d.alt_msl != null ? d.alt_msl : (homeAmsl != null && d.alt != null ? homeAmsl + d.alt : null);
-  const ac = (S.live && d.lat != null && d.lon != null && acMsl != null) ? {
+  msg.ac = (S.live && d.lat != null && d.lon != null && acMsl != null) ? {
     lon: d.lon, lat: d.lat, h: acMsl,
     heading: d.yaw != null ? d.yaw : (d.hdg || 0), pitch: d.pitch || 0, roll: d.roll || 0,
   } : null;
-  const home = hs && homeAmsl != null ? { lon: hs[1], lat: hs[0], h: homeAmsl } : null;
-  const trk = homeAmsl != null ? track.map((p) => [p[1], p[0], homeAmsl + (p[2] || 0)]) : [];
-  const mis = misView().filter(misPos).map((it) => ({ lon: it.lon, lat: it.lat, h: misAmsl(it, homeAmsl), seq: it.seq, cmd: it.cmd }));
-  return { live: !!S.live, ac, home, track: trk, mission: mis };
+  // 항적 — 해발을 쓰려면 DEM 이 있어야 한다. 전체교체(reset) vs 새 점만(append).
+  if (homeAmsl != null) {
+    const pt = (p) => [p[1], p[0], homeAmsl + (p[2] || 0)];
+    if (force || gTrkReset) { msg.trackReset = track.map(pt); gTrkN = track.length; gTrkReset = false; }
+    else if (track.length > gTrkN) { msg.trackAppend = track.slice(gTrkN).map(pt); gTrkN = track.length; }
+  }
+  // 홈 — 바뀔 때만
+  const homeSig = hs && homeAmsl != null ? `${hs[0]},${hs[1]},${homeAmsl}` : '';
+  if (force || homeSig !== gHomeSig) { gHomeSig = homeSig; msg.home = homeSig ? { lon: hs[1], lat: hs[0], h: homeAmsl } : null; }
+  // 미션 — 바뀔 때만
+  const mv = misView().filter(misPos);
+  const misSig = `${homeAmsl == null ? 'x' : homeAmsl.toFixed(1)}|` + mv.map((it) => `${it.seq},${it.lat},${it.lon},${it.alt},${it.cmd}`).join(';');
+  if (force || misSig !== gMisSig) { gMisSig = misSig; msg.mission = mv.map((it) => ({ lon: it.lon, lat: it.lat, h: misAmsl(it, homeAmsl), seq: it.seq, cmd: it.cmd })); }
+  globe.update(msg);
 }
 // 왼쪽 Ctrl 을 혼자 눌렀다 떼면 기체 → 공간 → 지도 순으로 돈다. 다른 키·클릭·휠과 섞이면(Ctrl+C 등) 안 돈다
 let ctrlAlone = false;
@@ -1751,7 +1768,7 @@ function render() {
 
   renderTiles();
   if (mode === 'map' || tab === 'mis') renderMap();
-  if (globe && viewMode === 'geo3d') globe.render(globeSnap());   // [globe]
+  if (globe && viewMode === 'geo3d') globeFeed();   // [globe]
   misSync();
   if (APP) appRender();
 }
@@ -1769,7 +1786,7 @@ async function pollLive(now) {
     if (r.ok) {
       S = await r.json();
       if ((mode === 'map' || mode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
-        if (S.track_from === trkHave) track.push(...S.track); else track = S.track.slice();
+        if (S.track_from === trkHave) track.push(...S.track); else { track = S.track.slice(); gTrkReset = true; }   // [globe]
         trkHave = S.track_n || track.length;
       }
     } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다

@@ -22,7 +22,7 @@ map.setOption({
 });
 map.start();
 
-let V = null, C = null, ac = null, home = null, trk = null, mis = [], misLine = null, placed = false, last = null;
+let V = null, C = null, ac = null, home = null, trk = null, trkArr = [], mis = [], placed = false, lastAc = '', pend = null;
 // 엔진이 뜰 때까지 기다렸다가 가볍게 맞춘다
 const wait = setInterval(() => {
   if (!(window.ws3d && ws3d.viewer && ws3d.viewer.scene)) return;
@@ -42,54 +42,85 @@ const wait = setInterval(() => {
     sc.screenSpaceCameraController.maximumZoomDistance = 6000;   // 비행장에서 너무 멀리 못 나간다
   } catch (e) { console.warn('[3d] 경량 설정 일부 실패', e); }
   parent.postMessage({ globe: 'ready' }, location.origin);
-  if (last) draw(last);
+  if (pend) { applyNow(pend); pend = null; }
 }, 200);
 
 const P = (lon, lat, h) => C.Cartesian3.fromDegrees(lon, lat, h);
-function draw(s) {
-  if (!V) { last = s; return; }
-  const ents = V.entities;
-  // 기체
-  if (s.ac) {
-    const pos = P(s.ac.lon, s.ac.lat, s.ac.h);
-    if (!ac) ac = ents.add({ model: { uri: '/model/striver.glb', minimumPixelSize: 48, maximumScale: 300 } });
-    ac.position = pos;
-    if (C.Transforms && C.HeadingPitchRoll) {
-      const r = Math.PI / 180;
-      ac.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(s.ac.heading * r, s.ac.pitch * r, s.ac.roll * r));
-    }
-    ac.show = true;
-    if (!placed) { placed = true; V.trackedEntity = ac; }
-  } else if (ac) ac.show = false;
-  // 홈
-  if (s.home) {
-    if (!home) home = ents.add({ point: { pixelSize: 10, color: C.Color.WHITE, outlineColor: C.Color.fromCssColorString('#3e6ae1'), outlineWidth: 2 } });
-    home.position = P(s.home.lon, s.home.lat, s.home.h); home.show = true;
-  } else if (home) home.show = false;
-  // 항적
-  const tp = s.track.map((p) => P(p[0], p[1], p[2]));
-  if (!trk) trk = ents.add({ polyline: { positions: tp, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
-  else trk.polyline.positions = tp;
-  // 미션
-  for (const e of mis) ents.remove(e);
+
+// 기체 — 바뀌었을 때만 참을 돌려준다(안 움직이면 다시 안 그린다)
+function setAircraft(a) {
+  if (!a) { if (ac && ac.show) { ac.show = false; return true; } return false; }
+  const sig = a.lon + ',' + a.lat + ',' + a.h + ',' + a.heading + ',' + a.pitch + ',' + a.roll;
+  if (sig === lastAc && ac && ac.show) return false;
+  lastAc = sig;
+  const pos = P(a.lon, a.lat, a.h);
+  if (!ac) ac = V.entities.add({ model: { uri: '/model/striver.glb', minimumPixelSize: 48, maximumScale: 300 } });
+  ac.position = pos;
+  if (C.Transforms && C.HeadingPitchRoll) {
+    const r = Math.PI / 180;
+    ac.orientation = C.Transforms.headingPitchRollQuaternion(pos, new C.HeadingPitchRoll(a.heading * r, a.pitch * r, a.roll * r));
+  }
+  ac.show = true;
+  if (!placed) { placed = true; V.trackedEntity = ac; }   // 첫 좌표에 카메라를 기체에 건다
+  return true;
+}
+function resetTrack(arr) {
+  trkArr = arr.map((p) => P(p[0], p[1], p[2]));
+  if (!trk) trk = V.entities.add({ polyline: { positions: trkArr, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
+  else trk.polyline.positions = trkArr;
+}
+function appendTrack(arr) {
+  for (const p of arr) trkArr.push(P(p[0], p[1], p[2]));
+  if (!trk) trk = V.entities.add({ polyline: { positions: trkArr, width: 3, material: C.Color.fromCssColorString('#8fb0ff') } });
+  else trk.polyline.positions = trkArr;
+}
+function setHome(h) {
+  if (!h) { if (home) home.show = false; return; }
+  if (!home) home = V.entities.add({ point: { pixelSize: 10, color: C.Color.WHITE, outlineColor: C.Color.fromCssColorString('#3e6ae1'), outlineWidth: 2 } });
+  home.position = P(h.lon, h.lat, h.h); home.show = true;
+}
+function setMission(ms) {
+  for (const e of mis) V.entities.remove(e);
   mis = [];
   const line = [];
-  for (const m of s.mission) {
+  for (const m of ms) {
     if (m.h == null) continue;
     const p = P(m.lon, m.lat, m.h);
     line.push(p);
-    mis.push(ents.add({ position: p,
+    mis.push(V.entities.add({ position: p,
       point: { pixelSize: 7, color: C.Color.fromCssColorString('#ffcf4d'), outlineColor: C.Color.BLACK, outlineWidth: 1 },
       label: { text: String(m.seq), font: '12px sans-serif', fillColor: C.Color.WHITE, pixelOffset: new C.Cartesian2(0, -14) } }));
   }
-  if (line.length > 1) mis.push(ents.add({ polyline: { positions: line, width: 2, material: C.Color.fromCssColorString('#ffcf4d') } }));
-  V.scene.requestRender();
+  if (line.length > 1) mis.push(V.entities.add({ polyline: { positions: line, width: 2, material: C.Color.fromCssColorString('#ffcf4d') } }));
+}
+
+// 바뀐 것만 반영하고, 실제로 바뀐 게 있을 때만 다시 그린다
+function applyNow(u) {
+  let changed = false;
+  if ('ac' in u) changed = setAircraft(u.ac) || changed;
+  if (u.trackReset) { resetTrack(u.trackReset); changed = true; }
+  if (u.trackAppend) { appendTrack(u.trackAppend); changed = true; }
+  if ('home' in u) { setHome(u.home); changed = true; }
+  if (u.mission) { setMission(u.mission); changed = true; }
+  if (changed) V.scene.requestRender();
+}
+function apply(u) {
+  if (!V) {   // 엔진 전(보통 안 생긴다: ready 를 V 뒤에 보낸다) — 하나로 합쳐 둔다
+    pend = pend || {};
+    if ('ac' in u) pend.ac = u.ac;
+    if ('home' in u) pend.home = u.home;
+    if (u.mission) pend.mission = u.mission;
+    if (u.trackReset) { pend.trackReset = u.trackReset.slice(); delete pend.trackAppend; }
+    if (u.trackAppend) { if (pend.trackReset) pend.trackReset.push(...u.trackAppend); else (pend.trackAppend = pend.trackAppend || []).push(...u.trackAppend); }
+    return;
+  }
+  applyNow(u);
 }
 
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
   if ('active' in e.data) { if (V) { V.useDefaultRenderLoop = !!e.data.active; if (e.data.active) { V.resize(); V.scene.requestRender(); } } return; }
-  if (e.data.snap) draw(e.data.snap);
+  if (e.data.u) apply(e.data.u);
 });
 </script>
 </body>
