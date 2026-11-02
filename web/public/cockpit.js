@@ -1274,7 +1274,7 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=7')
+  globeLoading = import('/cockpit-globe.js?v=8')
     .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }

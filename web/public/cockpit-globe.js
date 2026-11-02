@@ -98,6 +98,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   tiles.setCamera(camera);
   // 건물 모형이 들고 나거나 보였다 숨었다 할 때만 센다 — 콕핏의 화면 비교가 타일 메시를 하나하나 안 뒤진다
   let rev = 0, placed = false;
+  const camV = new THREE.Vector3();
   for (const t of ['load-model', 'dispose-model', 'tile-visibility-change']) tiles.addEventListener(t, () => { rev++; });
   const bG = new THREE.Group(); bG.matrixAutoUpdate = false; bG.add(tiles.group); root.add(bG);
 
@@ -109,6 +110,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     const kN = 111320;
     base = { lat, lon, h, kN, kE: kN * Math.cos(lat * Math.PI / 180) };
     LAYERS.forEach((L, i) => layers.push(buildLayer(L, i, i ? 0 : LAYERS[1].half)));
+    for (const m of layers) m.visible = bG.visible;
     const enu = tiles.ellipsoid.getEastNorthUpFrame(lat * Math.PI / 180, lon * Math.PI / 180, h, new THREE.Matrix4());
     const toWorld = new THREE.Matrix4().set(-G, 0, 0, 0, 0, 0, G, FLOOR, 0, G, 0, 0, 0, 0, 0, 1);
     bG.matrix.multiplyMatrices(toWorld, enu.invert());
@@ -175,6 +177,11 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     update() {
       if (!placed) return;
       camera.updateMatrixWorld();
+      // 카메라가 그 자리 지면 밑이면 땅·건물을 숨긴다 — 밑에서는 기체·꼬리·항적·미션만 보인다
+      root.worldToLocal(camV.setFromMatrixPosition(camera.matrixWorld));
+      const g = demAt(base.lat + camV.z / G / base.kN, base.lon - camV.x / G / base.kE);
+      const show = camV.y >= FLOOR + ((g == null ? base.h : g) - base.h) * G;
+      if (bG.visible !== show) { bG.visible = show; for (const m of layers) m.visible = show; }
       tiles.setResolutionFromRenderer(camera, renderer);
       tiles.update();
     },
