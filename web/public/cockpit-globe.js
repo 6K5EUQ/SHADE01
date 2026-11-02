@@ -7,7 +7,7 @@
 // 좌표는 world 와 같다 — x = -동, z = 북, 1 m = G. 높이는 해발(m)을 그대로 쓴다
 // (브이월드 건물 바닥이 해발 기준, DEM 과 중앙값 −4 m). 땅 기준점(base)의 지면이 FLOOR 다.
 import * as THREE from 'three';
-import { TilesRenderer, GLTFExtensionsPlugin, DRACOLoader, KTX2Loader } from '/vendor/3d-tiles/tiles.module.js';
+import { TilesRenderer, GLTFExtensionsPlugin, UpdateOnChangePlugin, LRUCache, DRACOLoader, KTX2Loader } from '/vendor/3d-tiles/tiles.module.js?v=2';   // 번들이 바뀌면 올린다 — vendor 는 7일 캐시
 
 const VW_SAT = (key, z, x, y) => `https://api.vworld.kr/req/wmts/1.0.0/${key}/Satellite/${z}/${y}/${x}.jpeg`;
 const VW_BUILDINGS = 'https://cdn.vworld.kr/TDServer/services/map4/TG9ENA.json';
@@ -22,6 +22,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   const root = new THREE.Group(); root.visible = false; parent.add(root);
   let base = null;   // { lat, lon, h, kE, kN } — 땅을 깐 기준점
   const layers = [];
+  let imgs = [];     // 받는 중인 위성 타일 — 새로 깔면 끊는다
 
   // 위경도·해발 → base 기준 로컬 (x = -동, z = 북)
   const local = (lat, lon, h, out) => out.set(-(lon - base.lon) * base.kE * G, (h - base.h) * G, (lat - base.lat) * base.kN * G);
@@ -37,12 +38,22 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     const g = c.getContext('2d');
     g.fillStyle = '#8a8d86'; g.fillRect(0, 0, c.width, c.height);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    tex.anisotropy = 8;   // 공간 뷰와 같게
+    // 올리기는 모아서 — 캔버스(최대 ≈26 MB)를 사진 한 장마다 GPU 로 다시 보내지 않는다. 0.25초에 한 번, 마지막 장에 한 번
+    let left = W * H, upAt = 0, upT = 0;
+    const up = () => { clearTimeout(upT); upT = 0; upAt = performance.now(); tex.needsUpdate = true; };
+    const done = () => {
+      if (--left === 0) up();
+      else if (!upT) upT = setTimeout(up, Math.max(0, 250 - (performance.now() - upAt)));
+    };
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { g.drawImage(img, i * T, j * T); tex.needsUpdate = true; };
+      img.onload = () => { g.drawImage(img, i * T, j * T); done(); };
+      img.onerror = done;
       img.src = VW_SAT(key, zoom, x0 + i, y0 + j);
+      imgs.push(img);
     }
+    tex.userData.stop = () => clearTimeout(upT);
     // 판 — DEM 높이로 굽고, 위경도로 사진을 맞춘다
     const N = seg + 1, pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), v = new THREE.Vector3();
     for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
@@ -74,12 +85,23 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     dracoLoader: new DRACOLoader().setDecoderPath('/vendor/three/addons/libs/draco/gltf/'),
     ktxLoader: new KTX2Loader().setTranscoderPath('/vendor/three/addons/libs/basis/').detectSupport(renderer),
   }));
+  tiles.registerPlugin(new UpdateOnChangePlugin());   // 카메라·건물 자리가 그대로고 받을 것도 없으면 순회를 건너뛴다
   tiles.errorTarget = 20;   // 기본 16 — 조금 거칠게
+  // 캐시는 이 렌더러 몫으로 — 기본(공유, 0.3~0.4 GB)은 휴대폰에 크다. 첫 update 전에만 바꿀 수 있다
+  const lru = new LRUCache();
+  lru.unloadPriorityCallback = tiles.lruCache.unloadPriorityCallback;
+  lru.minBytesSize = 100 * 2 ** 20; lru.maxBytesSize = 150 * 2 ** 20;
+  tiles.lruCache = lru;
   tiles.setCamera(camera);
+  // 건물 모형이 들고 나거나 보였다 숨었다 할 때만 센다 — 콕핏의 화면 비교가 타일 메시를 하나하나 안 뒤진다
+  let rev = 0, placed = false;
+  for (const t of ['load-model', 'dispose-model', 'tile-visibility-change']) tiles.addEventListener(t, () => { rev++; });
   const bG = new THREE.Group(); bG.matrixAutoUpdate = false; bG.add(tiles.group); root.add(bG);
 
   function rebuild(lat, lon, h) {
-    for (const m of layers) { root.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
+    for (const im of imgs) { im.onload = im.onerror = null; im.src = ''; }   // 옛 판의 받는 중인 사진은 끊는다
+    imgs = [];
+    for (const m of layers) { root.remove(m); m.material.map.userData.stop(); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
     layers.length = 0;
     const kN = 111320;
     base = { lat, lon, h, kN, kE: kN * Math.cos(lat * Math.PI / 180) };
@@ -88,7 +110,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     const toWorld = new THREE.Matrix4().set(-G, 0, 0, 0, 0, 0, G, FLOOR, 0, G, 0, 0, 0, 0, 0, 1);
     bG.matrix.multiplyMatrices(toWorld, enu.invert());
     bG.matrixWorldNeedsUpdate = true;
-    if (trkPts) setTrack(trkPts);
+    trkWrite(0);
     if (misPts) setMission(misPts);
   }
 
@@ -98,27 +120,57 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   const misLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcf4d }));
   const misDots = new THREE.Points(misLine.geometry, new THREE.PointsMaterial({ color: 0xffcf4d, size: 7, sizeAttenuation: false }));
   misLine.frustumCulled = misDots.frustumCulled = false; root.add(misLine, misDots);
-  let trkPts = null, misPts = null;
+  let misPts = null;
+  // 항적은 뒤에 붙이기만 한다 — 버퍼를 넉넉히 잡아 두고 새 점만 바꿔 쓴다. 다 차면 두 배로
+  const trkPts = [], trkV = new THREE.Vector3();
+  let trkA = new THREE.BufferAttribute(new Float32Array(3 * 4096), 3).setUsage(THREE.DynamicDrawUsage);
+  trkLine.geometry.setAttribute('position', trkA); trkLine.geometry.setDrawRange(0, 0);
+  function trkWrite(from) {
+    if (!base) return;
+    const n = trkPts.length;
+    if (n * 3 > trkA.array.length) {
+      const a = new Float32Array(Math.max(n * 3, trkA.array.length * 2));
+      a.set(trkA.array.subarray(0, from * 3));
+      trkLine.geometry.dispose();   // 옛 GPU 버퍼를 놓는다
+      trkA = new THREE.BufferAttribute(a, 3).setUsage(THREE.DynamicDrawUsage);
+      trkLine.geometry.setAttribute('position', trkA);
+    } else if (n > from) trkA.addUpdateRange(from * 3, (n - from) * 3);
+    for (let i = from; i < n; i++) { const p = trkPts[i]; local(p[0], p[1], p[2], trkV); trkA.setXYZ(i, trkV.x, trkV.y, trkV.z); }
+    if (n > from) trkA.needsUpdate = true;
+    trkLine.geometry.setDrawRange(0, n);
+  }
   function fill(line, pts) {
     const a = new Float32Array(pts.length * 3), v = new THREE.Vector3();
     pts.forEach((p, i) => { local(p[0], p[1], p[2], v); a.set([v.x, v.y, v.z], i * 3); });
     line.geometry.setAttribute('position', new THREE.BufferAttribute(a, 3));
     line.geometry.setDrawRange(0, pts.length);
   }
-  function setTrack(pts) { trkPts = pts; if (base) fill(trkLine, pts); }
+  function setTrack(pts) { trkPts.length = 0; trkPts.push(...pts); trkWrite(0); }
+  function addTrack(pts) { const k = trkPts.length; trkPts.push(...pts); trkWrite(k); }
   function setMission(pts) { misPts = pts; if (base) fill(misLine, pts); }
 
   return {
-    setTrack, setMission,
+    setTrack, addTrack, setMission,
     showTrack(on) { trkLine.visible = on; },
-    setActive(on) { root.visible = on; },
-    // 매 프레임 — ref: 홈(없으면 비행장) [lat, lon], hx·hz: world 안의 홈 자리
-    step(ref, hx, hz) {
+    // 끌 때 — 받은 건물은 두고, 줄 서 있거나 받는·푸는 중인 것만 버린다. 켤 때는 한 번 다시 순회
+    setActive(on) {
+      root.visible = on;
+      if (on) tiles.dispatchEvent({ type: 'needs-update' });
+      else for (const t of [...tiles.loadingTiles]) tiles.lruCache.remove(t);
+    },
+    tiles: tiles.group,   // 콕핏 화면 비교는 여기서 멈추고 rev 만 본다
+    rev: () => rev,
+    // 매 프레임, 기체 행렬 갱신 전 — ref: 홈(없으면 비행장) [lat, lon], hx·hz: world 안의 홈 자리
+    place(ref, hx, hz) {
       const hRef = demAt(ref[0], ref[1]);
-      if (hRef == null) return;   // DEM 이 아직 안 왔다
+      placed = hRef != null;
+      if (!placed) return;   // DEM 이 아직 안 왔다
       if (!base || Math.hypot((ref[0] - base.lat) * base.kN, (ref[1] - base.lon) * base.kE) > REBUILD_M) rebuild(ref[0], ref[1], hRef);
       root.position.set(hx - (base.lon - ref[1]) * base.kE * G, (base.h - hRef) * G, hz + (base.lat - ref[0]) * base.kN * G);
-      root.updateMatrixWorld(true);
+    },
+    // 매 프레임, 카메라를 맞춘 뒤 — 행렬은 콕핏이 craft.updateMatrixWorld 로 이미 갱신했다
+    update() {
+      if (!placed) return;
       camera.updateMatrixWorld();
       tiles.setResolutionFromRenderer(camera, renderer);
       tiles.update();

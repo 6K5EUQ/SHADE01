@@ -112,7 +112,7 @@ const canvas = $('view');
 let renderer = null;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch { canvas.style.display = 'none'; }
 
-const scene = new THREE.Scene();
+const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;   // 행렬은 sceneChanged 가 그리기 직전에 갱신한다
 const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 600);   // 높이 뜨면 먼 땅까지 보인다
 const craft = new THREE.Group();      // 사용자가 끌어 돌리는 것
 const flyG = new THREE.Group();       // 첫 화면에서 날아가는 것
@@ -811,9 +811,19 @@ function satBuild(lat, lon) {
   const c = document.createElement('canvas'); c.width = c.height = N * T;
   const g = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  // 올리기는 모아서 — 사진 한 장마다 캔버스 전체를 GPU 로 다시 보내지 않는다. 0.25초에 한 번, 마지막 장에 한 번
+  let left = N * N, upAt = 0, upT = 0;
+  const up = () => { clearTimeout(upT); upT = 0; upAt = performance.now(); tex.needsUpdate = true; };
+  const done = () => {
+    if (--left === 0) up();
+    else if (!upT) upT = setTimeout(up, Math.max(0, 250 - (performance.now() - upAt)));
+  };
+  const imgs = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const img = new Image(); img.crossOrigin = 'anonymous';
-    img.onload = () => { g.drawImage(img, i * T, j * T); tex.needsUpdate = true; };
+    img.onload = () => { g.drawImage(img, i * T, j * T); done(); };
+    img.onerror = done;
+    imgs.push(img);
     img.src = APP ? `/tiles/${z}/${x0 + i}/${y0 + j}` : `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y0 + j}/${x0 + i}`;
   }
   // 캔버스 가운데의 위경도와 한 변 길이(m)
@@ -826,6 +836,8 @@ function satBuild(lat, lon) {
   mesh.rotation.set(-Math.PI / 2, 0, Math.PI);   // 이미지 위 = 북(+z), 오른쪽 = 동(-x)
   mesh.renderOrder = -2;                          // 격자 밑
   world.add(mesh);
+  // 새로 깔 때 — 받는 중인 사진과 남은 올리기를 끊는다
+  mesh.userData.stop = () => { clearTimeout(upT); for (const im of imgs) { im.onload = im.onerror = null; im.src = ''; } };
   return mesh;
 }
 function satStep() {
@@ -836,7 +848,7 @@ function satStep() {
   // 실내 GPS 로 홈이 2초마다 cm 씩 흔들려 매번 다시 깔던 것 (2026-10-19). 작은 차이는 아래 위치 계산이 맞춘다.
   const moved = sat.ref ? Math.hypot((ref[0] - sat.ref[0]) * 111320, (ref[1] - sat.ref[1]) * 111320 * Math.cos(ref[0] * Math.PI / 180)) : Infinity;
   if (!sat.mesh || moved > 100) {
-    if (sat.mesh) { world.remove(sat.mesh); sat.mesh.material.map.dispose(); sat.mesh.geometry.dispose(); }
+    if (sat.mesh) { sat.mesh.userData.stop(); world.remove(sat.mesh); sat.mesh.material.map.dispose(); sat.mesh.geometry.dispose(); }
     sat.mesh = satBuild(ref[0], ref[1]); sat.ref = ref.slice();
   }
   sat.mesh.visible = true;
@@ -954,24 +966,29 @@ let shiftX = 0, distK = 1;   // 정보 카드를 피해 화면 중심을 옮긴 
 let sigPrev = new Float64Array(0), sigCur = new Float64Array(4096), sigN = 0, lastDraw = 0, lastT = -1e9;
 const sigPush = (v) => { if (sigN === sigCur.length) { const a = new Float64Array(sigN * 2); a.set(sigCur); sigCur = a; } v = +v; sigCur[sigN++] = Number.isFinite(v) ? v : 0; };   // Infinity 끼리 빼면 NaN — 늘 「바뀜」이 된다
 const sigM = (m) => { const e = m.elements; for (let i = 0; i < 16; i++) sigPush(e[i]); };
+// traverseVisible 과 같은 순서. 건물 타일(stop)은 안으로 안 들어간다 — 자리와 들고 남(rev)만 본다 [globe]
+function sigVisit(o, stop) {
+  if (!o.visible) return;
+  sigPush(o.id); sigM(o.matrixWorld);
+  if (o === stop) { sigPush(globe.rev()); return; }   // [globe]
+  if (o.isLight) { sigPush(o.intensity); sigPush(o.color.r); sigPush(o.color.g); sigPush(o.color.b); }
+  const g = o.geometry;
+  if (g) { sigPush(g.drawRange.start); sigPush(g.drawRange.count); for (const k in g.attributes) sigPush(g.attributes[k].version); }
+  const m = o.material;
+  if (m && !Array.isArray(m)) {
+    sigPush(m.opacity); sigPush(m.transparent); sigPush(m.depthWrite); sigPush(m.version);
+    if (m.color) { sigPush(m.color.r); sigPush(m.color.g); sigPush(m.color.b); }
+    if (m.map) sigPush(m.map.version);
+    if (m.alphaMap) sigPush(m.alphaMap.version);
+  }
+  for (const c of o.children) sigVisit(c, stop);
+}
 function sceneChanged() {
   sigN = 0;
   sigPush(canvas.width); sigPush(canvas.height);
   sigM(camera.matrixWorld); sigM(camera.projectionMatrix);
-  scene.updateMatrixWorld();
-  scene.traverseVisible((o) => {
-    sigPush(o.id); sigM(o.matrixWorld);
-    if (o.isLight) { sigPush(o.intensity); sigPush(o.color.r); sigPush(o.color.g); sigPush(o.color.b); }
-    const g = o.geometry;
-    if (g) { sigPush(g.drawRange.start); sigPush(g.drawRange.count); for (const k in g.attributes) sigPush(g.attributes[k].version); }
-    const m = o.material;
-    if (m && !Array.isArray(m)) {
-      sigPush(m.opacity); sigPush(m.transparent); sigPush(m.depthWrite); sigPush(m.version);
-      if (m.color) { sigPush(m.color.r); sigPush(m.color.g); sigPush(m.color.b); }
-      if (m.map) sigPush(m.map.version);
-      if (m.alphaMap) sigPush(m.alphaMap.version);
-    }
-  });
+  scene.updateMatrixWorld();   // 그리기는 이 행렬을 그대로 쓴다 (scene.matrixWorldAutoUpdate = false) — 프레임마다 한 번만
+  sigVisit(scene, sat.g3 && globe ? globe.tiles : null);   // [globe] globe 은 아래 let — 첫 frame() 에선 아직 못 읽는다
   // 마지막으로 그린 화면과 비교한다 — 1 px 안팎(0.001)보다 작은 변화는 쌓여서 넘을 때 그린다
   let same = sigN === sigPrev.length;
   for (let i = 0; same && i < sigN; i++) same = Math.abs(sigCur[i] - sigPrev[i]) <= 0.001;
@@ -983,7 +1000,8 @@ function frame(now = performance.now()) {
   if (now - lastT < 1000 / 60 - 2) return;   // 60fps 상한 — 120Hz 화면에서는 두 번에 한 번
   lastT = now;
   if (pb.on) pbAdvance();
-  if (!renderer || mode !== '3d') return;
+  // 화면에 없으면 THREE 는 쉰다 — 지도, 또는 미션 탭이 3D 밖에서 무대를 지도로 덮었을 때(#view 숨김). 돌아오면 바로 한 번 그린다
+  if (!renderer || mode !== '3d' || (tab === 'mis' && viewMode !== 'geo3d')) { lastDraw = -1e9; return; }   // [globe]
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.05);
   const ease = (r) => 1 - Math.exp(-dt * r);
@@ -997,6 +1015,7 @@ function frame(now = performance.now()) {
     cam.vYaw *= 0.93; cam.vTilt *= 0.88;
   }
   craft.rotation.y = cam.yaw;
+  if (sat.g3 && globe) globe.place(geo.hs || SAT_FIELD, geo.e * G, -geo.n * G);   // [globe] 땅·건물 자리 — 행렬은 아래 한 번에
   craft.updateMatrixWorld();
   // 고른 칸을 가운데로
   if (sel && bays[sel] && !BAYS[sel].view) { selBox.makeEmpty(); for (const o of bays[sel].meshes) selBox.expandByObject(o); selBox.getCenter(lookGoal); } else lookGoal.set(0, 0.02 - Math.min(FLOOR - floorY, 1) * 0.25, 0);   // 조금만 내린다 — 더 내리면 기체가 화면 위로 잘린다
@@ -1019,7 +1038,7 @@ function frame(now = performance.now()) {
   camera.position.set(look.x, look.y + Math.sin(cam.tilt) * dist, look.z + Math.cos(cam.tilt) * dist);
   camera.up.set(0, Math.cos(cam.tilt), -Math.sin(cam.tilt));   // 궤도 접선 — 90° 에서도 안 뒤집힌다
   camera.lookAt(look);
-  if (sat.g3 && globe) globe.step(geo.hs || SAT_FIELD, geo.e * G, -geo.n * G);   // [globe] 땅·건물
+  if (sat.g3 && globe) globe.update();   // [globe] 건물 타일
 
   // 실시간 자세 — 기체가 붙어 있을 때만, 없으면 수평으로 돌아온다.
   // 첫 화면은 연결돼 있어도 똑바로 선 기체 — 자세·로터·조종면을 반영하지 않는다
@@ -1191,6 +1210,7 @@ const CRAFTS = [['SHADE01', 'https://shade01.shade-signals.com/', 4400], ['DRONE
 let predLine = null;
 let lmap = null, trkLayer = null, trkCanvas = null, acMarker = null, homeMarker = null;
 let track = [], trkHave = 0, followAt = 0, trkFit = '';
+const TRK_MAX = 12000;   // server.js LIVE_TRACK_MAX
 const AC_SVG = '<svg viewBox="0 0 32 32" width="34" height="34"><path d="M16 3l3 11 9 3v3l-9-1-1 7 3 2v2l-5-1-5 1v-2l3-2-1-7-9 1v-3l9-3z" fill="#3e6ae1" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 // 지도는 한 번만 만든다. 동시에 두 곳에서 불러도 같은 약속을 기다린다 — 두 번 돌면
 // leaflet.js 가 두 번 실리고 두 번째 L.map 이 "already initialized" 로 죽는다.
@@ -1216,24 +1236,34 @@ async function makeMap() {
 // 같은 색 칸이 이어지는 구간을 한 선으로 묶는다. 다시 칠하기는 초당 한 번(되감기는 바로)
 const TRK_BINS = 16;
 let trkN = 0, trkKey = '', trkAt = 0;
+// 이어 그리기 상태 — 그린 첫·끝 점, 색 범위, 지금 열린 구간(점·색·선)
+let trk0 = null, trkLast = null, trkLo = 0, trkHi = 0, trkRun = null, trkB = 0, trkLine = null;
 function trkColor(t) { const c = cmap(t); return `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`; }
 function drawTrack() {
   const n = track.length, key = n ? `${n}|${track[0][3]}|${track[n - 1][3]}` : '';
   if (key === trkKey || (n >= trkN && performance.now() - trkAt < 1000)) return;
-  trkKey = key; trkN = n; trkAt = performance.now();
-  trkLayer.clearLayers();
-  if (n < 2) return;
-  let lo = Infinity, hi = -Infinity;
-  for (const p of track) if (p[2] != null) { lo = Math.min(lo, p[2]); hi = Math.max(hi, p[2]); }
-  const span = Math.max(1, hi - lo);   // 1 m 안쪽 차이는 한 색
-  const bin = (p) => p[2] == null ? 0 : Math.min(TRK_BINS - 1, Math.floor((p[2] - lo) / span * TRK_BINS));
-  let run = [[track[0][0], track[0][1]]], b = bin(track[0]);
-  for (let i = 1; i < n; i++) {
+  trkKey = key; trkAt = performance.now();
+  // 앞이 그대로고 새 점이 지금 색 범위 안이면 뒤에 잇기만 한다. 아니면(새로 받음·되감기·범위 바뀜) 전부 다시
+  let app = n > trkN && trkN >= 2 && track[0] === trk0 && track[trkN - 1] === trkLast;
+  for (let i = trkN; app && i < n; i++) { const a = track[i][2]; if (a != null && (a < trkLo || a > trkHi)) app = false; }
+  const from = app ? trkN : 1;
+  trkN = n; trk0 = track[0]; trkLast = track[n - 1];
+  if (!app) {
+    trkLayer.clearLayers(); trkLine = null;
+    if (n < 2) return;
+    trkLo = Infinity; trkHi = -Infinity;
+    for (const p of track) if (p[2] != null) { trkLo = Math.min(trkLo, p[2]); trkHi = Math.max(trkHi, p[2]); }
+  }
+  const span = Math.max(1, trkHi - trkLo);   // 1 m 안쪽 차이는 한 색
+  const bin = (p) => p[2] == null ? 0 : Math.min(TRK_BINS - 1, Math.floor((p[2] - trkLo) / span * TRK_BINS));
+  if (!app) { trkRun = [[track[0][0], track[0][1]]]; trkB = bin(track[0]); }
+  for (let i = from; i < n; i++) {
     const p = track[i], k = bin(p);
-    run.push([p[0], p[1]]);
-    if (k !== b || i === n - 1) {
-      window.L.polyline(run, { renderer: trkCanvas, color: trkColor((b + 0.5) / TRK_BINS), weight: 3, opacity: 0.95, interactive: false }).addTo(trkLayer);
-      run = [[p[0], p[1]]]; b = k;
+    trkRun.push([p[0], p[1]]);
+    if (k !== trkB || i === n - 1) {
+      if (trkLine) trkLine.setLatLngs(trkRun);
+      else trkLine = window.L.polyline(trkRun, { renderer: trkCanvas, color: trkColor((trkB + 0.5) / TRK_BINS), weight: 3, opacity: 0.95, interactive: false }).addTo(trkLayer);
+      if (k !== trkB) { trkRun = [[p[0], p[1]]]; trkB = k; trkLine = null; }
     }
   }
 }
@@ -1299,22 +1329,28 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=5')
+  globeLoading = import('/cockpit-globe.js?v=6')
     .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
 // [globe] 항적·미션 — 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 보낸다(뷰 재진입·모듈 준비 직후).
 // 기체·자세는 기체 화면 그대로라 보낼 것이 없다. 재생 중 항적은 꼬리 궤적(trailStep)이 그린다.
-let gTrkN = 0, gTrkReset = false, gMisSig = '', gForce = false;
+let gTrkN = 0, gTrkReset = false, gMisSig = '', gForce = false, gTrk0 = null, gTrkL = null, gTrkH = NaN;
 function globeFeed() {
   if (!globe || viewMode !== 'geo3d') return;
   const force = gForce; gForce = false;
   const hs = geo.hs || (Array.isArray(S.home) ? S.home : null);
   const homeAmsl = hs ? demAt(hs[0], hs[1]) : null;
   globe.showTrack(!pb.on);
-  if (homeAmsl != null && (force || gTrkReset || track.length !== gTrkN)) {
-    globe.setTrack(track.map((p) => [p[0], p[1], homeAmsl + (p[2] || 0)]));
-    gTrkN = track.length; gTrkReset = false;
+  if (pb.on) gTrkReset = true;   // 재생이 끝나면 전부 다시
+  // 항적은 새 점만 붙인다 — 앞이 바뀌었으면(새로 받음·앞을 잘라 냄) 또는 홈 해발이 바뀌었으면 전부 다시
+  const n = track.length;
+  if (homeAmsl != null && !pb.on && (force || gTrkReset || n !== gTrkN)) {   // 재생 중에는 숨긴다 — 보내지 않는다
+    const cv = (p) => [p[0], p[1], homeAmsl + (p[2] || 0)];
+    const same = n >= gTrkN && (!gTrkN || (track[0] === gTrk0 && track[gTrkN - 1] === gTrkL));
+    const all = force || gTrkReset || !same || !(Math.abs(homeAmsl - gTrkH) <= 0.1);
+    if (all) globe.setTrack(track.map(cv)); else if (n > gTrkN) globe.addTrack(track.slice(gTrkN).map(cv));
+    gTrkN = n; gTrk0 = track[0]; gTrkL = track[n - 1]; gTrkH = homeAmsl; gTrkReset = false;
   }
   const mv = misView().filter(misPos);
   const misSig = `${homeAmsl == null ? 'x' : homeAmsl.toFixed(1)}|` + mv.map((it) => `${it.seq},${it.lat},${it.lon},${it.alt},${it.cmd}`).join(';');
@@ -1777,6 +1813,8 @@ async function pollLive(now) {
       if ((mode === 'map' || viewMode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
         if (S.track_from === trkHave) track.push(...S.track); else { track = S.track.slice(); gTrkReset = true; }   // [globe]
         trkHave = S.track_n || track.length;
+        // 서버와 같은 상한(12000) — 넘으면 앞을 1000 점 덜어 낸다. 조금씩 자르면 지도·3D 항적을 매번 전부 다시 그린다
+        if (track.length > TRK_MAX) track.splice(0, track.length - TRK_MAX + 1000);
       }
     } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
   } catch { S = { live: false, d: {}, err: true }; }
