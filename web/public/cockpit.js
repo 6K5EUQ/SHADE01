@@ -426,7 +426,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const up = (e) => {
   ptrs.delete(e.pointerId);
-  if (!ptrs.size) canvas.classList.remove('drag');
+  if (!ptrs.size) { canvas.classList.remove('drag'); cam.vYaw = cam.vTilt = 0; }   // 놓은 자리에 멈춘다 — 관성으로 더 돌지 않는다
   // 거의 안 움직였으면 누른 것이다
   if (down && e.type === 'pointerup' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
     if (intro) { if (hitCraft(e)) launch(); }
