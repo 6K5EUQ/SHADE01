@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-04 10:45 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 카드 교체** (파라미터·펌웨어 변경 없음) | 32 GiB 카드 → **옛 7.5 GiB 카드**. 옛 카드는 32 GiB 카드 내용으로 먼저 맞췄다 — `dataman`(미션 6항목, 펜스·랠리 0)·`parameters_backup.bson` 덮어쓰기, `log/2026-10-12`·`2026-10-13` 추가, 잡파일 3개 삭제 | 사용자 지시. 교체 후 미션 6항목·파라미터 되읽기 일치. 아래 절 |
 | 2026-10-18 18:12 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 6개 → **6개**, 기수값(p4) `0` → **NaN(지정 안 함)** | 기수를 웨이포인트로 돌리려고. p4=0 이면 PX4 가 북쪽을 고정하고 `MPC_YAW_MODE=4`·풍향 정렬을 둘 다 건너뛴다(`FlightTaskAuto.cpp` 464·497) — 9/15 북쪽 기수의 실제 원인. SHADEX 업로드 기본을 NaN 으로 바꾼 뒤 재업로드, FC 수락·되읽기 일치(p4 NaN) |
 | 2026-10-18 01:30 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | `WV_EN` (풍향 정렬) | `1` → **`0`** | 조종자 지시: MC 미션에서 기수를 웨이포인트로 돌리고 이동하는 것을 보려고. 켜져 있으면 미션 기수값이 빈 항목에서 `MPC_YAW_MODE=4`(기수 먼저)가 무시되고 이동 중 기수를 안 돌린다(9/15 로그: 동쪽 이동·북쪽 기수). ⚠️ 정정(18:12): 9/15 북쪽 기수의 원인은 풍향 정렬이 아니라 미션 p4=0 이었다 — 위 18:12 행. 바람 센 날은 비행하지 않는다는 전제. 저장 ACCEPTED·되읽기 `0`, 스냅샷 `params/px4_params_20261018-0128-pre-wven0.params` → `…-0130-post-wven0.params` (차이는 `WV_EN`·`_HASH_CHECK` 뿐). 아래 절 |
 | 2026-10-17 14:23 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 3개 → **6개** | SHADEX 업로드, 되읽기 일치 |
@@ -145,6 +146,44 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 | 2026-09-05 14:04 | `ku` | rim3 USB 직결 | 미션·RTL·failsafe 6개 | 아래 표 | 공개 로그 16대 대조에서 우리 값이 최저 이상치 |
 | 2026-09-04 16:37 | `ku` | rim3 USB 직결 | `RC_MAP_KILL_SW` `RC_MAP_RETURN_SW` `COM_FLTMODE1~6` | 아래 절 | 조종기 채널 재배치 (SB/SC/SF 구성) |
 | 2026-09-04 16:32 | `ku` | rim3 USB 직결 | `RC_MAP_TRANS_SW` | `7` → **`0`** | 고정익 사용 중지 — 쿼드 전용 제한 |
+
+### 2026-11-04 10:45 — SD 카드 교체 (32 GiB 카드 → 옛 7.5 GiB 카드)
+
+DISARM·배터리 없음·USB 전원만. 교체 직전 스냅샷 `params/px4_params_20261104-103426-pre-sdswap.params`,
+직후 `params/px4_params_20261104-104614-post-sdswap.params`. **값 차이 없음** — 두 스냅샷이 수신 중 각각 1개씩
+(`ASPD_BETA_NOISE` / `WV_YRATE_MAX`) 놓쳤을 뿐이다 (1342 중 1341).
+
+**교체 전 두 카드 비교**
+
+| 항목 | 32 GiB 카드 (10/12~) | 옛 7.5 GiB 카드 (~10/12) |
+|---|---|---|
+| `etc/extras.txt` | 1721 B, 리포 `config/extras.txt` 와 같음 | 같음 |
+| `etc/logging/logger_topics.txt` | 없음 | 없음 |
+| `dataman` 미션 | 6항목 (22·16×4·21), mission_id `0xa61bf2ec` | 3항목 (22·19·21), mission_id `3119464169` |
+| `dataman` 펜스·랠리 | 비어 있음 | 6점 폴리곤·랠리 1점 잔재 — 상태 슬롯 `num_items=0` 이라 비활성 |
+| `parameters_backup.bson` | 현재값 | 10/12 10:16 값 — `RC_MAP_TRANS_SW=7`·`SYS_DM_BACKEND=1`·옛 보정값 |
+
+`SYS_DM_BACKEND=0` 이라 FC 는 미션을 카드의 `dataman` 에서 읽는다 — 그대로 끼우면 옛 3항목 미션이 살아난다.
+`parameters_backup.bson` 은 FRAM(`/fs/mtd_params`) 읽기가 실패할 때만 쓰지만, 그때 천이 스위치가 되살아난다.
+
+**옛 카드를 맞춘 방법**
+
+- 32 GiB 카드는 FC 에 꽂은 채 MAVFTP 로 78개(65.6 MB)를 받았다. **파일마다 FC `CalcFileCRC32` 와 받은 바이트의 CRC 가
+  일치 — 불일치 0.** FC 는 한 연결에서 파일 하나만 내주므로(`fcfetch.py` 주석) 파일마다 다시 붙었다. 파일당 약 6초.
+- 옛 카드는 `rim3` USB 리더에서 썼다: `dataman`·`parameters_backup.bson` 덮어쓰기, `log/2026-10-12`(50개)·`2026-10-13`(26개)
+  추가(기존 18개 날짜 폴더 유지), `param_import_fail.bson`·`param_import_fail.txt`·`param_backup_1.16.bin` 삭제.
+  재마운트 후 78개 바이트 대조 **불일치 0**. 사용 710 MB / 7.5 GB.
+- `bson` 은 오늘 아침 받은 것과 `CAL_GYRO1_[XYZ]OFF` 만 달랐다 — FC 가 스스로 갱신하는 자이로 바이어스다. 최신본을 썼다.
+
+**교체 후 (FC)**
+
+| 항목 | 결과 |
+|---|---|
+| 카드 | `/fs/microsd/log` 날짜 폴더 20개, 루트 `etc` `log` `uavcan.db` `ufw` `dataman` `parameters_backup.bson` — 옛 카드다 |
+| 미션 | `./shade01 test`: 6항목 0:TAKEOFF 1~4:WAYPOINT 5:LAND, 고도 5 m |
+| 센서·ARM | 보고된 센서 전부 정상, DISARMED. NO-GO 는 실내 GPS 뿐 |
+
+32 GiB 카드는 포맷하지 않고 `rim3` USB 리더에 꽂아 보관한다.
 
 ### 2026-10-18 01:30 — 풍향 정렬 끔 (`WV_EN` 1 → 0)
 
