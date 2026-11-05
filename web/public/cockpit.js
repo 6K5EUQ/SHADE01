@@ -1792,8 +1792,10 @@ addEventListener('keydown', (e) => {
 // ── 미션 탭 — 좌측 패널에 항목, 지도에 경로. 웹은 FC 미션(S.mission)을 보기만,
 //    rim3 앱은 편집·업로드한다(MIS). 그리기·탭 전환은 한 벌이다.
 const MIS_EDIT = APP;   // 웹은 보기만, 앱(rim3)은 편집·업로드
-const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false };
-const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙' };
+const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false,
+  undo: [], defAlt: null, fcp: null };   // undo 바꾸기 전 항목(JSON) · defAlt 새 지점 고도 · fcp FC 세팅 값
+const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙', 178: '속도' };
+const MIS_SPD = 178;   // DO_CHANGE_SPEED — 위치 없음(frame 2), p2 = m/s
 const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
 const misOnMap = () => tab === 'mis';
 // 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
@@ -1951,13 +1953,10 @@ function misLayerInit() {
   const add = (ll) => {
     if (Date.now() - lpAt < 1000) return;   // 꾹 누름과 우클릭(contextmenu)이 한 동작에 겹쳐 들어오면 한 번으로
     lpAt = Date.now();
-    const items = MIS.items, last = items[items.length - 1];
-    const ref = [...items].reverse().find((x) => x.cmd !== 21);
-    const it = { seq: 0, cmd: 16, frame: 3, lat: +ll.lat.toFixed(7), lon: +ll.lng.toFixed(7), alt: ref ? ref.alt : 10, params: [null, null, null, null] };
-    const at = last && last.cmd === 21 ? items.length - 1 : items.length;
-    items.splice(at, 0, it);
-    MIS.sel = at;
-    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
+    const items = MIS.items, last = items[items.length - 1], sel = items[MIS.sel];
+    // 선택한 항목이 있으면 그 뒤(착륙이면 그 앞), 없으면 끝(착륙 앞)
+    const at = sel ? (sel.cmd === 21 ? MIS.sel : MIS.sel + 1) : last && last.cmd === 21 ? items.length - 1 : items.length;
+    misInsert(at, ll);
   };
   const box = lmap.getContainer();
   box.addEventListener('pointerdown', (e) => {
@@ -1982,10 +1981,21 @@ function misDraw() {
   const clr = misClear(items);
   const pts = items.filter(misPos).map((it) => [it.lat, it.lon]);
   if (pts.length > 1) L.polyline(pts, { color: '#3e6ae1', weight: 3, opacity: 0.9, interactive: false }).addTo(MIS.layer);
+  if (MIS_EDIT) {   // 구간 가운데 + — 누르면 그 사이에 경유점
+    const pos = items.map((it, i) => [it, i]).filter(([it]) => misPos(it));
+    for (let k = 1; k < pos.length; k++) {
+      const [a] = pos[k - 1], [b, j] = pos[k];
+      if (a.lat === b.lat && a.lon === b.lon) continue;
+      const ll = [(a.lat + b.lat) / 2, (a.lon + b.lon) / 2];
+      L.marker(ll, { icon: L.divIcon({ className: 'mkp', html: '+', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+        .on('click', () => setTimeout(() => misInsert(j, { lat: ll[0], lng: ll[1] }), 0)).addTo(MIS.layer);
+    }
+  }
   items.forEach((it, i) => {
     if (!misPos(it)) return;
     const mk = L.marker([it.lat, it.lon], { draggable: MIS_EDIT, interactive: MIS_EDIT, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>${clr[i] == null ? '' : `<i${clr[i] < MIS_CLEAR ? ' class="bad"' : ''}>${Math.round(clr[i])} m</i>`}`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
     if (MIS_EDIT) {
+      mk.on('dragstart', misPush);
       mk.on('dragend', () => { const g = mk.getLatLng(); it.lat = +g.lat.toFixed(7); it.lon = +g.lng.toFixed(7); misSelect(i); misCheckSoon(); });
       mk.on('click', () => setTimeout(() => misSelect(i), 0));
     }
@@ -2008,7 +2018,7 @@ function misTable() {
   if (MIS.sel >= MIS.items.length) MIS.sel = -1;
   const cur = D().wp_seq, items = misView(), clr = misClear(items);
   const rows = items.map((it, i) =>
-    `<div class="r${i === MIS.sel ? ' on' : ''}${cur === it.seq ? ' cur' : ''}"${MIS_EDIT ? ` data-i="${i}"` : ''}><b class="num">${i + 1}</b><span>${esc(MIS_CMD[it.cmd] || it.cmd)}</span><span class="num">${it.alt ?? ''}</span><span class="num${clr[i] != null && clr[i] < MIS_CLEAR ? ' bad' : ''}">${clr[i] == null ? '' : Math.round(clr[i])}</span></div>`).join('');
+    `<div class="r${i === MIS.sel ? ' on' : ''}${cur === it.seq ? ' cur' : ''}"${MIS_EDIT ? ` data-i="${i}"` : ''}><b class="num">${i + 1}</b><span>${esc(it.cmd === MIS_SPD && it.params ? `속도 ${it.params[1]} m/s` : MIS_CMD[it.cmd] || it.cmd)}</span><span class="num">${misPos(it) ? it.alt ?? '' : ''}</span><span class="num${clr[i] != null && clr[i] < MIS_CLEAR ? ' bad' : ''}">${clr[i] == null ? '' : Math.round(clr[i])}</span></div>`).join('');
   html('misTbl', `<div class="r h"><span>번호</span><span>명령</span><span>${MIS_EDIT ? '고도' : ''}</span><span>지면 위</span></div>${rows}`);
   misProfDraw(items);
   if (MIS_EDIT) misUpState();
@@ -2048,10 +2058,29 @@ function appInit() {
 .mo { display: grid; grid-template-columns: 56px 1fr; gap: 8px; align-items: center; font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
 .mo[hidden] { display: none; }
 .mo > span { color: var(--dim); }
-.mo .pbbtn { grid-column: 1 / -1; justify-content: center; color: var(--bad); }
+.mo .btns { grid-column: 1 / -1; display: flex; gap: 6px; }
+.mo .btns .pbbtn { flex: 1; justify-content: center; }
+#misDel { color: var(--bad); }
 .mo input, .mo select, .mf input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; min-width: 0; }
-.mf .n { display: flex; justify-content: space-between; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 7px 0; font-size: 13px; cursor: pointer; }
-.mf .n:hover { background: #fff; }
+.mf .n { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 2px 6px; border-top: 1px solid var(--line); padding: 4px 0; font-size: 13px; }
+.mf .n .o { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; background: none; padding: 3px 0; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.mf .n button.o:hover { color: var(--acc); }
+.mf .n .m { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mf .n .ic { border: 0; background: none; padding: 3px; color: var(--dim); cursor: pointer; display: flex; }
+.mf .n .ic.x { color: var(--bad); }
+.mf .n .ic svg.i { width: 15px; height: 15px; stroke-width: 1.8; }
+.mf .n.ask { background: #fff; border-radius: 6px; padding: 4px 6px; }
+.mf .n .q { grid-column: 1 / -1; display: flex; gap: 6px; padding: 4px 0 2px; }
+.mf .n .q .pbbtn { flex: 1; justify-content: center; }
+.mf .n .q .del { color: var(--bad); }
+.ms { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.ms[hidden] { display: none; }
+.ms .sec { color: var(--dim); font-size: 12px; font-weight: 600; }
+.ms .kv { display: grid; grid-template-columns: 1fr 72px 28px; gap: 8px; align-items: center; }
+.ms .kv i { font-style: normal; color: var(--dim); }
+.ms input.ch { border-color: var(--acc); }
+.ms .s .pbbtn { flex: 1; justify-content: center; }
+.mkp { display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1.5px solid var(--acc); color: var(--acc); font-weight: 700; font-size: 13px; line-height: 1; opacity: .85; cursor: copy; }
 .mf .s { display: flex; gap: 8px; margin-top: 8px; }
 #misMsg { font-size: 13px; }
 #misMsg .e { color: var(--bad); } #misMsg .w { color: var(--warn); } #misMsg .o { color: var(--ok); }
@@ -2109,14 +2138,25 @@ function appInit() {
 
 // rim3 앱의 미션 편집 — 좌측 미션 패널에 버튼·편집 칸을 더한다
 function misEditInit() {
-  $('misH').innerHTML = '<div class="rf"><button id="misFile">파일</button></div>' +
+  $('misH').innerHTML = '<div class="rf"><button id="misFile">파일</button><button id="misSet">세팅</button></div>' +
+    '<button class="up" id="misUndo" title="되돌리기" disabled><svg class="i"><use href="#i-undo"/></svg></button>' +
     '<button class="up" id="misRead" title="FC 읽기"><svg class="i"><use href="#i-down"/></svg></button>' +
     '<button class="up" id="misUp" title="업로드"><svg class="i"><use href="#i-up"/></svg></button>';
-  $('misH').insertAdjacentHTML('afterend', '<div class="mf" id="misMf" hidden></div>');
+  $('misH').insertAdjacentHTML('afterend', '<div class="mf" id="misMf" hidden></div><div class="mf ms" id="misSf" hidden></div>');
   $('misProf').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
   $('misRead').onclick = misRead;
   $('misFile').onclick = misFileToggle;
+  $('misSet').onclick = misSetToggle;
+  $('misUndo').onclick = misUndo;
   $('misUp').onclick = misUpload;
+  $('misMf').addEventListener('click', misFileClick);
+  $('misSf').addEventListener('change', (e) => {
+    const el = e.target, v = el.value === '' ? null : Number(el.value);
+    if (el.id === 'misDefAlt') MIS.defAlt = v > 0 ? v : null;
+    else if (el.id === 'misSpd') misSpeed(v > 0 ? v : null);
+  });
+  $('misSf').addEventListener('input', misFcDirty);
+  $('misSf').addEventListener('click', (e) => { if (e.target.id === 'misFcW') misFcWrite(); });
   $('misTbl').addEventListener('click', (e) => {
     const r = e.target.closest('.r[data-i]');
     if (r) misSelect(Number(r.dataset.i));
@@ -2125,7 +2165,12 @@ function misEditInit() {
     const el = e.target, it = MIS.items[MIS.sel];
     if (!it) return;
     const f = el.dataset.f;
-    if (f === 'cmd') {
+    misPush();
+    if (f === 'spd') {
+      const v = Number(el.value);
+      if (v > 0) it.params[1] = v; else { MIS.undo.pop(); misUndoState(); }
+      misTable(); misOpt(); misSetSync();
+    } else if (f === 'cmd') {
       it.cmd = Number(el.value); it.params = it.params || [null, null, null, null];
       it.params[0] = it.cmd === 19 ? (it.params[0] ?? 10) : null;
       misTable(); misOpt(); misDraw();
@@ -2139,9 +2184,15 @@ function misEditInit() {
     misCheckSoon();
   });
   $('misOpt').addEventListener('click', (e) => {
-    if (!e.target.closest('#misDel') || MIS.sel < 0) return;
-    MIS.items.splice(MIS.sel, 1); MIS.sel = -1;
-    misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon();
+    const a = e.target.closest('[data-a]')?.dataset.a, i = MIS.sel, items = MIS.items;
+    if (!a || i < 0) return;
+    const j = a === 'up' ? i - 1 : a === 'down' ? i + 1 : i;
+    if (j < 0 || j >= items.length) return;
+    misPush();
+    if (a === 'del') { items.splice(i, 1); MIS.sel = -1; }
+    else if (a === 'dup') { items.splice(i + 1, 0, JSON.parse(JSON.stringify(items[i]))); MIS.sel = i + 1; }
+    else { [items[i], items[j]] = [items[j], items[i]]; MIS.sel = j; }
+    misRedraw(); misSetSync();
   });
 
   misTable();
@@ -2151,14 +2202,18 @@ function misOpt() {
   const box = $('misOpt'), it = MIS.items[MIS.sel];
   box.hidden = !it;
   if (!it) { box.innerHTML = ''; return; }
-  const opts = Object.entries(MIS_CMD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}${MIS_LOCK.includes(Number(c)) ? ' disabled' : ''}>${n}</option>`).join('') +
+  const n = MIS.items.length, btns = `<div class="btns"><button class="pbbtn" data-a="up"${MIS.sel ? '' : ' disabled'}>↑</button>` +
+    `<button class="pbbtn" data-a="down"${MIS.sel < n - 1 ? '' : ' disabled'}>↓</button><button class="pbbtn" data-a="dup">복제</button>` +
+    `<button class="pbbtn" id="misDel" data-a="del">삭제</button></div>`;
+  if (it.cmd === MIS_SPD) { box.innerHTML = `<span>속도</span><input type="number" min="0.5" step="0.5" data-f="spd" value="${it.params[1] ?? ''}">${btns}`; return; }
+  const opts = Object.entries(MIS_CMD).filter(([c]) => Number(c) !== MIS_SPD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}${MIS_LOCK.includes(Number(c)) ? ' disabled' : ''}>${n}</option>`).join('') +
     (MIS_CMD[it.cmd] ? '' : `<option value="${it.cmd}" selected disabled>${it.cmd}</option>`);
   const hold = it.cmd === 19 ? `<span>호버초</span><input type="number" min="0" step="1" data-f="hold" value="${it.params && it.params[0] != null ? it.params[0] : ''}">` : '';
   box.innerHTML = `<span>명령</span><select data-f="cmd">${opts}</select>` +
     `<span>고도</span><input type="number" step="0.5" data-f="alt" value="${it.alt ?? ''}">${hold}` +
     `<span>위도</span><input type="number" step="0.0000001" data-f="lat" value="${it.lat}">` +
     `<span>경도</span><input type="number" step="0.0000001" data-f="lon" value="${it.lon}">` +
-    `<button class="pbbtn" id="misDel">삭제</button>`;
+    btns;
 }
 
 function misMsg(h) { $('misMsg').innerHTML = h; }
@@ -2170,6 +2225,7 @@ function misUpState() {
   const b = $('misUp'); if (!b) return;
   // 재생 중에는 로그의 시동 값이 보이므로 아예 막는다
   b.disabled = pb.on || !!D().armed || MIS.busy || !MIS.items.length || MIS.errors.length > 0;
+  misFcDirty();
 }
 
 let misChkT = 0, misChkN = 0;
@@ -2189,35 +2245,172 @@ async function misRead() {
   misMsg('');
   const r = await misApi('/api/mission');
   if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '읽기 실패')}</div>`); return; }
+  misPush();
   MIS.items = r.j.items || []; MIS.link = r.j.link || ''; MIS.name = null;
-  MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
+  MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon(); misSetSync();
 }
 
-async function misFileToggle() {
-  const box = $('misMf');
-  box.hidden = !box.hidden;
-  $('misFile').classList.toggle('on', !box.hidden);
-  if (box.hidden) return;
+// 되돌리기 — 바꾸기 직전의 항목을 쌓아 둔다
+function misPush() { MIS.undo.push(JSON.stringify(MIS.items)); if (MIS.undo.length > 50) MIS.undo.shift(); misUndoState(); }
+function misUndoState() { const b = $('misUndo'); if (b) b.disabled = !MIS.undo.length; }
+function misRedraw() { misRenum(); misTable(); misOpt(); misDraw(); misCheckSoon(); }
+function misUndo() {
+  if (!MIS.undo.length) return;
+  MIS.items = JSON.parse(MIS.undo.pop()); MIS.sel = -1;
+  misUndoState(); misRedraw(); misSetSync();
+}
+// at 자리에 경유점 — 기본 고도, 없으면 앞쪽 비행 항목의 고도
+function misInsert(at, ll) {
+  const ref = MIS.items.slice(0, at).reverse().find((x) => misPos(x) && x.cmd !== 21);
+  misPush();
+  MIS.items.splice(at, 0, { seq: 0, cmd: 16, frame: 3, lat: +ll.lat.toFixed(7), lon: +ll.lng.toFixed(7), alt: MIS.defAlt ?? (ref ? ref.alt : 10), params: [null, null, null, null] });
+  MIS.sel = at;
+  misRedraw();
+}
+
+// 파일·세팅 칸은 하나만 열린다 (p: 'file' | 'set' | null)
+function misPanels(p) {
+  $('misMf').hidden = p !== 'file'; $('misSf').hidden = p !== 'set';
+  $('misFile').classList.toggle('on', p === 'file'); $('misSet').classList.toggle('on', p === 'set');
+}
+
+// ── 세팅 — 미션(기본 고도·비행 속도)과 FC(RTL 고도·순항 속도) ──
+const MIS_FCP = { RTL_RETURN_ALT: 'RTL 고도', MPC_XY_CRUISE: '순항 속도' };
+const misSpdItem = () => MIS.items.find((x) => x.cmd === MIS_SPD);
+function misSetToggle() {
+  const open = $('misSf').hidden;
+  misPanels(open ? 'set' : null);
+  if (open) { misSetRender(); misFcRead(); }
+}
+function misSetRender() {
+  const sp = misSpdItem(), f = MIS.fcp || {}, v = (x) => x == null ? '' : +x.toFixed(2);
+  const fc = (n, id, unit, min, max, step) => `<label class="kv"><span>${MIS_FCP[n]}</span><input type="number" id="${id}" data-p="${n}" min="${min}" max="${max}" step="${step}" value="${v(f[n])}"${f[n] == null ? ' disabled' : ''}><i>${unit}</i></label>`;
+  $('misSf').innerHTML = '<div class="sec">미션</div>' +
+    `<label class="kv"><span>기본 고도</span><input type="number" id="misDefAlt" min="1" step="0.5" value="${v(MIS.defAlt)}"><i>m</i></label>` +
+    `<label class="kv"><span>비행 속도</span><input type="number" id="misSpd" min="0.5" step="0.5" value="${v(sp && sp.params[1])}"><i>m/s</i></label>` +
+    '<div class="sec">FC</div>' + fc('RTL_RETURN_ALT', 'misRtl', 'm', 5, 120, 1) + fc('MPC_XY_CRUISE', 'misCru', 'm/s', 1, 8, 0.5) +
+    '<div class="s"><button class="pbbtn" id="misFcW" disabled>FC 쓰기</button></div>';
+  misFcDirty();
+}
+// 항목이 바뀌면 열린 세팅 칸의 비행 속도를 맞춘다 (입력 중인 칸은 그대로)
+function misSetSync() {
+  const el = $('misSpd'), sp = misSpdItem();
+  if (el && !$('misSf').hidden && document.activeElement !== el) el.value = sp ? sp.params[1] : '';
+}
+// 비행 속도 — 이륙 바로 뒤의 속도 항목 하나. 비우면 뺀다(FC 순항 속도로 난다)
+function misSpeed(v) {
+  const items = MIS.items, cur = items.findIndex((x) => x.cmd === MIS_SPD);
+  if (v == null && cur < 0) return;
+  misPush();
+  if (v == null) MIS.items = items.filter((x) => x.cmd !== MIS_SPD);
+  else if (cur >= 0) items[cur].params[1] = v;
+  else items.splice(items.findIndex((x) => x.cmd === 22) + 1, 0, { seq: 0, cmd: MIS_SPD, frame: 2, lat: 0, lon: 0, alt: 0, params: [1, v, -1, 0] });
+  MIS.sel = -1; misRedraw();
+}
+async function misFcRead() {
+  if (!S.live || pb.on) return;
+  const r = await misApi('/api/mission/params');
+  if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || 'FC 읽기 실패')}</div>`); return; }
+  MIS.fcp = r.j.values;
+  if (!$('misSf').hidden) misSetRender();
+}
+function misFcChanges() {
+  const out = {};
+  for (const el of $('misSf').querySelectorAll('input[data-p]')) {
+    const v = Number(el.value), o = MIS.fcp && MIS.fcp[el.dataset.p];
+    const ch = o != null && el.value !== '' && isFinite(v) && Math.abs(v - o) > 1e-4;
+    el.classList.toggle('ch', ch);
+    if (ch) out[el.dataset.p] = v;
+  }
+  return out;
+}
+function misFcDirty() {
+  const b = $('misFcW');
+  if (b) b.disabled = MIS.busy || pb.on || !!D().armed || !Object.keys(misFcChanges()).length;
+}
+async function misFcWrite() {
+  const ch = misFcChanges();
+  if (!Object.keys(ch).length || MIS.busy || pb.on || D().armed) return;
+  if (!confirm('FC 쓰기\n' + Object.entries(ch).map(([n, v]) => `${MIS_FCP[n]} ${+MIS.fcp[n].toFixed(2)} → ${v}`).join('\n'))) return;
+  MIS.busy = true; misUpState(); misMsg('');
+  try {
+    const r = await misApi('/api/mission/params', { values: ch });
+    if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
+    if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || 'FC 쓰기 실패')}</div>`); return; }
+    MIS.fcp = r.j.values;
+    const push = { pending: '푸시 대기', done: '푸시 완료', failed: '푸시 실패' }[r.j.push] || '';
+    misMsg(`<div class="${r.j.readback_ok ? 'o' : 'e'}">${r.j.readback_ok ? '되읽기 일치' : '되읽기 불일치'}</div>` +
+      (r.j.commit ? `<div>커밋 ${esc(r.j.commit)}${push ? ` · ${push}` : ''}</div>` : ''));
+  } finally { MIS.busy = false; misSetRender(); misUpState(); }
+}
+
+// ── 파일 — 저장 목록 열기·저장·이름 바꾸기·삭제 ──
+function misFileToggle() {
+  const open = $('misMf').hidden;
+  misPanels(open ? 'file' : null);
+  if (open) misFileList();
+}
+async function misFileList() {
   const r = await misApi('/api/missions');
   MIS.names = Array.isArray(r.j) ? r.j : [];
-  box.innerHTML = MIS.names.map((m) => `<button class="n" data-n="${esc(m.name)}"><span>${esc(m.name)}</span><span class="num">${m.count}</span></button>`).join('') +
+  const meta = (m) => [m.at, m.dist != null ? `${m.dist} m` : '', m.alt_max != null ? `최고 ${m.alt_max} m` : ''].filter(Boolean).join(' · ');
+  $('misMf').innerHTML = MIS.names.map((m) => `<div class="n" data-n="${esc(m.name)}"><button class="o"><span>${esc(m.name)}</span><span class="m">${esc(meta(m))}</span></button>` +
+    `<span class="num">${m.count ?? ''}</span><button class="ic" data-a="ren" title="이름 바꾸기"><svg class="i"><use href="#i-pen"/></svg></button>` +
+    `<button class="ic x" data-a="del" title="삭제"><svg class="i"><use href="#i-x"/></svg></button></div>`).join('') +
     `<div class="s"><input id="misName" placeholder="이름" value="${esc(MIS.name || '')}"><button class="pbbtn" id="misSave">저장</button></div>`;
-  box.onclick = async (e) => {
-    const n = e.target.closest('.n');
-    if (n) {
-      const f = await misApi('/api/missions/' + encodeURIComponent(n.dataset.n));
-      if (!f.j.ok) { misMsg(`<div class="e">${esc(f.j.error || '열기 실패')}</div>`); return; }
-      MIS.items = f.j.items || []; MIS.name = f.j.name || n.dataset.n; MIS.link = '';
-      MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
-      box.hidden = true; $('misFile').classList.remove('on');
-    } else if (e.target.id === 'misSave') {
-      const name = $('misName').value.trim();
-      if (!name || !MIS.items.length) return;
-      const s = await misApi('/api/missions/save', { name, items: MIS.items });
-      if (s.j.ok) { MIS.name = s.j.name; misMsg(`<div class="o">${esc(s.j.name)}</div>`); box.hidden = true; $('misFile').classList.remove('on'); }
-      else misMsg(`<div class="e">${esc(s.j.error || '저장 실패')}</div>`);
+}
+async function misFileClick(e) {
+  if (e.target.id === 'misSave') return misSaveFile();
+  const row = e.target.closest('.n'), a = e.target.closest('[data-a]')?.dataset.a;
+  if (!row) return;
+  const name = row.dataset.n;
+  if (a === 'ren') return misRenRow(row);
+  if (a === 'del') {
+    if (!row.querySelector('.q')) { row.classList.add('ask'); row.insertAdjacentHTML('beforeend', '<div class="q"><button class="pbbtn del" data-a="delok">삭제</button><button class="pbbtn" data-a="no">취소</button></div>'); }
+    return;
+  }
+  if (a === 'no') return misFileList();
+  if (a === 'delok') {
+    const r = await misApi('/api/missions/delete', { name });
+    if (!r.j.ok) misMsg(`<div class="e">${esc(r.j.error || '삭제 실패')}</div>`);
+    else if (MIS.name === name) MIS.name = null;
+    return misFileList();
+  }
+  if (!e.target.closest('button.o')) return;
+  const f = await misApi('/api/missions/' + encodeURIComponent(name));
+  if (!f.j.ok) { misMsg(`<div class="e">${esc(f.j.error || '열기 실패')}</div>`); return; }
+  misPush();
+  MIS.items = f.j.items || []; MIS.name = f.j.name || name; MIS.link = ''; MIS.defAlt = f.j.default_alt ?? null;
+  MIS.sel = -1; misRenum(); misTable(); misOpt(); misDraw(); misFit(); misCheckSoon();
+  misPanels(null);
+}
+// 이름 칸을 입력으로 바꾼다 — Enter·바깥 누르면 바꾸고, Esc 는 그대로. 앞 번호는 서버가 지킨다
+function misRenRow(row) {
+  const name = row.dataset.n, num = (name.match(/^\d+-/) || [''])[0], old = name.slice(num.length);
+  row.querySelector('button.o').outerHTML = `<input class="o" value="${esc(old)}">`;
+  const inp = row.querySelector('input.o');
+  inp.focus(); inp.select();
+  let done = false;
+  const fin = async (ok) => {
+    if (done) return;
+    done = true;
+    const to = inp.value.trim();
+    if (ok && to && to !== old) {
+      const r = await misApi('/api/missions/rename', { name, to });
+      if (r.j.ok) { if (MIS.name === name) MIS.name = r.j.name; }
+      else misMsg(`<div class="e">${esc(r.j.error === 'exists' ? '같은 이름 있음' : r.j.error || '이름 바꾸기 실패')}</div>`);
     }
+    misFileList();
   };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fin(true); else if (e.key === 'Escape') fin(false); });
+  inp.addEventListener('blur', () => fin(true));
+}
+async function misSaveFile() {
+  const name = $('misName').value.trim();
+  if (!name || !MIS.items.length) return;
+  const s = await misApi('/api/missions/save', { name, items: MIS.items, default_alt: MIS.defAlt });
+  if (s.j.ok) { MIS.name = s.j.name; misMsg(`<div class="o">${esc(s.j.name)}</div>`); misPanels(null); }
+  else misMsg(`<div class="e">${esc(s.j.error || '저장 실패')}</div>`);
 }
 
 async function misUpload() {
@@ -2228,7 +2421,7 @@ async function misUpload() {
     if (!c || MIS.errors.length) return;
     const txt = `항목 ${MIS.items.length} · 링크 ${MIS.link || '—'}` + (MIS.warnings.length ? `\n경고\n${MIS.warnings.join('\n')}` : '');
     if (!confirm(`업로드\n${txt}`)) return;
-    const r = await misApi('/api/mission/upload', { items: MIS.items, name: MIS.name });
+    const r = await misApi('/api/mission/upload', { items: MIS.items, name: MIS.name, default_alt: MIS.defAlt });
     if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
     if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '업로드 실패')}</div>`); return; }
     const push = { pending: '푸시 대기', done: '푸시 완료', failed: '푸시 실패' }[r.j.push] || '';

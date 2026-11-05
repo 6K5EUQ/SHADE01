@@ -64,9 +64,12 @@ NAME = {16: 'WAYPOINT', 17: 'LOITER_UNLIM', 18: 'LOITER_TURNS', 19: 'LOITER_TIME
         3000: 'DO_VTOL_TRANSITION'}
 
 # SHADEX 편집기가 허용하는 명령 (DESIGN.md 「미션 탭」). CLI 검사는 이것으로 막지 않는다.
-ALLOWED = (22, 16, 19, 21)
+ALLOWED = (22, 16, 19, 21, 178)
 # 홈 기준 상대고도 프레임 (GLOBAL_RELATIVE_ALT, 그 _INT 판).
 RELATIVE_FRAMES = (3, 6)
+# 위치 없는 명령은 MAV_FRAME_MISSION(2) 으로 보낸다 — PX4 는 전역 프레임의 DO_CHANGE_SPEED 를 거부한다.
+SPEED = 178
+MISSION_FRAME = 2
 
 # MISSION_ITEM_INT 는 위경도를 1e7 배 정수로 싣는다.
 SCALE = 1e7
@@ -254,7 +257,10 @@ def validate_api(items):
         if not isinstance(it.get('cmd'), int) or isinstance(it.get('cmd'), bool):
             errors.append('%d번 항목: cmd 가 정수가 아니다' % i)
         fr = it.get('frame', 3)
-        if fr not in RELATIVE_FRAMES:
+        if it.get('cmd') == SPEED:
+            if fr != MISSION_FRAME:
+                errors.append('%d번 항목: 속도 항목은 frame 2 만 (%s)' % (i, fr))
+        elif fr not in RELATIVE_FRAMES:
             errors.append('%d번 항목: frame %s — 상대고도(3·6)만' % (i, fr))
         lat, lon, alt = it.get('lat'), it.get('lon'), it.get('alt')
         if not (_is_num(lat) and -90 <= lat <= 90 and _is_num(lon) and -180 <= lon <= 180):
@@ -266,6 +272,8 @@ def validate_api(items):
                 any(v is not None and not _is_num(v) for v in p):
             errors.append('%d번 항목: params 는 숫자·null 최대 4개' % i)
             continue
+        if it.get('cmd') == SPEED and not (len(p) > 1 and _is_num(p[1]) and p[1] > 0):
+            errors.append('%d번 항목: 속도(p2)가 0 이하다' % i)
         if it.get('cmd') == 19 and not (p and _is_num(p[0]) and p[0] > 0):
             warnings.append('%d번 항목: LOITER_TIME 체류 초(p1)가 0 이하다' % i)
         if it.get('cmd') in (22, 16, 19) and _is_num(alt) and alt <= 0:
@@ -497,6 +505,10 @@ def compare_diffs(sent, got):
             ('command', s['command'], g.command),
             ('frame', s['frame'], g.frame),
             ('param1', round(f(p[0]), 3), round(g.param1, 3)),
+        ]
+        if s['command'] == SPEED:
+            checks.append(('param2', round(f(p[1]), 3), round(g.param2, 3)))
+        checks += [
             ('lat', int(round(f(p[4]) * SCALE)), g.x),
             ('lon', int(round(f(p[5]) * SCALE)), g.y),
             ('alt', round(f(p[6]), 2), round(g.z, 2)),
@@ -516,3 +528,44 @@ def compare(sent, got):
     for d in diffs:
         print('  🔴 ' + d)
     return not diffs
+
+
+# ── 파라미터 (SHADEX 미션 세팅) ─────────────────────────────────────────
+# float 파라미터만 다룬다. int 파라미터는 float 비트로 오가므로(FC_CHANGELOG 「지켜야 할 것」) 여기서 쓰지 마라.
+def _pid(msg):
+    v = msg.param_id
+    return (v.decode('ascii', 'ignore') if isinstance(v, bytes) else v).rstrip('\x00')
+
+
+def read_param(m, name, timeout=3, retries=0):
+    """FC 파라미터 하나를 읽는다 (float)."""
+    for _ in range(retries + 1):
+        m.mav.param_request_read_send(m.target_system, m.target_component, name.encode(), -1)
+        v = _recv(m, ['PARAM_VALUE'], timeout, lambda x: _pid(x) == name)
+        if v is not None:
+            return float(v.param_value)
+    raise MissionError('%s 를 못 읽었다' % name)
+
+
+def set_param(m, name, value, timeout=3, retries=0):
+    """PARAM_SET 후 FC 가 돌려준 값. 🔴 FC 에 쓴다."""
+    for _ in range(retries + 1):
+        m.mav.param_set_send(m.target_system, m.target_component, name.encode(), float(value),
+                             MAV.MAV_PARAM_TYPE_REAL32)
+        v = _recv(m, ['PARAM_VALUE'], timeout, lambda x: _pid(x) == name)
+        if v is not None:
+            return float(v.param_value)
+    raise MissionError('%s 쓰기 응답이 없다' % name)
+
+
+def save_params(m, timeout=3, retries=0):
+    """MAV_CMD_PREFLIGHT_STORAGE(param1=1) — 저장 안 하면 재부팅 때 사라진다."""
+    cmd = MAV.MAV_CMD_PREFLIGHT_STORAGE
+    for _ in range(retries + 1):
+        m.mav.command_long_send(m.target_system, m.target_component, cmd, 0, 1, 0, 0, 0, 0, 0, 0)
+        a = _recv(m, ['COMMAND_ACK'], timeout, lambda x: x.command == cmd)
+        if a is not None:
+            if a.result != MAV.MAV_RESULT_ACCEPTED:
+                raise MissionError('저장 거부: result=%d' % a.result)
+            return
+    raise MissionError('저장 응답이 없다')

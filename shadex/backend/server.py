@@ -535,7 +535,7 @@ def make_handler(ctx, peer=False):
             u = urllib.parse.urlparse(self.path)
             p = u.path
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
-            if self._guard(write=p == '/api/mission'):
+            if self._guard(write=p in ('/api/mission', '/api/mission/params')):
                 return
             if ctx.role == 'remote' and p.startswith('/api/'):
                 return self._remote(u)
@@ -557,6 +557,8 @@ def make_handler(ctx, peer=False):
                 return self._send(200, ctx.logsync.status())
             if p == '/api/mission':
                 return self._send(*ctx.mission.get_mission())
+            if p == '/api/mission/params':
+                return self._send(*ctx.mission.get_params())
             if p == '/api/missions':
                 return self._send(*ctx.mission.list_missions())
             if p.startswith('/api/missions/'):
@@ -592,6 +594,15 @@ def make_handler(ctx, peer=False):
             if u.path == '/api/preflight/stream':
                 self._body()
                 return self._preflight(u.query)
+            if u.path in ('/api/mission/params', '/api/missions/delete', '/api/missions/rename'):
+                d = self._json()
+                if not isinstance(d, dict):
+                    return self._send(400, {'ok': False, 'error': 'need json'})
+                if u.path == '/api/mission/params':
+                    return self._send(*ctx.mission.set_params(d.get('values')))
+                if u.path == '/api/missions/delete':
+                    return self._send(*ctx.mission.delete_mission(d.get('name')))
+                return self._send(*ctx.mission.rename_mission(d.get('name'), d.get('to')))
             if u.path in ('/api/mission/check', '/api/mission/upload', '/api/missions/save'):
                 d = self._json()
                 if d is None or not isinstance(d.get('items'), list):
@@ -599,8 +610,8 @@ def make_handler(ctx, peer=False):
                 if u.path == '/api/mission/check':
                     return self._send(*ctx.mission.check(d['items']))
                 if u.path == '/api/mission/upload':
-                    return self._send(*ctx.mission.upload(d['items'], d.get('name')))
-                return self._send(*ctx.mission.save_mission(d.get('name'), d['items']))
+                    return self._send(*ctx.mission.upload(d['items'], d.get('name'), d.get('default_alt')))
+                return self._send(*ctx.mission.save_mission(d.get('name'), d['items'], d.get('default_alt')))
             if u.path == '/api/linkctl':
                 d = self._json()
                 if d is None or d.get('mode') not in ('auto', 'USB', 'ELRS'):

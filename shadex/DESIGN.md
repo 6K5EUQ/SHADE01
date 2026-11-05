@@ -134,7 +134,11 @@ nmcli -f 802-11-wireless.ssid,connection.autoconnect-priority,ipv4.never-default
 - **텔레메트리**: `/api/live/state`·`/api/playback/*` 를 트래커(`127.0.0.1:4400`)로 프록시한다.
 - **미션** (`mission.py`, 로직은 `tools/fc/missionlib.py`): `GET /api/mission`(FC 에서 읽기),
   `POST /api/mission/check`, `POST /api/mission/upload`(ARM 이면 거부 → 백업 → 업로드 → 되읽기 대조 →
-  `FC_CHANGELOG.md` 한 줄 → 커밋 → 푸시 재시도), `GET /api/missions`·`POST /api/missions/save`.
+  `FC_CHANGELOG.md` 한 줄 → 커밋 → 푸시 재시도), `GET /api/missions`·`POST /api/missions/save`·
+  `/api/missions/rename`(번호는 그대로)·`/api/missions/delete`. 편집기 명령은 이륙·경유·호버·착륙·속도(178, frame 2)
+  다. 끝은 항상 착륙 — `MIS_TKO_LAND_REQ=2` 라 착륙 없는 미션은 FC 가 거부한다.
+  `GET|POST /api/mission/params` 는 미션 세팅의 FC 값(`RTL_RETURN_ALT`·`MPC_XY_CRUISE`)만 읽고 쓴다 — 쓰기는
+  ARM 이면 거부 → `PARAM_SET` → 저장(`PREFLIGHT_STORAGE`) → 되읽기 → `FC_CHANGELOG.md` 한 줄 → 커밋.
   읽거나 올린 미션은 `~/.cache/shadex/fc_mission.json` → 트래커 → 웹 미션 탭으로 간다.
 - **점검**: `POST /api/preflight/stream` 이 `tools/preflight/preflight.py --stream` 을 실행한다.
 - **로그**: `logsync.py` — FC 로그 → 랩서버 (`shadex logs sync`).

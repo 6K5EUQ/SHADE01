@@ -11,6 +11,7 @@
    하트비트의 SAFETY_ARMED 비트로 본다. 5초 안에 하트비트가 없으면 거부한다.
 """
 import json
+import math
 import os
 import re
 import socket
@@ -38,6 +39,9 @@ FC_MISSION_FILE = Path(os.environ.get('SHADEX_FC_MISSION')
                        or Path.home() / '.cache' / 'shadex' / 'fc_mission.json')
 NAME_RE = re.compile(r'[^\W_][\w.-]{0,63}')
 NUM_RE = re.compile(r'^(\d+)-')
+# 미션 세팅의 FC 값 — 이름: (최소, 최대). 둘 다 float. 순항 속도 상한은 MPC_XY_VEL_MAX(8) 이다.
+FC_PARAMS = {'RTL_RETURN_ALT': (5.0, 120.0), 'MPC_XY_CRUISE': (1.0, 8.0)}
+DEF_ALT_KEY = 'shadexDefaultAlt'     # .plan mission 안 — 편집기에서 새 지점의 고도
 
 
 def _git_run(args, cwd, timeout=30):
@@ -69,6 +73,27 @@ def insert_changelog_row(path, row):
         raise RuntimeError('FC_CHANGELOG.md 에 「## 변경 이력」 표가 없다')
     lines.insert(sep + 1, row)
     Path(path).write_text('\n'.join(lines), encoding='utf-8')
+
+
+def plan_write(path, plan, default_alt=None):
+    """api_to_plan_items 결과를 .plan 으로. default_alt 가 있으면 mission 안에 둔다."""
+    d = ml.to_plan([ml._Item(i, it) for i, it in enumerate(plan)])
+    if ml._is_num(default_alt) and default_alt > 0:
+        d['mission'][DEF_ALT_KEY] = default_alt
+    Path(path).write_text(json.dumps(d, indent=4) + '\n', encoding='utf-8')
+
+
+def plan_info(path):
+    """저장 목록 한 줄의 요약 — 항목 수·총 거리(m)·최고 고도(m)·저장 날짜(MM-DD)."""
+    items = ml.load_plan(path)
+    pts = [it['params'][4:7] for it in items if it['command'] != ml.SPEED
+           and it['params'][4] and it['params'][5]]
+    k = 111320.0   # 위도 1도 (m)
+    dist = sum(math.hypot((c - a) * k, (e - b) * k * math.cos(math.radians(a)))
+               for (a, b, _), (c, e, _) in zip(pts, pts[1:]))
+    alts = [z for _, _, z in pts if isinstance(z, (int, float))]
+    at = datetime.fromtimestamp(Path(path).stat().st_mtime, KST).strftime('%m-%d')
+    return {'count': len(items), 'dist': round(dist), 'alt_max': max(alts) if alts else None, 'at': at}
 
 
 class PushQueue:
@@ -199,17 +224,17 @@ class MissionService:
         errors, warnings = ml.check_api(items)
         return 200, {'ok': not errors, 'errors': errors, 'warnings': warnings}
 
-    def upload(self, items, name=None):
+    def upload(self, items, name=None, default_alt=None):
         if name is not None and not self._valid_name(name):
             return 400, {'ok': False, 'error': 'bad name'}
         if not self._op.acquire(blocking=False):
             return 409, {'ok': False, 'error': 'busy'}
         try:
-            return self._upload(items, name)
+            return self._upload(items, name, default_alt)
         finally:
             self._op.release()
 
-    def _upload(self, items, name):
+    def _upload(self, items, name, default_alt=None):
         # 1. 시동 확인
         try:
             m, hb = self._open()
@@ -256,24 +281,28 @@ class MissionService:
         # 6. 기록
         res = {'ok': True, 'readback_ok': not diffs, 'diffs': diffs, 'prev_count': len(prev),
                'backup': str(bak), 'warnings': warnings}
-        res.update(self._record(plan, name, len(prev), not diffs))
+        res.update(self._record(plan, name, len(prev), not diffs, default_alt))
         return 200, res
 
-    def _record(self, plan, name, prev_n, same):
-        try:
-            if name:
+    def _record(self, plan, name, prev_n, same, default_alt=None):
+        if name:
+            try:
                 self.missions_dir.mkdir(exist_ok=True)
-                (self.missions_dir / (name + '.plan')).write_text(
-                    ml.plan_text([ml._Item(i, it) for i, it in enumerate(plan)]),
-                    encoding='utf-8')
-            row = ('| %s | `%s` | %s (SHADEX) | 미션 `%s` | %d개 → **%d개** | '
-                   'SHADEX 업로드, 되읽기 %s |'
-                   % (datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname,
-                      self.link_kind(), name or '이름 없음', prev_n, len(plan),
-                      '일치' if same else '불일치'))
+                plan_write(self.missions_dir / (name + '.plan'), plan, default_alt)
+            except Exception as e:
+                return {'commit': None, 'push': 'failed', 'record_error': str(e)}
+        row = ('| %s | `%s` | %s (SHADEX) | 미션 `%s` | %d개 → **%d개** | '
+               'SHADEX 업로드, 되읽기 %s |'
+               % (datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname,
+                  self.link_kind(), name or '이름 없음', prev_n, len(plan),
+                  '일치' if same else '불일치'))
+        return self._commit(row, 'fc: mission upload %s (SHADEX)' % (name or 'unnamed'))
+
+    def _commit(self, row, msg, paths=('missions/',)):
+        """FC_CHANGELOG 표에 row 를 넣고 커밋 → push 대기열."""
+        try:
             insert_changelog_row(self.repo / 'FC_CHANGELOG.md', row)
-            for args in (['add', 'FC_CHANGELOG.md', 'missions/'],
-                         ['commit', '-m', 'fc: mission upload %s (SHADEX)' % (name or 'unnamed')]):
+            for args in (['add', 'FC_CHANGELOG.md', *paths], ['commit', '-m', msg]):
                 rc, out = self.git(args, self.repo)
                 if rc != 0:
                     raise RuntimeError('git %s: %s' % (args[0], out[-300:]))
@@ -294,10 +323,10 @@ class MissionService:
             if not NUM_RE.match(f.name):
                 continue
             try:
-                n = len(ml.load_plan(f))
+                info = plan_info(f)
             except Exception:
-                n = None
-            out.append({'name': f.stem, 'count': n})
+                info = {'count': None}
+            out.append(dict(info, name=f.stem))
         return 200, out
 
     def load_mission(self, name):
@@ -308,11 +337,12 @@ class MissionService:
             return 404, {'ok': False, 'error': 'not found'}
         try:
             items = ml.plan_items_to_api(ml.load_plan(f))
+            default_alt = json.loads(f.read_text(encoding='utf-8'))['mission'].get(DEF_ALT_KEY)
         except Exception as e:
             return 500, {'ok': False, 'error': str(e)}
-        return 200, {'ok': True, 'name': name, 'items': items}
+        return 200, {'ok': True, 'name': name, 'items': items, 'default_alt': default_alt}
 
-    def save_mission(self, name, items):
+    def save_mission(self, name, items, default_alt=None):
         if not self._valid_name(name):
             return 400, {'ok': False, 'error': 'bad name'}
         errors, _ = ml.validate_api(items)
@@ -323,7 +353,109 @@ class MissionService:
             nums = [int(NUM_RE.match(f.name).group(1))
                     for f in self.missions_dir.glob('*.plan') if NUM_RE.match(f.name)]
             name = '%02d-%s' % (max(nums, default=0) + 1, NUM_RE.sub('', name) or name)
-        plan = ml.api_to_plan_items(items)
-        (self.missions_dir / (name + '.plan')).write_text(
-            ml.plan_text([ml._Item(i, it) for i, it in enumerate(plan)]), encoding='utf-8')
+        plan_write(self.missions_dir / (name + '.plan'), ml.api_to_plan_items(items), default_alt)
         return 200, {'ok': True, 'name': name}
+
+    def delete_mission(self, name):
+        if not self._valid_name(name):
+            return 400, {'ok': False, 'error': 'bad name'}
+        f = self.missions_dir / (name + '.plan')
+        if not f.is_file():
+            return 404, {'ok': False, 'error': 'not found'}
+        f.unlink()
+        return 200, {'ok': True}
+
+    def rename_mission(self, name, to):
+        """번호는 그대로, 뒤 이름만 바꾼다."""
+        mt = NUM_RE.match(name) if self._valid_name(name) else None
+        body = NUM_RE.sub('', to) if isinstance(to, str) else ''
+        if not mt or not self._valid_name(body):
+            return 400, {'ok': False, 'error': 'bad name'}
+        f, new = self.missions_dir / (name + '.plan'), mt.group(0) + body
+        if not f.is_file():
+            return 404, {'ok': False, 'error': 'not found'}
+        if (self.missions_dir / (new + '.plan')).exists():
+            return 409, {'ok': False, 'error': 'exists'}
+        f.rename(self.missions_dir / (new + '.plan'))
+        return 200, {'ok': True, 'name': new}
+
+    # ── FC 세팅 (FC_PARAMS) ──
+    def get_params(self):
+        if not self._op.acquire(blocking=False):
+            return 409, {'ok': False, 'error': 'busy'}
+        try:
+            try:
+                m, _ = self._open()
+            except ml.NoHeartbeat:
+                return 503, {'ok': False, 'error': 'no heartbeat'}
+            try:
+                vals = {n: ml.read_param(m, n, self.item_timeout, self.retries) for n in FC_PARAMS}
+            finally:
+                m.close()
+            return 200, {'ok': True, 'values': vals}
+        except Exception as e:
+            return 502, {'ok': False, 'error': str(e)}
+        finally:
+            self._op.release()
+
+    def set_params(self, values):
+        if not isinstance(values, dict) or not values:
+            return 400, {'ok': False, 'error': 'need {"values":{...}}'}
+        for n, v in values.items():
+            lim = FC_PARAMS.get(n)
+            if lim is None:
+                return 400, {'ok': False, 'error': '허용 안 된 파라미터: %s' % n}
+            if not ml._is_num(v) or not lim[0] <= v <= lim[1]:
+                return 400, {'ok': False, 'error': '%s 는 %g~%g' % (n, lim[0], lim[1])}
+        if not self._op.acquire(blocking=False):
+            return 409, {'ok': False, 'error': 'busy'}
+        try:
+            return self._set_params(values)
+        finally:
+            self._op.release()
+
+    def _set_params(self, values):
+        try:
+            m, hb = self._open()
+        except ml.NoHeartbeat:
+            return 503, {'ok': False, 'error': 'no heartbeat'}
+        except Exception as e:
+            return 502, {'ok': False, 'error': str(e)}
+        changed = {}
+        try:
+            if ml.is_armed(hb):
+                return 409, {'ok': False, 'error': 'armed'}
+            try:
+                prev = {n: ml.read_param(m, n, self.item_timeout, self.retries) for n in values}
+                last = ml.last_fc_heartbeat(m)
+                if last is not None and ml.is_armed(last):
+                    return 409, {'ok': False, 'error': 'armed'}
+                for n, v in values.items():
+                    if abs(prev[n] - v) > 1e-4:
+                        ml.set_param(m, n, v, self.item_timeout, self.retries)
+                        changed[n] = (prev[n], v)
+                if not changed:
+                    return 200, {'ok': True, 'values': prev, 'changed': []}
+                ml.save_params(m, self.item_timeout, self.retries)
+                back = {n: ml.read_param(m, n, self.item_timeout, self.retries) for n in values}
+            except ml.MissionError as e:
+                # 일부만 들어갔을 수 있다 — 들어간 것은 기록한다
+                if changed:
+                    self._params_record(changed, False)
+                return 502, {'ok': False, 'error': str(e), 'changed': sorted(changed)}
+        finally:
+            m.close()
+        same = all(abs(back[n] - values[n]) <= 1e-4 for n in values)
+        res = {'ok': True, 'values': back, 'changed': sorted(changed), 'readback_ok': same}
+        res.update(self._params_record(changed, same))
+        return 200, res
+
+    def _params_record(self, changed, same):
+        fmt = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')
+        row = ('| %s | `%s` | %s (SHADEX) | %s | %s | SHADEX 미션 세팅, 저장·되읽기 %s |'
+               % (datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname, self.link_kind(),
+                  ' · '.join('`%s`' % n for n in changed),
+                  ' / '.join('`%s` → **`%s`**' % (fmt(a), fmt(b)) for a, b in changed.values()),
+                  '일치' if same else '불일치'))
+        return self._commit(row, 'fc: %s (SHADEX)' % ', '.join(
+            '%s %s -> %s' % (n, fmt(a), fmt(b)) for n, (a, b) in changed.items()), paths=())

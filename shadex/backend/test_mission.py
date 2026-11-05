@@ -60,6 +60,8 @@ class FakeFC:
         self.rx_types = []
         self.wake_seen = []
         self._up = None                      # 업로드 중: (count, 받은 항목)
+        self.params = {'RTL_RETURN_ALT': 20.0, 'MPC_XY_CRUISE': 3.0}
+        self.saved = 0
         self._stop = threading.Event()
         self._t = threading.Thread(target=self._run, daemon=True)
         self._t.start()
@@ -84,6 +86,17 @@ class FakeFC:
         self.rx_types.append(t)
         if t == 'HEARTBEAT':
             self.wake_seen.append((m.get_srcSystem(), m.get_srcComponent(), m.type))
+        elif t in ('PARAM_REQUEST_READ', 'PARAM_SET'):
+            n = m.param_id.rstrip('\x00') if isinstance(m.param_id, str) else m.param_id.decode().rstrip('\x00')
+            if n not in self.params:
+                return
+            if t == 'PARAM_SET' and not self.armed:
+                self.params[n] = m.param_value
+            self._tx(self.mav.param_value_encode(n.encode(), self.params[n],
+                                                 MAV.MAV_PARAM_TYPE_REAL32, len(self.params), 0))
+        elif t == 'COMMAND_LONG' and m.command == MAV.MAV_CMD_PREFLIGHT_STORAGE:
+            self.saved += 1
+            self._tx(self.mav.command_ack_encode(m.command, MAV.MAV_RESULT_ACCEPTED))
         elif t == 'MISSION_REQUEST_LIST':
             self._tx(self.mav.mission_count_encode(250, 190, len(self.items), 0))
         elif t == 'MISSION_REQUEST_INT':
@@ -500,10 +513,78 @@ def test_http_routes(http, fc, repo):
     assert code == 200 and d['readback_ok'] and d['commit']
     code, d = call(http + '/api/push')
     assert (code, d) == (200, {'pending': 1})
+    code, d = call(http + '/api/mission/params')
+    assert code == 200 and d['values']['MPC_XY_CRUISE'] == 3.0
+    code, d = call(http + '/api/mission/params', {'values': {'MPC_XY_CRUISE': 4.0}})
+    assert code == 200 and d['changed'] == ['MPC_XY_CRUISE']
+    code, d = call(http + '/api/missions/rename', {'name': '03-new', 'to': 'renamed'})
+    assert (code, d) == (200, {'ok': True, 'name': '03-renamed'})
+    code, d = call(http + '/api/missions/delete', {'name': '03-renamed'})
+    assert (code, d) == (200, {'ok': True})
     fc.armed = True
     time.sleep(0.4)
     code, d = call(http + '/api/mission/upload', {'items': API3, 'name': None})
     assert (code, d) == (409, {'ok': False, 'error': 'armed'})
+
+
+# ── 속도 항목 · 미션 세팅 · 저장 목록 관리 ─────────────────────────────────
+SPEED5 = {'seq': 1, 'cmd': 178, 'frame': 2, 'lat': 0, 'lon': 0, 'alt': 0, 'params': [1, 5.0, -1, 0]}
+API_SPD = [API3[0], SPEED5, API3[1], API3[2]]
+
+
+def test_check_speed_item():
+    assert M.ml.check_api(API_SPD) == ([], [])
+    bad = dict(SPEED5, frame=3)
+    assert any('frame 2' in e for e in M.ml.check_api([API3[0], bad, API3[2]])[0])
+    zero = dict(SPEED5, params=[1, 0, -1, 0])
+    assert any('속도' in e for e in M.ml.check_api([API3[0], zero, API3[2]])[0])
+
+
+def test_upload_speed_readback(repo, fc, tmp_path):
+    code, d = svc(repo, fc, tmp_path).upload(API_SPD, None)
+    assert code == 200 and d['readback_ok']
+    assert (fc.items[1].command, fc.items[1].frame, fc.items[1].param2) == (178, 2, 5.0)
+
+
+def test_params_get_set_record(repo, fc, tmp_path):
+    s = svc(repo, fc, tmp_path)
+    assert s.get_params() == (200, {'ok': True, 'values': {'RTL_RETURN_ALT': 20.0, 'MPC_XY_CRUISE': 3.0}})
+    code, d = s.set_params({'RTL_RETURN_ALT': 30.0, 'MPC_XY_CRUISE': 3.0})
+    assert code == 200 and d['readback_ok'] and d['changed'] == ['RTL_RETURN_ALT'] and d['commit']
+    assert fc.params['RTL_RETURN_ALT'] == 30.0 and fc.saved == 1
+    log = (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+    assert '`RTL_RETURN_ALT` | `20` → **`30`** | SHADEX 미션 세팅, 저장·되읽기 일치 |' in log
+    assert git(repo, 'log', '-1', '--format=%s') == 'fc: RTL_RETURN_ALT 20 -> 30 (SHADEX)'
+    # 같은 값이면 쓰지도 기록하지도 않는다
+    code, d = s.set_params({'RTL_RETURN_ALT': 30.0})
+    assert code == 200 and d['changed'] == [] and fc.saved == 1
+
+
+def test_params_rejects(repo, fc, tmp_path):
+    s = svc(repo, fc, tmp_path)
+    assert s.set_params({'RC_MAP_TRANS_SW': 7})[0] == 400
+    assert s.set_params({'MPC_XY_CRUISE': 20})[0] == 400
+    fc.armed = True
+    time.sleep(0.4)
+    assert s.set_params({'RTL_RETURN_ALT': 40.0}) == (409, {'ok': False, 'error': 'armed'})
+    assert fc.params['RTL_RETURN_ALT'] == 20.0
+
+
+def test_delete_rename_info_default_alt(repo):
+    s = M.MissionService(repo=repo, mav='link', git=lambda *a, **k: (0, ''))
+    lst = s.list_missions()[1]
+    one = next(m for m in lst if m['name'] == '01-square-5pt')
+    assert one['count'] == 6 and one['alt_max'] == 5.0 and 50 < one['dist'] < 200
+    assert s.rename_mission('02-hover-test', 'hover') == (200, {'ok': True, 'name': '02-hover'})
+    assert s.rename_mission('02-hover', '01-x')[0] == 200      # 앞 번호는 무시하고 02 를 지킨다
+    assert s.rename_mission('02-x', 'square-5pt')[0] == 200
+    assert s.rename_mission('01-square-5pt', 'square-5pt') == (409, {'ok': False, 'error': 'exists'})
+    assert s.delete_mission('02-square-5pt') == (200, {'ok': True})
+    assert s.delete_mission('02-square-5pt')[0] == 404
+    assert s.delete_mission('../FC_CHANGELOG')[0] == 400
+    assert s.save_mission('alt', API3, 12.5) == (200, {'ok': True, 'name': '02-alt'})
+    assert s.load_mission('02-alt')[1]['default_alt'] == 12.5
+    assert s.load_mission('01-square-5pt')[1]['default_alt'] is None
 
 
 # ── mission_push.py 회귀 ────────────────────────────────────────────────
