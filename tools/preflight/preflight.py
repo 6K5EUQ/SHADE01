@@ -295,8 +295,9 @@ def connect(explicit, verbose):
 
 # 브리지가 돌 만한 PC. Tailscale 이름으로 찾는다 — IP 를 박으면 주소가 바뀔 때
 # 조용히 안 붙는다 (gcs/ACCESS.md 가 이름을 쓰라고 하는 것과 같은 이유).
-# rim 은 수동 갱신 전용(브리지 안 돌림) — 뺐다.
-BRIDGE_HOSTS = ('rim3', 'ku-dgs1')
+# rim 은 수동 갱신 전용(브리지 안 돌림) — 뺐다. shade01 = 기체 탑재 Pi5 — FC GPS2 UART 를 중계한다
+# (브리지가 rim3 만 받는다. ku 는 Pi5 백엔드가 Pi 안에서 돌린다).
+BRIDGE_HOSTS = ('shade01', 'rim3', 'ku-dgs1')
 
 
 def bridge_hosts():
