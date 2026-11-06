@@ -16,11 +16,13 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
 
 ## 지금 걸려 있는 제한
 
-🔴 **기체와 양방향인 것은 rim3 하나다** (2026-10-16). 기체 ↔ 조종기(ELRS) ↔ rim3, 기체 ↔ USB ↔ rim3 만 있다.
-**웹은 읽기 전용, 제어는 SHADEX 앱만** 한다 (2026-10-17). 앱은 rim3·ku·gram 에 있다 — rim3 앱이 기체와 붙고(master),
-ku·gram 앱(remote)은 rim3 백엔드를 거쳐 **미션 업로드까지 똑같이** 한다. rim3 백엔드의 바깥 입구는 Tailscale 주소
-하나이고 ku-dgs1·gram 주소만 받는다. ku·gram 앱은 켜져 있는 동안에만 rim3 에 묻는다. 앱의 「공유」 버튼은 웹
-중계(`shade-livepush`)를 켜고 끈다. 브리지·트래커·링크 서비스는 localhost 에만 열려 있고, 앱 백엔드·링크 서비스는 CSRF 를 거부한다.
+🔴 **기체 탑재 컴퓨터는 Pi5(`shade01`), 비행 지상국은 rim3 다** (2026-11-06). 기체 ↔ 링크는 셋이다 —
+**ELRS**(조종기·백팩 ↔ rim3, 메인), **LTE**(FC ─GPS2 UART/USB─ Pi5 ═LTE·Tailscale═ rim3), **USB**(rim3 직결, 지상 작업).
+rim3 링크 서비스·트래커는 셋을 다 받고 **USB → LTE → ELRS** 순으로 하나만 쓴다 — 비행 중엔 촘촘한 LTE, 끊기면 ELRS.
+미션·명령도 같은 순서의 링크로, 하트비트·RTL 은 살아 있는 링크 전부로 나간다. Pi5 브리지는 rim3 만 받는다.
+**웹은 읽기 전용, 제어는 SHADEX 앱만** — rim3·ku 두 대 (gram 은 뺐다). ku 앱(remote)은 **Pi5 백엔드**를 거친다.
+웹 중계(`shade-livepush`)는 Pi5 가 하고, rim3 앱의 「공유」 버튼이 그것을 켜고 끈다. [`pi/`](pi/README.md).
+브리지·트래커·링크 서비스는 localhost(Pi5 브리지는 Tailscale 주소)에만 열려 있고, 앱 백엔드·링크 서비스는 CSRF 를 거부한다.
 
 🔴 **SHADEX 앱은 이 저장소의 [`shadex/`](shadex/README.md) 다.** 웹과 앱은 같은 콕핏
 [`web/public/cockpit.*`](web/public/cockpit.js) 을 쓰고, `?app=1` 일 때만 점검·미션 편집·공유·하트비트·로그 업로드가
@@ -29,9 +31,9 @@ ku·gram 앱(remote)은 rim3 백엔드를 거쳐 **미션 업로드까지 똑같
 
 🔴 **지상국 하트비트는 rim3 의 SHADEX 앱만 보낸다.** 앱(또는 QGC)이 꺼져 있으면 **시동이 안 걸리고**
 (`NAV_DLL_ACT=2`), 비행 중 앱을 끄면 **약 10초 뒤 RTL** 이다 — 의도된 동작이다. 백팩 깨우기는 `shadex-link`
-서비스가 한다 — [`shadex/DESIGN.md`](shadex/DESIGN.md). 트래커는 USB·ELRS 둘 다 살아 있으면 **USB 경로가 우선**이다.
+서비스가 한다 — [`shadex/DESIGN.md`](shadex/DESIGN.md). 트래커는 **USB → LTE → ELRS** 순으로 우선이다.
 
-🔴 **브리지는 rim3 트래커(→ 웹)로만 보낸다** (2026-10-12). 다른 PC 의 QGC·트래커를
+🔴 **rim3 브리지는 rim3 트래커로만 보낸다** (2026-10-12). 다른 PC 의 QGC·트래커를
 [`pc_bridge.sh`](shade-bridge/pc_bridge.sh) 의 `TARGETS` 에 **다시 넣지 마라** — LTE 상행 ~186 KB/s 를 먹었다.
 「다른 PC 에서 링크 없음」은 고장이 아니라 이 결정이다 — [근거](shade-bridge/README.md#중계-대상).
 
