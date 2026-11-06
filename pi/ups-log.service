@@ -1,0 +1,14 @@
+# 기체 Pi5 — 1초마다 UPS·CPU·RAM 기록 (/var/log/shade-ups, 7일 보관). I2C·GPIO 를 쓰므로 root.
+#   sudo install -m 755 pi/ups-log.py /usr/local/sbin/ && sudo install -m 644 pi/ups-log.service /etc/systemd/system/
+#   sudo systemctl enable --now ups-log
+[Unit]
+Description=SHADE01 Pi5 UPS / CPU / RAM log (1 s, 7 days)
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/sbin/ups-log.py
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
