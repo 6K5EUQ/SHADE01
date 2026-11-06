@@ -68,6 +68,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | MAIN8 | **크루즈 모터** | 400Hz |
 | AUX1 / AUX3 | 엘리베이터 ×2 | — |
 | AUX2 | 러더 | — |
+| AUX4 | UBEC 5.3V (신호 미사용, MAIN5 와 같은 UBEC) | — |
 
 - 모터 지오메트리: 좌전 CW / 우전 CCW / 좌후 CCW / 우후 CW + 크루즈(Forward). ESC 캘리브레이션 완료.
 - 최종 기준은 FC 의 Actuators 설정 — [6C Mini 출력 배치](components/fc/holybro-pixhawk-6c-mini/README.md#-실기-배치-2026-09-01-fc-실측--확정).

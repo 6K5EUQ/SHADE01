@@ -74,7 +74,7 @@
 
 [MFE UBEC](../../power/mfe-ubec-3s14s-10a/README.md)(5.3V/10A)가 서보 레일을 맡는다. FC 자체 전원(Power1, PM08)과 별개 계통.
 
-- UBEC 출력은 **MAIN5** 의 `+`/`-` 에 꽂는다 — 그래서 `PWM_MAIN_FUNC5=0` (아래 실측표).
+- UBEC **한 개**가 **MAIN5**(MAIN 레일)와 **AUX4**(AUX 레일)에 각각 꽂혀 두 레일에 급전한다 — 그래서 `PWM_MAIN_FUNC5=0`·`PWM_AUX_FUNC4=0` (아래 실측표). 2026-11-06 조종자 확인.
 - 서보 3선(S/+/-)은 신호·전원을 같이 받는다. ESC 는 `+` 미사용 — 전력은 [PDB](../../power/holybro-pdb-300a-side-entry/README.md)에서 직접.
 
 ![UBEC 연결 위치](images/05-ubec-servo-rail-position.png)
@@ -121,7 +121,8 @@ PX4 v1.17.0 + dataman 수정 2개, 모듈 6종 제거. 플래시 **89.7%**. 빌�
 | AUX | 1 | 204 | **엘리베이터** (Servo4, CS3) | 100Hz | 1500 |
 | AUX | 2 | 205 | **러더** (Servo5, CS4) | 100Hz | 1500 |
 | AUX | 3 | 203 | **엘리베이터** (Servo3, CS2) | 100Hz | 1500 |
-| AUX | 4~6 | 0 | 미사용 | 100Hz | — |
+| AUX | 4 | 0 | **UBEC 5.3V 입력** (신호 미사용, MAIN5 와 같은 UBEC) | 100Hz | — |
+| AUX | 5~6 | 0 | 미사용 | 100Hz | — |
 
 전 채널 `MIN/MAX` = 1000/2000, `FAIL` = −1(비활성). `PWM_AUX_TIM0~2=100`.
 
