@@ -467,41 +467,53 @@ class Recorder:
         }
 
 
+# 레코드 사이 시각이 이보다 벌어지면 다음 레코드로 보지 않는다 (링크가 잠시 끊긴 구간보다 넉넉히).
+TLOG_GAP_US = 120_000_000
+
+
+def _record_starts(buf):
+    """레코드 시각 후보 위치 — 첫 시각과 상위 4바이트(약 71분 단위)가 같거나 하나 큰 곳 전부. 정렬돼 있다."""
+    if len(buf) < 8:
+        return []
+    hi = int.from_bytes(buf[0:8], 'big') >> 32
+    pos = []
+    for h in (hi, hi + 1):
+        pos += [m.start() for m in re.finditer(re.escape(h.to_bytes(4, 'big')), buf)]
+    return sorted(pos)
+
+
 def read_tlog(path):
-    """tlog 를 [(t_us, bytes), ...] 로 읽는다. 형식이 깨진 지점에서 멈춘다.
+    """tlog 를 [(t_us, bytes), ...] 로 읽는다.
 
-    QGC tlog = [8바이트 빅엔디안 us][MAVLink 프레임] 반복. 프레임 길이는
-    헤더에서 읽는다 (v2: 0xFD, payload len 은 두 번째 바이트).
+    QGC tlog = [8바이트 빅엔디안 us][데이터] 반복.
 
-    ⚠️ 전원이 급단되면 마지막 프레임이 잘린다 — `.ulg` 와 같은 성질이다
-       (PROCEDURE "꼬리 잘림은 손상이 아니다"). 그 앞까지 읽고 조용히 끝낸다.
+    🔴 레코드가 MAVLink 프레임 하나라고 믿지 마라 (2026-11-06). 브리지(USB·GPS2 UART·LTE)는 시리얼을
+       임의 길이 조각으로 보내고 트래커는 받은 조각을 그대로 적는다 — 그 `_FC.tlog` 를 프레임 길이로
+       자르면 첫 레코드에서 동기를 잃어 0 프레임이 됐다. 그래서 다음 레코드는 다음 「시각」을 찾아 가른다.
+       재생(Player)은 파서 하나로 이어 읽으므로 조각이 프레임 중간에서 끊겨도 된다.
+
+    ⚠️ 전원이 급단되면 마지막 조각이 잘린다 — `.ulg` 와 같은 성질이다
+       (PROCEDURE "꼬리 잘림은 손상이 아니다"). 파서가 그 앞까지 읽는다.
     """
-    out = []
     with open(path, 'rb') as f:
         buf = f.read()
-    i, n = 0, len(buf)
-    while i + 8 <= n:
+    # 다음 레코드 = 후보 중 시각이 직전 이상 TLOG_GAP_US 이하인 첫 곳. 페이로드에서 우연히 맞을 확률은 무시할 만하다.
+    cand = _record_starts(buf)
+    out, i, n, k = [], 0, len(buf), 0
+    while i + 8 < n:
         t_us = int.from_bytes(buf[i:i + 8], 'big')
-        i += 8
-        if i >= n:
-            break
-        magic = buf[i]
-        if magic == 0xFD:                      # MAVLink v2
-            if i + 3 > n:
+        j = n
+        while k < len(cand) and cand[k] <= i + 8:
+            k += 1
+        m = k
+        while m < len(cand):
+            c = cand[m]
+            if c + 8 <= n and t_us <= int.from_bytes(buf[c:c + 8], 'big') <= t_us + TLOG_GAP_US:
+                j = c
                 break
-            plen = buf[i + 1]
-            incompat = buf[i + 2]
-            flen = 12 + plen + (13 if incompat & 0x01 else 0)
-        elif magic == 0xFE:                    # MAVLink v1
-            if i + 2 > n:
-                break
-            flen = 8 + buf[i + 1]
-        else:
-            break                              # 동기 상실 — 여기까지가 유효하다
-        if i + flen > n:
-            break
-        out.append((t_us, buf[i:i + flen]))
-        i += flen
+            m += 1
+        out.append((t_us, buf[i + 8:j]))
+        i = j
     return out
 
 
