@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-06 16:37 | `rim3` | LTE (SHADEX) | 미션 `02-hover-test` | 6개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-06 14:49~14:53 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **GPS2 = Pi5 MAVLink 포트** — `MAV_1_CONFIG` · `MAV_1_FLOW_CTRL` · `SER_GPS2_BAUD` | `0` → **`202`**(GPS2) / `2` → **`0`** / `460800` → **`921600`**. `MAV_1_MODE=2`(Onboard)·`RATE=0`·`FORWARD=0` 기본값 그대로 | 기체 탑재 Pi5 를 GPS2 에 3선(TX·RX·GND)으로 직결 — Pi 쪽 메인 링크 (서브는 USB). Pi 에서 10초 3,503개·BAD_DATA 0·UART 오류 0, Pi→FC 파라미터 읽기 3/3. 저장·재부팅 2회, 스냅샷 `params/px4_params_20261106-144804-pre-gps2mav.params` → `params/px4_params_20261106-145928-post-gps2mav.params` (그 밖의 차이는 FC 자동값 `CAL_BARO0_OFF`·`_HASH_CHECK`). 🔴 Pi 시리얼 콘솔이 켜져 있으면 FC 데이터를 SysRq 로 읽어 Pi 가 멈춘다 — Pi 쪽에서 껐다 ([pi/README.md](pi/README.md)) |
 | 2026-11-04 10:45 | `rim3` | 손으로 교체 + `rim3` USB 직결 (MAVFTP, 브리지 잠시 정지) | 🔴 **SD 카드 교체** (파라미터·펌웨어 변경 없음) | 32 GiB 카드 → **옛 7.5 GiB 카드**. 옛 카드는 32 GiB 카드 내용으로 먼저 맞췄다 — `dataman`(미션 6항목, 펜스·랠리 0)·`parameters_backup.bson` 덮어쓰기, `log/2026-10-12`·`2026-10-13` 추가, 잡파일 3개 삭제 | 사용자 지시. 교체 후 미션 6항목·파라미터 되읽기 일치. 아래 절 |
 | 2026-10-18 18:12 | `rim3` | USB (SHADEX) | 미션 `01-square-5pt` | 6개 → **6개**, 기수값(p4) `0` → **NaN(지정 안 함)** | 기수를 웨이포인트로 돌리려고. p4=0 이면 PX4 가 북쪽을 고정하고 `MPC_YAW_MODE=4`·풍향 정렬을 둘 다 건너뛴다(`FlightTaskAuto.cpp` 464·497) — 9/15 북쪽 기수의 실제 원인. SHADEX 업로드 기본을 NaN 으로 바꾼 뒤 재업로드, FC 수락·되읽기 일치(p4 NaN) |
