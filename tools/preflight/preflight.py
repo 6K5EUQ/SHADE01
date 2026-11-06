@@ -400,10 +400,10 @@ def gather(m, secs, verbose, on_progress=None):
             miss = [n for n in ALL_PARAMS if n not in params]
             for n in miss[:25]:
                 m.mav.param_request_read_send(tgt, tcomp, n.encode('ascii'), -1)
-            if mission['count'] is not None:
-                for i in range(mission['count']):
-                    if i not in mission['items']:
-                        m.mav.mission_request_int_send(tgt, tcomp, i, 0)
+            if mission['count'] is not None and not mission.get('acked'):
+                miss_i = [i for i in range(mission['count']) if i not in mission['items']]
+                if miss_i:                    # 한 번에 하나 — PX4 는 순서대로만 받는다
+                    m.mav.mission_request_int_send(tgt, tcomp, miss_i[0], 0)
 
         emit()
 
@@ -431,12 +431,29 @@ def _absorb(m, msg, t, tgt, tcomp, params, mission, tel, msgs):
     elif t == 'MISSION_COUNT':
         if mission['count'] is None:
             mission['count'] = msg.count
-            for i in range(msg.count):
-                m.mav.mission_request_int_send(tgt, tcomp, i, 0)
-                mission['requested'].add(i)
+            # 🔴 항목은 하나씩 순서대로 요청한다 (2026-11-06). 한꺼번에 조르면 PX4 가
+            #    「WPM: REJ. CMD: Req. WP was unexpected」(CRIT)을 내고 FC 경고가 NO GO 가 된다.
+            if msg.count:
+                m.mav.mission_request_int_send(tgt, tcomp, 0, 0)
+                mission['requested'].add(0)
+            else:
+                mission['acked'] = True
+                m.mav.mission_ack_send(tgt, tcomp, 0, 0)
 
     elif t in ('MISSION_ITEM_INT', 'MISSION_ITEM'):
         mission['items'][msg.seq] = msg
+        nxt = msg.seq + 1
+        if (mission['count'] is not None and nxt < mission['count'] and nxt not in mission['items']
+                and nxt not in mission['requested']):
+            mission['requested'].add(nxt)
+            m.mav.mission_request_int_send(tgt, tcomp, nxt, 0)
+        # 🔴 다 받았으면 MISSION_ACK 로 받기를 끝낸다 (2026-11-06). 안 보내면 PX4 가 몇 초 뒤
+        #    「Operation timeout」(CRIT)을 내고, 그 말이 다음 점검의 「FC 경고」를 NO GO 로 만든다.
+        #    ACK 는 다운로드 종료 신호일 뿐 FC 의 미션을 바꾸지 않는다.
+        if (mission['count'] is not None and len(mission['items']) == mission['count']
+                and not mission.get('acked')):
+            mission['acked'] = True
+            m.mav.mission_ack_send(tgt, tcomp, 0, 0)        # MAV_MISSION_ACCEPTED, 미션 타입
 
     elif t == 'STATUSTEXT':
         txt = msg.text.strip('\x00') if isinstance(msg.text, str) else str(msg.text)
