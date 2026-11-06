@@ -11,6 +11,7 @@
 | 동글 관리 | `http://192.168.0.1` (Pi 에서), 기본 계정 `admin`. **동글 Wi-Fi 는 꺼 뒀다** — 2.4 GHz 라 ELRS(2.4 GHz) 옆 |
 | 동글 드라이버 | 수신 16 KB 백포트 — [`rndis-agg/`](rndis-agg/README.md). 없으면 하향 ~90 KB/s |
 | FC 연결 | 메인 **GPS2 UART** — Pi 8(TX)→GPS2 3, Pi 10(RX)←GPS2 2, Pi 6 GND→GPS2 6. `/dev/ttyAMA0` **921600**. 서브 USB(`/dev/ttyACM0`) |
+| FC 브리지 | `shade-bridge` (system 서비스, [`shade-bridge.service`](shade-bridge.service)) — UART 메인, 5초 끊기면 USB, 30초마다 메인 복귀 확인. UDP `127.0.0.1:14550`(상행) → `127.0.0.1:14551`(읽기 전용) |
 | Python | `~/shade-venv` (pymavlink·pyserial) |
 | 저장소 | `~/SHADE01` — rim3 에서 `git push ssh://shade01@100.113.82.108/home/shade01/SHADE01 main` |
 
