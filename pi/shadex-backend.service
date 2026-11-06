@@ -10,6 +10,9 @@ Environment=SHADEX_ROLE=master
 Environment=SHADEX_MAV=udpout:100.113.82.108:14550
 Environment=SHADEX_FC_UDP=100.113.82.108:14550
 Environment=SHADEX_LTE=off
+# 로그 받기도 GPS2 UART 먼저, FC 가 안 보이면 USB. 받는 동안 브리지(system 서비스)를 세운다
+Environment=SHADEX_FC_DEVICES=/dev/ttyAMA0@921600,usb
+Environment="SHADEX_BRIDGE_CTL=sudo -n systemctl"
 EnvironmentFile=-%h/.config/shadex.env
 ExecStart=%h/SHADE01/.venv/bin/python %h/SHADE01/shadex/backend/server.py
 Restart=always

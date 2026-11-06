@@ -33,6 +33,21 @@ CONF = ROOT / 'web' / 'tools' / 'hosts.conf'
 QGCLOG = ROOT / 'tools' / 'qgclog'
 BRIDGE_UNIT = 'shade-bridge.service'
 FC_DEV = '/dev/serial/by-id/usb-Auterion*v6C*-if00'   # fcfetch 기본값과 같은 이 기체 FC
+# FC 에 붙는 경로, 우선순위 "경로@보레이트,…" ("usb" = 위 by-id). 기체 Pi5 는 "/dev/ttyAMA0@921600,usb" —
+# GPS2 UART 로 받고, UART 로 FC 가 안 보일 때만 USB (2026-11-06 사용자 결정).
+FC_DEVICES = os.environ.get('SHADEX_FC_DEVICES', 'usb')
+# 브리지 서비스를 다루는 명령. rim3 는 user 서비스, Pi5 는 system 서비스라 "sudo -n systemctl".
+BRIDGE_CTL = os.environ.get('SHADEX_BRIDGE_CTL', 'systemctl --user').split()
+
+
+def parse_devices(spec):
+    """'/dev/ttyAMA0@921600,usb' → [('/dev/ttyAMA0', 921600), (None, None)] — None 은 by-id 기본."""
+    out = []
+    for item in (spec or 'usb').split(','):
+        path, _, baud = item.strip().partition('@')
+        if path:
+            out.append((None, None) if path == 'usb' else (path, int(baud or 921600)))
+    return out or [(None, None)]
 KEEP_BADGES = ('flight', 'hover', 'misn', 'rtl')
 MIN_MB = 1.0
 CONF_KEYS = ('SERVER', 'SERVER_LOGS', 'SERVER_VENV', 'SERVER_REPO', 'PUBLIC_URL', 'FC_VENV',
@@ -81,6 +96,8 @@ class Transport:
         fv = os.path.expanduser(conf.get('FC_VENV') or '')
         venv = self.root / '.venv' / 'bin' / 'python'
         self.py = fv if fv and os.path.exists(fv) else (str(venv) if venv.exists() else sys.executable)
+        self.devs = parse_devices(FC_DEVICES)
+        self.dev = 0                  # 마지막으로 FC 가 보인 경로
 
     @staticmethod
     def _run(args, input=None, timeout=120):
@@ -92,13 +109,23 @@ class Transport:
 
     # FC — 읽기만
     def fc_present(self):
-        return bool(glob.glob(FC_DEV))
+        return any(os.path.exists(p) if p else glob.glob(FC_DEV) for p, _ in self.devs)
 
     def fc(self, *args, timeout=900):
-        return self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]), timeout=timeout)
+        """fcfetch·fclist 를 우선 경로로 돌린다. FC 에 아예 못 붙었으면(「err=」 없이 실패) 다음 경로로."""
+        order = [self.dev] + [i for i in range(len(self.devs)) if i != self.dev]
+        for i in order:
+            path, baud = self.devs[i]
+            dev = ['--device', path, '--baud', str(baud)] if path else []
+            rc, out = self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]) + dev, timeout=timeout)
+            if rc == 0 or 'err=' in out:
+                self.dev = i
+                return rc, out
+        return rc, out
 
     def port_holder(self):
-        rc, out = self._run(['bash', '-c', 'fuser %s 2>/dev/null' % FC_DEV], timeout=10)
+        paths = ' '.join(p if p else FC_DEV for p, _ in self.devs)
+        rc, out = self._run(['bash', '-c', 'fuser %s 2>/dev/null' % paths], timeout=10)
         return out.strip()
 
     def logcheck(self, path):
@@ -107,7 +134,7 @@ class Transport:
 
     # 브리지 (systemd --user)
     def bridge(self, verb):
-        rc, _ = self._run(['systemctl', '--user', verb, BRIDGE_UNIT], timeout=30)
+        rc, _ = self._run(BRIDGE_CTL + [verb, BRIDGE_UNIT], timeout=30)
         return rc == 0
 
     # 랩서버
