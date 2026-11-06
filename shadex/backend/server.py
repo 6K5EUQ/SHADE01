@@ -290,37 +290,46 @@ class LteProbe:
 
 
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
-_dongle = {'at': 0.0, 'v': None}
+_dongle = {'at': 0.0, 'v': {'rsrp': None}, 'busy': False, 'op': None}
+
+
+def _dongle_refresh(base, pw):
+    """동글 관리 화면에서 신호를 읽는다. 로그인이 5초 넘게 걸려 세션을 들고 있다가 풀렸을 때만 다시 한다."""
+    import base64
+    import http.cookiejar
+    hdr = {'Referer': base + '/index.html'}
+    q = base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=lte_rsrp,network_type,loginfo'
+    v = {'rsrp': None}
+    try:
+        for attempt in (0, 1):
+            if _dongle['op'] is None:
+                _dongle['op'] = urllib.request.build_opener(
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            op = _dongle['op']
+            with op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
+                d = json.loads(r.read())
+            if d.get('loginfo') == 'ok' or attempt:
+                break
+            op.open(urllib.request.Request(
+                base + '/goform/goform_set_cmd_process', headers=hdr,
+                data=('isTest=false&goformId=LOGIN&password=' + base64.b64encode(pw.encode()).decode()).encode()),
+                timeout=15).read()
+        rsrp = str(d.get('lte_rsrp', ''))
+        v = {'rsrp': int(rsrp) if rsrp.lstrip('-').isdigit() else None, 'net': d.get('network_type') or None}
+    except Exception:
+        _dongle['op'] = None
+    _dongle.update(at=time.monotonic(), v=v, busy=False)
 
 
 def dongle_status(base=DONGLE, pw=None, ttl=5.0):
-    """LTE 동글(LDW931-K, ZTE goform) 신호. {'rsrp': dBm 또는 None}. 5초 묵힌다.
-
-    관리 화면 로그인이 있어야 lte_rsrp 가 채워진다 — 비밀번호는 SHADEX_DONGLE_PW (기본 admin)."""
-    now = time.monotonic()
-    if _dongle['v'] is not None and now - _dongle['at'] < ttl:
-        return _dongle['v']
-    import base64
-    import http.cookiejar
-    pw = pw or os.environ.get('SHADEX_DONGLE_PW', 'admin')
-    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    hdr = {'Referer': base + '/index.html'}
-    v = {'rsrp': None}
-    try:
-        op.open(urllib.request.Request(
-            base + '/goform/goform_set_cmd_process', headers=hdr,
-            data=('isTest=false&goformId=LOGIN&password=' + base64.b64encode(pw.encode()).decode()).encode()),
-            timeout=3).read()
-        with op.open(urllib.request.Request(
-                base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=lte_rsrp,network_type',
-                headers=hdr), timeout=3) as r:
-            d = json.loads(r.read())
-        v = {'rsrp': int(d['lte_rsrp']) if str(d.get('lte_rsrp', '')).lstrip('-').isdigit() else None,
-             'net': d.get('network_type') or None}
-    except Exception:
-        pass
-    _dongle.update(at=now, v=v)
-    return v
+    """LTE 동글(LDW931-K, ZTE goform) 신호 {'rsrp': dBm 또는 None}. 마지막 값을 바로 돌려주고,
+    ttl 초가 지났으면 뒤에서 새로 읽는다 (관리 화면 로그인이 5초 넘게 걸린다).
+    비밀번호는 SHADEX_DONGLE_PW (기본 admin)."""
+    if not _dongle['busy'] and time.monotonic() - _dongle['at'] >= ttl:
+        _dongle['busy'] = True
+        threading.Thread(target=_dongle_refresh,
+                         args=(base, pw or os.environ.get('SHADEX_DONGLE_PW', 'admin')), daemon=True).start()
+    return _dongle['v']
 
 
 # ---------- 서버 ----------
