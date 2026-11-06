@@ -1,0 +1,7 @@
+#!/bin/sh
+# 동글 드라이버 시험 — /run/rndis-ok 가 없으면 원래 rndis_host 로 되돌린다
+[ -e /run/rndis-ok ] && exit 0
+rm -f /lib/modules/7.0.0-1020-raspi/updates/rndis_host.ko
+depmod -a
+rmmod rndis_host; modprobe rndis_host
+logger "rndis-agg: rolled back to stock rndis_host"

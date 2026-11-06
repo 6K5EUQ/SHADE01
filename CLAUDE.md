@@ -60,6 +60,7 @@ ku·gram 앱(remote)은 rim3 백엔드를 거쳐 **미션 업로드까지 똑같
 | [`missions/`](missions/README.md) | **미션 `.plan` 정본** — 번호로 관리. 올리는 법·금지 명령 |
 | [`config/SETTINGS.md`](config/SETTINGS.md) | 9/2 스냅샷의 출력 배치·RC 매핑 구조 — 값 인용 금지 |
 | [`gcs/ACCESS.md`](gcs/ACCESS.md) | PC 별 Tailscale 주소·계정·제약 |
+| [`pi/`](pi/README.md) | **기체 탑재 Pi5** — 접속·LTE 동글·동글 드라이버 수정(`rndis-agg/`) |
 | [`print3d/`](print3d/README.md) | **3D 프린터 출력 모형** — `web/model/striver.py` 형상을 출력용으로 가공 (준비 단계) |
 | [`flights/`](flights/) | 비행별 분석 — `.ulg` 가 사라져도 남는 정본 |
 
