@@ -1,0 +1,19 @@
+# 기체 Pi5 — SHADEX 백엔드 (master). ku 앱이 붙는 곳 · 미션·점검·세팅 API · 웹 중계 켜고 끄기.
+# 지상국 하트비트는 rim3 앱만 낸다 — 이 백엔드의 /api/alive 는 Pi 에 창이 없어 아무도 안 부른다.
+#   cp pi/shadex-backend.service ~/.config/systemd/user/ && systemctl --user enable --now shadex-backend
+[Unit]
+Description=SHADEX backend on the onboard Pi5 (master for ku, peers rim3·ku)
+After=network-online.target
+
+[Service]
+Environment=SHADEX_ROLE=master
+Environment=SHADEX_MAV=udpout:100.113.82.108:14550
+Environment=SHADEX_FC_UDP=100.113.82.108:14550
+Environment=SHADEX_LTE=off
+EnvironmentFile=-%h/.config/shadex.env
+ExecStart=%h/SHADE01/.venv/bin/python %h/SHADE01/shadex/backend/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

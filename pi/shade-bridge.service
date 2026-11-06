@@ -1,13 +1,15 @@
 # 기체 탑재 Pi5 — FC ↔ UDP 브리지. GPS2 UART(메인) → 끊기면 USB(예비), 메인이 돌아오면 되돌아간다.
 #   sudo install -m 644 pi/shade-bridge.service /etc/systemd/system/ && sudo systemctl enable --now shade-bridge
 [Unit]
-Description=SHADE01 FC bridge (GPS2 UART main, USB backup -> UDP 127.0.0.1:14550)
-After=network.target
+Description=SHADE01 FC bridge (GPS2 UART main, USB backup -> UDP <tailscale>:14550)
+After=network.target tailscaled.service
 
 [Service]
 User=shade01
 Environment=MAV_SERIALS=/dev/ttyAMA0@921600,usb
-Environment=MAV_BIND=127.0.0.1
+# Tailscale 주소에 연다 — rim3 링크 서비스(LTE 링크)만 상행을 보낼 수 있다. ku 는 백엔드를 거친다.
+Environment=MAV_BIND=100.113.82.108
+Environment=MAV_ALLOW=100.117.47.105
 ExecStart=/home/shade01/shade-venv/bin/python /home/shade01/SHADE01/shade-bridge/mav_bridge.py 127.0.0.1:14551
 Restart=always
 RestartSec=3

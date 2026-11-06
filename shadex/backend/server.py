@@ -35,8 +35,9 @@ ALIVE_TIMEOUT = 3.0
 # rim3 백엔드로 넘긴다 — 켜져 있는 동안에만 그 PC 가 rim3 에 묻는다(끄면 rim3 에서 나가는 것이 0).
 # 지도 타일·3D 모델은 그 PC 가, 로그 목록·재생은 웹(랩서버)이 준다 — rim3 업링크를 쓰지 않는다.
 MASTER_HOST = 'rim3'
-DEFAULT_MASTER = 'http://100.117.47.105:4500'                 # rim3 Tailscale
-DEFAULT_PEERS = ('100.99.120.110', '100.99.245.29')           # ku-dgs1, gram
+DEFAULT_MASTER = 'http://100.113.82.108:4500'                 # 기체 Pi5(shade01) Tailscale — ku 앱이 붙는다
+DEFAULT_PEERS = ('100.99.120.110', '100.117.47.105')          # ku-dgs1, rim3 (gram 은 뺐다 2026-11-06)
+DEFAULT_LTE = 'http://100.113.82.108:4500'                    # rim3 가 LTE 링크 품질을 묻는 곳 (Pi5 백엔드)
 DEFAULT_WEB = 'https://shade01.shade-signals.com'
 PEER_CACHE_S = 2.0                                            # 상태 칸(hb·share·push·link) 은 2초 묵혀 묻는다
 PEER_CACHED = ('/api/hb', '/api/share', '/api/push', '/api/linkctl', '/api/logs/sync')
@@ -224,6 +225,104 @@ def normalize_logs(items):
     return [r[2] for r in rows]
 
 
+# ---------- 링크 막대 ----------
+# 막대 5칸. 기준은 대략 — 막대는 「좋다/나빠진다」만 전하면 된다.
+def q_dbm(dbm, steps=(-70, -80, -90, -100)):
+    """수신 세기(dBm) → 1~5. ELRS remrssi 와 LTE RSRP 둘 다."""
+    if dbm is None:
+        return None
+    return 5 - sum(dbm < t for t in steps)
+
+
+def q_rtt(ms, steps=(250, 500, 1000, 2000)):
+    """왕복 지연(ms) → 1~5. LTE 는 도쿄 중계라 평소 120~250 ms."""
+    return None if ms is None else 5 - sum(ms >= t for t in steps)
+
+
+def link_bars(linkctl_state, lte):
+    """[{kind, q}] — 살아 있는 링크만, USB·LTE·ELRS 순. lte = LteProbe.state()."""
+    links = (linkctl_state or {}).get('links') or {}
+    out = []
+    for kind in ('USB', 'LTE', 'ELRS'):
+        st = links.get(kind)
+        if kind == 'LTE' and st is None and lte is not None:
+            st = {'up': lte.get('ok')}             # 링크 서비스가 없는 원격 앱 — 백엔드 왕복만 본다
+        if not st or not st.get('up'):
+            continue
+        if kind == 'USB':
+            q = 5
+        elif kind == 'ELRS':
+            q = q_dbm(st.get('dbm')) or 3
+        else:
+            qs = [x for x in (q_rtt((lte or {}).get('rtt')), q_dbm((lte or {}).get('rsrp'), (-80, -90, -100, -110)))
+                  if x is not None]
+            q = min(qs) if qs else 1
+        out.append({'kind': kind, 'q': q})
+    return out
+
+
+class LteProbe:
+    """Pi5 백엔드에 2초마다 /api/lte 를 묻는다 — 왕복 시간(ms)과 동글 신호(RSRP)."""
+
+    def __init__(self, url, period=2.0, timeout=3.0):
+        self.url = url.rstrip('/')
+        self.period, self.timeout = period, timeout
+        self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'at': None}
+
+    def once(self):
+        t0 = time.monotonic()
+        try:
+            req = urllib.request.Request(self.url + '/api/lte', headers={'X-SHADEX': '1'})
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                d = json.loads(r.read())
+            self._st = {'ok': True, 'rtt': round((time.monotonic() - t0) * 1000), 'rsrp': d.get('rsrp'),
+                        'at': time.time()}
+        except Exception:
+            self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'at': time.time()}
+
+    def state(self):
+        return dict(self._st)
+
+    def run(self, stop):
+        while not stop.is_set():
+            self.once()
+            stop.wait(self.period)
+
+
+DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
+_dongle = {'at': 0.0, 'v': None}
+
+
+def dongle_status(base=DONGLE, pw=None, ttl=5.0):
+    """LTE 동글(LDW931-K, ZTE goform) 신호. {'rsrp': dBm 또는 None}. 5초 묵힌다.
+
+    관리 화면 로그인이 있어야 lte_rsrp 가 채워진다 — 비밀번호는 SHADEX_DONGLE_PW (기본 admin)."""
+    now = time.monotonic()
+    if _dongle['v'] is not None and now - _dongle['at'] < ttl:
+        return _dongle['v']
+    import base64
+    import http.cookiejar
+    pw = pw or os.environ.get('SHADEX_DONGLE_PW', 'admin')
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    hdr = {'Referer': base + '/index.html'}
+    v = {'rsrp': None}
+    try:
+        op.open(urllib.request.Request(
+            base + '/goform/goform_set_cmd_process', headers=hdr,
+            data=('isTest=false&goformId=LOGIN&password=' + base64.b64encode(pw.encode()).decode()).encode()),
+            timeout=3).read()
+        with op.open(urllib.request.Request(
+                base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=lte_rsrp,network_type',
+                headers=hdr), timeout=3) as r:
+            d = json.loads(r.read())
+        v = {'rsrp': int(d['lte_rsrp']) if str(d.get('lte_rsrp', '')).lstrip('-').isdigit() else None,
+             'net': d.get('network_type') or None}
+    except Exception:
+        pass
+    _dongle.update(at=now, v=v)
+    return v
+
+
 # ---------- 서버 ----------
 
 class Ctx:
@@ -231,9 +330,11 @@ class Ctx:
                  hb_send=None, rtl_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
-                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB):
+                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None):
         # role: master = rim3 (FC 와 붙는다) · remote = ku·gram (화면은 같고 /api 는 rim3 로 넘긴다)
         self.role = role
+        self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
+        self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
         self.master = master.rstrip('/')
         self.peers = set(peers)
         self.web = web.rstrip('/')
@@ -348,6 +449,23 @@ def make_handler(ctx, peer=False):
                     pass
             self._send(code, data)
 
+        def _via(self, base, path, body=None):
+            """다른 SHADEX 백엔드(Pi5)에 같은 요청을 넘긴다 — 웹 중계는 Pi5 가 한다."""
+            try:
+                code, data, ct = self._upstream(base, path, 'POST' if body is not None else 'GET', body,
+                                                {'X-SHADEX': '1'}, timeout=15)
+            except Exception:
+                return self._send(503, {'error': 'Pi unavailable'})
+            return self._send(code, data, ct)
+
+        def _links(self):
+            try:
+                with urllib.request.urlopen(ctx.linkctl + '/state', timeout=2) as r:
+                    st = json.loads(r.read())
+            except Exception:
+                st = None
+            return self._send(200, {'links': link_bars(st, ctx.lte.state() if ctx.lte else None)})
+
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
             if r is None:
@@ -448,6 +566,8 @@ def make_handler(ctx, peer=False):
                 return self._send(200, {'ok': True})   # 이 창의 alive 는 어디로도 안 간다 — 하트비트는 rim3 창만
             if p == '/api/role':
                 return self._send(200, {'role': ctx.role, 'master': ctx.master})
+            if p == '/api/links':
+                return self._send(200, {'links': link_bars(None, ctx.lte.state() if ctx.lte else None)})
             try:
                 if p == '/api/logs' or p.startswith('/api/playback/'):
                     code, data, ct = self._upstream(ctx.web, pathq, extra={'User-Agent': 'Mozilla/5.0 (SHADEX)'}, timeout=120)
@@ -542,6 +662,8 @@ def make_handler(ctx, peer=False):
             if p == '/api/role':
                 return self._send(200, {'role': ctx.role})
             if p == '/api/share':
+                if ctx.share_via:
+                    return self._via(ctx.share_via, '/api/share')
                 try:
                     return self._send(200, {'on': share_status(ctx.run)})
                 except Exception as e:
@@ -566,6 +688,10 @@ def make_handler(ctx, peer=False):
                 return self._send(*ctx.mission.load_mission(name))
             if p == '/api/linkctl':
                 return self._linkctl()
+            if p == '/api/links':
+                return self._links()
+            if p == '/api/lte':
+                return self._send(200, dongle_status())
             if p == '/api/push':
                 return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
@@ -614,8 +740,8 @@ def make_handler(ctx, peer=False):
                 return self._send(*ctx.mission.save_mission(d.get('name'), d['items'], d.get('default_alt')))
             if u.path == '/api/linkctl':
                 d = self._json()
-                if d is None or d.get('mode') not in ('auto', 'USB', 'ELRS'):
-                    return self._send(400, {'error': 'need {"mode":"auto|USB|ELRS"}'})
+                if d is None or d.get('mode') not in ('auto', 'USB', 'LTE', 'ELRS'):
+                    return self._send(400, {'error': 'need {"mode":"auto|USB|LTE|ELRS"}'})
                 return self._linkctl(json.dumps({'mode': d['mode']}).encode())
             if u.path == '/api/rtl':
                 self._body()
@@ -628,6 +754,8 @@ def make_handler(ctx, peer=False):
                     on = bool(json.loads(self._body() or b'{}')['on'])
                 except (ValueError, KeyError, TypeError):
                     return self._send(400, {'error': 'need {"on":bool}'})
+                if ctx.share_via:
+                    return self._via(ctx.share_via, '/api/share', json.dumps({'on': on}).encode())
                 try:
                     return self._send(200, {'on': share_set(on, ctx.run)})
                 except Exception as e:
@@ -700,6 +828,10 @@ def main():
     ap.add_argument('--cache', default=str(DEFAULT_CACHE))
     ap.add_argument('--tracker', default=os.environ.get('SHADEX_TRACKER', 'http://127.0.0.1:4400'))
     ap.add_argument('--hb-port', type=int, default=14561)
+    # 하트비트·RTL 을 보낼 곳. rim3 는 shadex-link 상행(127.0.0.1:14561), Pi5 는 자기 브리지(<tailscale>:14550)
+    ap.add_argument('--fc-udp', default=os.environ.get('SHADEX_FC_UDP', ''))
+    ap.add_argument('--lte', default=os.environ.get('SHADEX_LTE', DEFAULT_LTE),
+                    help="LTE 링크 품질을 물을 Pi5 백엔드. 'off' 면 안 묻는다 (원격 앱은 master 를 묻는다)")
     ap.add_argument('--linkctl', default='http://127.0.0.1:4590')
     # rim3 면 master, 아니면 remote. SHADEX_ROLE 로 덮는다.
     ap.add_argument('--role', choices=('master', 'remote'),
@@ -709,11 +841,19 @@ def main():
     ap.add_argument('--web', default=os.environ.get('SHADEX_WEB', DEFAULT_WEB))
     a = ap.parse_args()
     master = a.role == 'master'
+    fc_host, _, fc_port = a.fc_udp.rpartition(':') if a.fc_udp else ('127.0.0.1', '', str(a.hb_port))
+    fc_port = int(fc_port)
+    lte_url = a.master if not master else (None if a.lte == 'off' else a.lte)
+    probe = LteProbe(lte_url) if lte_url else None
     ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl, role=a.role, master=a.master,
-              peers=[x for x in a.peers.split(',') if x], web=a.web,
-              hb_send=udp_gcs_sender('127.0.0.1', a.hb_port) if master else None,
-              rtl_send=udp_rtl_sender('127.0.0.1', a.hb_port) if master else None)
+              peers=[x for x in a.peers.split(',') if x], web=a.web, lte=probe,
+              hb_send=udp_gcs_sender(fc_host, fc_port) if master else None,
+              rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None)
+    # 🔴 웹 중계는 기체 Pi5 가 한다 (2026-11-06) — rim3 의 「공유」 버튼은 Pi5 의 shade-livepush 를 켜고 끈다
+    ctx.share_via = os.environ.get('SHADEX_SHARE_VIA', lte_url if master else '') or None
     stop = threading.Event()
+    if probe:
+        threading.Thread(target=probe.run, args=(stop,), daemon=True).start()
     if master:                     # 🔴 지상국 하트비트는 rim3 만
         threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
         ip = tailscale_ip()

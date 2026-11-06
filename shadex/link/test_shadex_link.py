@@ -485,10 +485,11 @@ class TestMavLive(unittest.TestCase):
         self.assertEqual(k(('10.0.0.1', 14550)), 'ELRS')
         self.assertEqual(k(('127.0.0.1', 1)), 'USB')
         self.assertIsNone(k(None, 14552))
+        self.assertEqual(k(('127.0.0.1', 40000), 14553), 'LTE')
 
     def test_usb_priority(self):
         # 2026-10-16 사용자 결정 — 둘 다 살아 있으면 USB (링크 서비스 auto 와 같다)
-        self.assertEqual(self.ml.LINK_PRIORITY, ('USB', 'ELRS'))
+        self.assertEqual(self.ml.LINK_PRIORITY, ('USB', 'LTE', 'ELRS'))
         st = self.ml.State()
         st.touch(('10.0.0.1', 14555), 1, 'ELRS')
         st.touch(('127.0.0.1', 14550), 1, 'USB')

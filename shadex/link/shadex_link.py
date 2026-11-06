@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""shadex-link — 링크 서비스. 기체 링크(USB·ELRS·Pi)와 로컬 소비자(트래커·SHADEX·QGC)를 잇는다.
+"""shadex-link — 링크 서비스. 기체 링크(USB·LTE·ELRS)와 로컬 소비자(트래커·SHADEX·QGC)를 잇는다.
 
 설계 정본은 shadex/DESIGN.md 「1. shadex-link」 절이다.
 
     USB  브리지 127.0.0.1:14550 ──┐                ┌─► 트래커 127.0.0.1:14552 (ELRS 만 — USB 는 브리지가 14551 로 직접 준다)
     ELRS 백팩 10.0.0.1 (AP 붙을 때) ───┼─ shadex-link ──┼─► SHADEX 127.0.0.1:14560 ◄─ 상행 127.0.0.1:14561
-    Pi   (자리만, 기본 꺼짐) ──────────┘                └─► QGC    127.0.0.1:14570 ◄─ 상행 127.0.0.1:14571
+    LTE  기체 Pi5 브리지 (Tailscale) ───┘                └─► QGC    127.0.0.1:14570 ◄─ 상행 127.0.0.1:14571
+         LTE 하행은 트래커 127.0.0.1:14553 으로 따로 넘긴다 (트래커가 경로를 가른다)
 
 🔴 이 서비스는 GCS 하트비트를 스스로 보내지 않는다. GCS 하트비트는 SHADEX 앱만 보낸다
    (앱이 꺼지면 아무도 안 보내서, 비행 중이면 COM_DL_LOSS_T 뒤 RTL — 의도된 동작).
@@ -53,7 +54,9 @@ ALIVE_SEC = 3.0         # 링크 「살아 있음」 — 이 안에 그 링크�
 FALLBACK_SEC = 5.0      # 고정한 링크가 이만큼 끊기면 다른 링크로 넘어간다 (살아나면 되돌아온다)
 DROP_LOG_SEC = 5.0      # 링크가 없어 버린 명령의 로그 간격
 
-MODES = ('auto', 'USB', 'ELRS')
+MODES = ('auto', 'USB', 'LTE', 'ELRS')
+# 자동 선택 순서 — 유선, 그다음 LTE(대역 넓고 촘촘), 마지막 ELRS. 트래커 LINK_PRIORITY 와 같게.
+AUTO_ORDER = ('USB', 'LTE', 'ELRS')
 MSG_HEARTBEAT = MAV.MAVLINK_MSG_ID_HEARTBEAT
 MSG_COMMAND_LONG = MAV.MAVLINK_MSG_ID_COMMAND_LONG
 
@@ -206,10 +209,11 @@ class UdpOutLink(Link):
 
 
 class PiLink(UdpOutLink):
-    """Pi 컴패니언(GPS2 UART → UDP). 1차 범위 밖 — 자리만 있고 기본 꺼짐 (--pi 로 켠다)."""
+    """기체 탑재 Pi5 브리지 — LTE·Tailscale 너머. 하행은 트래커의 LTE 자리(tracker_lte)로 간다."""
+    consumers = ('tracker_lte', 'app', 'qgc')
 
     def __init__(self, dest, bind=('', 0)):
-        super().__init__('Pi', dest, bind)
+        super().__init__('LTE', dest, bind)
 
 
 class ElrsLink(Link):
@@ -230,6 +234,16 @@ class ElrsLink(Link):
         self.cur = None
         self.last_watch = -1e9
         self.warned_bind = None
+        self.dbm = None                  # RADIO_STATUS remrssi → 기체 쪽 수신 세기(dBm). 링크 막대용
+        self._p = None
+
+    def note(self, data):
+        """하행에서 RADIO_STATUS 만 본다 (백팩 하행은 ~1 KB/s 라 파싱해도 싸다)."""
+        if self._p is None:
+            self._p = _parser()
+        for m, _ in frames(self._p, data):
+            if m is not None and m.get_type() == 'RADIO_STATUS' and 0 < m.remrssi < 200:
+                self.dbm = -int(m.remrssi)
 
     def watch(self):
         """AP 상태를 본다. HTTP 조회가 3초 걸릴 수 있어 주 루프 밖(스레드)에서 부른다."""
@@ -255,6 +269,7 @@ class ElrsLink(Link):
             self.cur = None
             self.dest = None
             self.last_rx = None
+            self.dbm = None
         if want is None:
             return
         addr, listen, send = want
@@ -387,7 +402,7 @@ class Service:
         now = self.clock() if now is None else now
         mode = self.mode
         if mode == 'auto':
-            for kind in ('USB', 'ELRS'):
+            for kind in AUTO_ORDER:
                 link = self._link(kind)
                 if self._alive(link, now):
                     return link
@@ -399,7 +414,7 @@ class Service:
         # 고정 링크가 다시 살아나면 위에서 바로 그것을 고른다 (모드는 그대로 고정).
         last = link.last_rx if link is not None and link.last_rx is not None else self.t0
         if now - last >= FALLBACK_SEC:
-            for kind in ('USB', 'ELRS'):
+            for kind in AUTO_ORDER:
                 other = self._link(kind)
                 if other is not link and self._alive(other, now):
                     return other
@@ -415,11 +430,15 @@ class Service:
     def state(self):
         now = self.clock()
         links = {}
-        for kind in ('USB', 'ELRS'):
+        for kind in AUTO_ORDER:
             link = self._link(kind)
-            t = link.last_rx if link is not None and link.active else None
+            if link is None:
+                continue                 # 꺼 둔 링크(--pi off 등)는 상태에 안 낸다
+            t = link.last_rx if link.active else None
             links[kind] = {'up': self._alive(link, now),
                            'age': None if t is None else round(now - t, 1)}
+            if kind == 'ELRS' and link.dbm is not None:
+                links[kind]['dbm'] = link.dbm
         sel = self.selected(now)
         fb = self.mode != 'auto' and sel is not None and sel.kind != self.mode
         return {'mode': self.mode, 'active': sel.kind if sel else None, 'fallback': fb, 'links': links}
@@ -437,6 +456,8 @@ class Service:
     def _downlink(self, link, data):
         self.stats['down'] += 1
         link.last_rx = self.clock()
+        if link.kind == 'ELRS':
+            link.note(data)
         for name in link.consumers:
             self._to_consumer(name, data)
         if self.lock.held():
@@ -587,11 +608,13 @@ def main(argv=None):
     ap.add_argument('--elrs', default=env('SHADEX_LINK_ELRS', 'on'), choices=('on', 'off'))
     ap.add_argument('--backpack', default=env('SHADEX_LINK_BACKPACK', '10.0.0.1'))
     ap.add_argument('--pi', default=env('SHADEX_LINK_PI', 'off'),
-                    help="Pi 컴패니언 주소. 기본 'off' (1차 범위 밖)")
+                    help="기체 Pi5 브리지 주소 (LTE). 'off' 면 끈다")
     ap.add_argument('--wake', default=env('SHADEX_LINK_WAKE', 'heartbeat-generic'),
                     choices=WAKE_MODES)
     ap.add_argument('--tracker', default=env('SHADEX_LINK_TRACKER', '127.0.0.1:14552'),
                     help='ELRS 하행을 넘길 트래커')
+    ap.add_argument('--tracker-lte', default=env('SHADEX_LINK_TRACKER_LTE', '127.0.0.1:14553'),
+                    help='LTE 하행을 넘길 트래커 자리')
     ap.add_argument('--app', default=env('SHADEX_LINK_APP', '127.0.0.1:14560'))
     ap.add_argument('--app-in', default=env('SHADEX_LINK_APP_IN', '127.0.0.1:14561'))
     ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', '127.0.0.1:14570'))
@@ -616,7 +639,7 @@ def main(argv=None):
         log('링크 ELRS — 백팩 %s AP 를 %.0f초마다 본다' % (a.backpack, WATCH_SEC))
 
     consumers = {k: hostport(v) for k, v in
-                 (('tracker', a.tracker), ('app', a.app), ('qgc', a.qgc))}
+                 (('tracker', a.tracker), ('tracker_lte', a.tracker_lte), ('app', a.app), ('qgc', a.qgc))}
     clients = {k: hostport(v) for k, v in (('app', a.app_in), ('qgc', a.qgc_in))}
     clients = {k: v for k, v in clients.items() if v}
 

@@ -94,7 +94,9 @@ LINK_TIMEOUT = 3.0
 #
 #    백팩 대역폭 실측 (2026-09-11, FC_CHANGELOG): 설정 Hz 의 **94%** 도착,
 #    `BAD_DATA` 0, 자세 9.4Hz.
-LINK_PRIORITY = ('USB', 'ELRS')
+LINK_PRIORITY = ('USB', 'LTE', 'ELRS')
+# 🔴 LTE(기체 Pi5 → Tailscale)는 USB 다음이다 (2026-11-06 사용자 결정). 비행 중엔 ELRS·LTE 가
+#    둘 다 들어오는데 LTE 가 촘촘하므로 LTE 를 보여 주고, 끊기면 ELRS 가 이어받는다.
 
 # 우선 경로가 이만큼 조용하면 아래 경로로 넘긴다. LINK_TIMEOUT 보다 짧게 잡는다
 # — 링크가 죽었다고 화면에 뜨기 **전에** 살아 있는 쪽으로 갈아타야, 갈아타는
@@ -995,6 +997,8 @@ class State:
 
 # 이 로컬 포트로 받은 것은 ELRS 다 — shadex-link 가 백팩 하행을 여기로 넘긴다.
 ELRS_PORTS = {int(p) for p in os.environ.get('LIVE_ELRS_PORTS', '14552').split(',') if p.strip()}
+# 이 로컬 포트로 받은 것은 LTE 다 — shadex-link 가 Pi5 브리지 하행을 여기로 넘긴다.
+LTE_PORTS = {int(p) for p in os.environ.get('LIVE_LTE_PORTS', '14553').split(',') if p.strip()}
 # 받을 송신자 IP (쉼표). 비우면 누구에게서나. ku·gram 의 보기 전용 트래커는 rim3 하나만 받는다 —
 # 다른 기기가 가짜 텔레메트리를 밀어 넣지 못하게 (2026-10-16).
 ALLOW_SRC = {x.strip() for x in os.environ.get('LIVE_ALLOW_SRC', '').split(',') if x.strip()}
@@ -1018,6 +1022,8 @@ def _link_kind(src, port=None):
         return None
     if port in ELRS_PORTS:
         return 'ELRS'
+    if port in LTE_PORTS:
+        return 'LTE'
     ip = src[0]
     return 'ELRS' if ip.startswith('10.0.0.') else 'USB'
 

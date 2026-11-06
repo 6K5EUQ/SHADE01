@@ -1730,7 +1730,7 @@ function render() {
   txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
   $('stSat').className = 'st ' + (d.fix != null && d.fix < 3 ? 'bad' : lvl(d.sats, 8, 5));
   if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'ELRS'/'LOG'). 앱은 appRender 가 링크를 고른다
-    const lk = S.live && (S.link === 'USB' || S.link === 'ELRS') ? S.link : null;
+    const lk = S.live && (S.link === 'USB' || S.link === 'LTE' || S.link === 'ELRS') ? S.link : null;
     $('linkSt').classList.toggle('off', !lk);
     $('linkUse').setAttribute('href', lk === 'USB' ? '#i-usb' : '#i-wifi');
   }
@@ -2026,7 +2026,7 @@ function misTable() {
 
 // ── SHADEX 앱 모드 전용 — 미션 편집·공유·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
 const LINK = { mode: 'auto', active: null, links: null };
-const APP_ST = { share: false, push: 0, n: 0, seen: false };
+const APP_ST = { share: false, push: 0, n: 0, seen: false, links: null };   // links: [{kind, q}] 살아 있는 링크와 막대 수
 // 🔴 X-SHADEX — 백엔드는 이 헤더 없는 쓰기를 거부한다 (남의 웹페이지가 보내는 요청 차단)
 const misApi = async (path, body) => {
   const h = { 'X-SHADEX': '1' };
@@ -2090,7 +2090,16 @@ function appInit() {
 #linkMenu[hidden] { display: none; }
 #linkMenu a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; color: var(--ink); cursor: pointer; }
 #linkMenu a:hover { background: #f0f2f6; }
-#linkMenu a.on { color: var(--acc); }`;
+#linkMenu a.on { color: var(--acc); }
+#linkSt > svg.i { display: none; }
+#linkBars { display: flex; align-items: center; gap: 14px; }
+#linkBars:empty::before { content: '—'; color: var(--muted); }
+.lk { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.lk.q1 { color: var(--bad); } .lk.q2 { color: var(--warn); }
+.sig { display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+.sig i { width: 3px; background: var(--line); border-radius: 1px; }
+.sig i:nth-child(1) { height: 4px; } .sig i:nth-child(2) { height: 6.5px; } .sig i:nth-child(3) { height: 9px; } .sig i:nth-child(4) { height: 11.5px; } .sig i:nth-child(5) { height: 14px; }
+.sig i.on { background: currentColor; }`;
   document.head.append(st);
 
   $('linkSt').insertAdjacentHTML('beforebegin',
@@ -2098,7 +2107,8 @@ function appInit() {
     '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
   document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b>LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
-    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="ELRS">WiFi<span></span></a></div>');
+    '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="LTE">LTE<span></span></a><a data-m="ELRS">ELRS<span></span></a></div>');
+  $('linkSt').insertAdjacentHTML('afterbegin', '<span id="linkBars"></span>');
   $('linkSt').addEventListener('click', async (e) => {
     const a = e.target.closest('#linkMenu a');
     if (!a) { $('linkMenu').hidden = !$('linkMenu').hidden; return; }
@@ -2450,6 +2460,7 @@ async function appPoll() {
     try { const r = await misApi('/api/share'); if (typeof r.j.on === 'boolean') APP_ST.share = r.j.on; } catch { /* 다음 주기 */ }
     try { APP_ST.push = (await misApi('/api/push')).j.pending || 0; } catch { /* 다음 주기 */ }
   }
+  try { const r = await misApi('/api/links'); APP_ST.links = Array.isArray(r.j.links) ? r.j.links : null; } catch { APP_ST.links = null; }
   appRender();
 }
 
@@ -2465,7 +2476,9 @@ function appRender() {
   if (!lost && !$('lost').hidden) rtlReset();
   $('lost').hidden = !lost;
   $('linkSt').classList.toggle('off', !LINK.active);
-  $('linkUse').setAttribute('href', (LINK.active || LINK.mode) === 'USB' ? '#i-usb' : '#i-wifi');
+  // 살아 있는 링크마다 이름 + 막대 5칸 (2칸 주황, 1칸 빨강)
+  html('linkBars', (APP_ST.links || []).map((l) =>
+    `<span class="lk${l.q <= 2 ? ' q' + l.q : ''}">${esc(l.kind)}<span class="sig">${[1, 2, 3, 4, 5].map((i) => `<i${i <= l.q ? ' class="on"' : ''}></i>`).join('')}</span></span>`).join(''));
   for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }
   misUpState();
 }

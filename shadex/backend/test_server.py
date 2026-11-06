@@ -460,3 +460,14 @@ def test_logs_filled_from_web(env):
     rows = {r['name']: r for r in json.loads(get(env.base + '/api/logs')[1])}
     assert rows['a.ulg']['badge'] == 'flight' and rows['a.ulg']['alt_max'] == 12.3
     assert 'badge' not in rows['b.ulg']
+
+
+def test_link_bars():
+    st = {'links': {'USB': {'up': False}, 'LTE': {'up': True}, 'ELRS': {'up': True, 'dbm': -85}}}
+    lte = {'ok': True, 'rtt': 180, 'rsrp': -95}
+    assert S.link_bars(st, lte) == [{'kind': 'LTE', 'q': 3}, {'kind': 'ELRS', 'q': 3}]
+    st['links']['USB']['up'] = True
+    assert S.link_bars(st, {'ok': True, 'rtt': 2500, 'rsrp': -70})[:2] == [{'kind': 'USB', 'q': 5}, {'kind': 'LTE', 'q': 1}]
+    assert S.link_bars(None, {'ok': True, 'rtt': 100, 'rsrp': None}) == [{'kind': 'LTE', 'q': 5}]   # 원격 앱
+    assert S.link_bars(None, {'ok': False}) == []
+    assert (S.q_dbm(-60), S.q_dbm(-75), S.q_dbm(-105), S.q_dbm(None)) == (5, 4, 1, None)

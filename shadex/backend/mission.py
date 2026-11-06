@@ -185,7 +185,7 @@ class MissionService:
         except Exception:
             k = None
         # 트래커가 모르면 'link' — 링크 서비스는 어느 링크로 갔는지 알려 주지 않는다.
-        return k if k in ('USB', 'ELRS', 'Pi') else 'link'
+        return k if k in ('USB', 'LTE', 'ELRS') else 'link'
 
     def _dl(self, m):
         return ml.download(m, self.item_timeout, self.retries, log=ml._quiet)
