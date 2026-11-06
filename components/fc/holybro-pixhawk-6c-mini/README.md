@@ -96,7 +96,7 @@
 |---|---|---|---|
 | **Telem1** | UART7 | RP4TD-M 수신기 (MAVLink) | `MAV_0_CONFIG=101` |
 | Telem2 | UART5 | 🔴 **사망** (2026-10-12·10-14 시험) — 사용 불가 | `MAV_1_CONFIG=0` |
-| GPS2 | UART8 | 비어 있음 — 포트 정상 (2026-10-14) | `GPS_2_CONFIG=0` |
+| GPS2 | UART8 | **Pi5 MAVLink** (3선, 2026-11-06) | `MAV_1_CONFIG=202`, `SER_GPS2_BAUD=921600`, `MAV_1_FLOW_CTRL=0` |
 
 ## 커스텀 펌웨어 (PX4 v1.17.0 · `37e76b278a`)
 

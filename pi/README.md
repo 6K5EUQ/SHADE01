@@ -10,7 +10,7 @@
 | 인터넷 | **LTE 동글** LDW931-K (KT) → USB `enx344b50000000`, DHCP `192.168.0.100`, 설정 없이 뜬다 |
 | 동글 관리 | `http://192.168.0.1` (Pi 에서), 기본 계정 `admin`. **동글 Wi-Fi 는 꺼 뒀다** — 2.4 GHz 라 ELRS(2.4 GHz) 옆 |
 | 동글 드라이버 | 수신 16 KB 백포트 — [`rndis-agg/`](rndis-agg/README.md). 없으면 하향 ~90 KB/s |
-| FC 연결 | 메인 GPS2 UART(`/dev/ttyAMA0`, GPIO14/15) · 서브 USB(`/dev/ttyACM0`) — 구축 중 |
+| FC 연결 | 메인 **GPS2 UART** — Pi 8(TX)→GPS2 3, Pi 10(RX)←GPS2 2, Pi 6 GND→GPS2 6. `/dev/ttyAMA0` **921600**. 서브 USB(`/dev/ttyACM0`) |
 | Python | `~/shade-venv` (pymavlink·pyserial) |
 | 저장소 | `~/SHADE01` — rim3 에서 `git push ssh://shade01@100.113.82.108/home/shade01/SHADE01 main` |
 
@@ -18,3 +18,6 @@
 - 와이파이(`wlan0`)는 netplan 에 `eduroam`·`iptimE` 만 있다. 그 둘이 없는 곳에서는 꺼진 채 검색만 한다.
   `iw` 가 없다 — 검색은 `sudo wpa_cli -i wlan0 scan` → `scan_results`.
 - `~/SHADE_APP`·`shade-cam` 서비스(카메라)는 따로 있다.
+- 🔴 **`ttyAMA0` 에 시리얼 콘솔을 걸지 마라.** 켜져 있으면 FC 의 921600 데이터를 break·SysRq 로 읽어 Pi 가 멈춘다
+  (2026-11-06 실제로 멈췄다). 꺼 둔 곳: `/boot/firmware/current/cmdline.txt`·`old/cmdline.txt` 에서 `console=serial0,115200`
+  제거, `serial-getty@ttyAMA0` mask, `/etc/sysctl.d/90-no-sysrq.conf`(`kernel.sysrq=0`). 커널을 올린 뒤 cmdline 에 콘솔이 돌아왔는지 본다.
