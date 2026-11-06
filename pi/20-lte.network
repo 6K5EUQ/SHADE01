@@ -1,0 +1,9 @@
+# LTE 동글(enx*) 경로를 와이파이(metric 600)보다 앞에 둔다. /etc/systemd/network/ 에 둔다.
+[Match]
+Name=enx*
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+RouteMetric=100

@@ -1,0 +1,14 @@
+# 기체 탑재 Pi5 — LTE 우선, LTE 가 5초 넘게 끊기면 와이파이.
+#   sudo install -m 755 pi/lte-failover.sh /usr/local/sbin/ && sudo install -m 644 pi/lte-failover.service /etc/systemd/system/
+#   sudo systemctl enable --now lte-failover
+[Unit]
+Description=SHADE01 LTE first, wifi only when LTE is down 5s+
+After=network.target
+
+[Service]
+ExecStart=/usr/local/sbin/lte-failover.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
