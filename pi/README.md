@@ -13,6 +13,7 @@
 | 동글 드라이버 | 수신 16 KB 백포트 — [`rndis-agg/`](rndis-agg/README.md). 없으면 하향 ~90 KB/s |
 | FC 연결 | 메인 **GPS2 UART** — Pi 8(TX)→GPS2 3, Pi 10(RX)←GPS2 2, Pi 6 GND→GPS2 6. `/dev/ttyAMA0` **921600**. 서브 USB(`/dev/ttyACM0`) |
 | FC 브리지 | `shade-bridge` (system 서비스, [`shade-bridge.service`](shade-bridge.service)) — UART 메인, 5초 끊기면 USB, 30초마다 메인 복귀 확인. UDP `127.0.0.1:14550`(상행) → `127.0.0.1:14551`(읽기 전용) |
+| 상태 기록 | [`ups-log`](ups-log.py) (system 서비스) — 1초마다 UPS 전압·잔량·외부 전원(GPIO6)·CPU 온도/사용률·RAM → `/var/log/shade-ups/YYYY-MM-DD.csv`, 지난 날은 gz, 7일 뒤 삭제. 잔량은 칩 추정이 틀어질 때가 있어 판단은 전압으로 |
 | Python | `~/shade-venv` (pymavlink·pyserial) |
 | 저장소 | `~/SHADE01` — rim3 에서 `git push ssh://shade01@100.113.82.108/home/shade01/SHADE01 main` |
 
