@@ -14,6 +14,8 @@ UDP 로 중계하고, 반대 방향도 그대로 흘린다.
     MAV_SERIAL   시리얼 포트 (기본 이 기체 FC 의 by-id 링크 — FC USB 직결)
     MAV_BAUD     보레이트   (기본 921600)
     MAV_UDP_PORT UDP 리슨 포트 (기본 14550)
+    MAV_SERIALS  우선순위 목록 "경로@보레이트,…" — 앞이 메인, 뒤가 예비. "usb" 는 이 기체 FC 의 by-id 링크.
+                 주면 MAV_SERIAL·MAV_BAUD 는 안 쓴다. 기체 탑재 Pi5: /dev/ttyAMA0@921600,usb
 
 pyserial 외에는 의존성이 없다. mavlink-router / MAVProxy / pymavlink 를 쓰지
 않는 이유는 프레임을 해석할 필요가 없기 때문이다 — 바이트를 그대로 옮긴다.
@@ -34,6 +36,22 @@ import fcport                                              # noqa: E402
 
 SERIAL_PORT = os.environ.get("MAV_SERIAL") or fcport.BY_ID   # 글롭이면 열 때마다 찾는다
 BAUD = int(os.environ.get("MAV_BAUD", "921600"))
+
+
+def parse_serials(spec):
+    """'/dev/ttyAMA0@921600,usb' → [('/dev/ttyAMA0', 921600), (fcport.BY_ID, BAUD)]."""
+    out = []
+    for item in (spec or "").split(","):
+        path, _, baud = item.strip().partition("@")
+        if path:
+            out.append((fcport.BY_ID if path == "usb" else path, int(baud or BAUD)))
+    return out
+
+
+# (경로, 보레이트) 우선순위. 하나면 예전과 같다 (rim3 USB 직결).
+CANDIDATES = parse_serials(os.environ.get("MAV_SERIALS")) or [(SERIAL_PORT, BAUD)]
+SWITCH_S = 5.0        # 후보가 둘 이상일 때 이만큼 FC 데이터가 없으면 다음 후보로 넘어간다
+FAILBACK_S = 30.0     # 예비로 도는 동안 이 간격으로 메인에 이 기체 하트비트가 오는지 본다
 UDP_PORT = int(os.environ.get("MAV_UDP_PORT", "14550"))
 
 # 어느 주소에 바인딩할지. 비워두면 Tailscale 주소를 찾아 거기에만 연다.
@@ -214,7 +232,7 @@ def find_heartbeat(buf):
     return None, i
 
 
-def open_serial():
+def open_serial(path=None, baud=None):
     """시리얼을 연다. 실패하면 None — 호출자가 재시도한다.
 
     exclusive=True 로 연다. QGC 의 autoConnectPixhawk 가 켜져 있으면 QGC 가
@@ -222,13 +240,40 @@ def open_serial():
     도는 좀비가 된다 — 다른 PC 에서는 기체가 그냥 사라진 것처럼 보인다.
     """
     try:
-        port = fcport.find_port() if SERIAL_PORT == fcport.BY_ID else SERIAL_PORT
+        path = path or SERIAL_PORT
+        port = fcport.find_port() if path == fcport.BY_ID else path
         if port is None:
             return None, fcport.NO_PORT
-        ser = serial.Serial(port, BAUD, timeout=0, exclusive=True)
+        ser = serial.Serial(port, baud or BAUD, timeout=0, exclusive=True)
     except (serial.SerialException, OSError) as e:
         return None, e
     return ser, None
+
+
+def probe(path, baud, secs=2.0):
+    """path 를 잠깐 열어 이 기체 FC 하트비트가 오는지 본다. 쓰지는 않는다."""
+    ser, _ = open_serial(path, baud)
+    if ser is None:
+        return False
+    buf = bytearray()
+    end = time.monotonic() + secs
+    try:
+        while time.monotonic() < end:
+            r, _, _ = select.select([ser], [], [], 0.2)
+            if r:
+                buf += ser.read(READ_CHUNK)
+            hb, used = find_heartbeat(buf)
+            del buf[:used]
+            if hb is not None:
+                return not fcport.check_heartbeat(hb)
+    except (serial.SerialException, OSError):
+        return False
+    finally:
+        try:
+            ser.close()
+        except Exception:
+            pass
+    return False
 
 
 def main():
@@ -278,8 +323,8 @@ def main():
     #    (pc_bridge.sh 의 TARGETS 주석 참조). 조종은 14550 으로만 한다.
     READONLY_PORTS = {14551}
 
-    log("mav_bridge: serial=%s baud=%d udp=%s:%d (%s)"
-        % (SERIAL_PORT, BAUD, bind_addr, UDP_PORT, why))
+    log("mav_bridge: serial=%s udp=%s:%d (%s)"
+        % (", ".join("%s@%d" % c for c in CANDIDATES), bind_addr, UDP_PORT, why))
     if fixed:
         log("mav_bridge: fixed targets: " + ", ".join("%s:%d" % t for t in fixed))
     else:
@@ -316,6 +361,8 @@ def main():
     hold_until = 0.0          # 다른 FC 였으면 이때까지 포트를 안 연다
     warned_wrong = False
     last_data = time.monotonic()   # FC 에서 마지막으로 바이트를 받은 때
+    cand = 0                        # 지금 쓰는 CANDIDATES 번호 (0 = 메인)
+    last_probe = time.monotonic()
 
     while True:
         now = time.monotonic()
@@ -326,6 +373,30 @@ def main():
         #    포트를 닫아 둔 동안은 세지 않는다.
         if now < hold_until:
             last_data = now
+        elif len(CANDIDATES) > 1:
+            # 🔴 후보가 여럿이면 죽지 않고 다음 후보로 넘어간다 — 메인(UART)이 끊겨도 USB 로 이어진다.
+            if ser is not None and now - last_data > SWITCH_S:
+                log("mav_bridge: %s 에서 %.0f초째 FC 데이터가 없다 - 다음 후보로" % (CANDIDATES[cand][0], SWITCH_S))
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+                ser = None
+                cand = (cand + 1) % len(CANDIDATES)
+                last_open_try = 0.0
+                last_data = now
+            elif ser is not None and cand and verified and now - last_probe > FAILBACK_S:
+                last_probe = now
+                if probe(*CANDIDATES[0]):
+                    log("mav_bridge: 메인 %s 에 FC 가 돌아왔다 - 되돌아간다" % CANDIDATES[0][0])
+                    try:
+                        ser.close()
+                    except Exception:
+                        pass
+                    ser = None
+                    cand = 0
+                    last_open_try = 0.0
+                    last_data = now
         elif now - last_data > STALL_EXIT_S:
             if fcport.find_port():
                 log("mav_bridge: 🔴 FC 장치는 있는데 %d초째 데이터가 없다 - 종료한다 (systemd 가 다시 띄운다)"
@@ -340,13 +411,17 @@ def main():
                 time.sleep(0.1)
                 continue
             last_open_try = now
-            ser, err = open_serial()
+            path, baud = CANDIDATES[cand]
+            ser, err = open_serial(path, baud)
             if ser is None:
                 if not warned_open:
-                    log("mav_bridge: cannot open %s (%s) - retrying" % (SERIAL_PORT, err))
+                    log("mav_bridge: cannot open %s (%s) - retrying" % (path, err))
                     warned_open = True
+                cand = (cand + 1) % len(CANDIDATES)
                 continue
-            log("mav_bridge: serial opened: %s @ %d" % (SERIAL_PORT, BAUD))
+            log("mav_bridge: serial opened: %s @ %d" % (path, baud))
+            last_data = now
+            last_probe = now
             # 시리얼이 없는 동안 소켓 버퍼에 쌓인 것을 버리고 시작한다.
             # 안 버리면 복구 직후 옛 명령이 FC 로 들어간다.
             flushed = 0
@@ -404,7 +479,7 @@ def main():
                     if err:
                         if not warned_wrong:
                             log("mav_bridge: 🔴 %s: %s - 중계 안 함, 포트를 닫는다 (%.0f초마다 다시 본다)"
-                                % (SERIAL_PORT, err, WRONG_FC_HOLDOFF))
+                                % (CANDIDATES[cand][0], err, WRONG_FC_HOLDOFF))
                             warned_wrong = True
                         try:
                             ser.close()

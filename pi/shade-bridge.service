@@ -1,0 +1,16 @@
+# 기체 탑재 Pi5 — FC ↔ UDP 브리지. GPS2 UART(메인) → 끊기면 USB(예비), 메인이 돌아오면 되돌아간다.
+#   sudo install -m 644 pi/shade-bridge.service /etc/systemd/system/ && sudo systemctl enable --now shade-bridge
+[Unit]
+Description=SHADE01 FC bridge (GPS2 UART main, USB backup -> UDP 127.0.0.1:14550)
+After=network.target
+
+[Service]
+User=shade01
+Environment=MAV_SERIALS=/dev/ttyAMA0@921600,usb
+Environment=MAV_BIND=127.0.0.1
+ExecStart=/home/shade01/shade-venv/bin/python /home/shade01/SHADE01/shade-bridge/mav_bridge.py 127.0.0.1:14551
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
