@@ -270,6 +270,7 @@ def load_flight(path):
     #    이륙 순간(처음 landed=0)에 유효하던 값을 쓴다. 상대고도 기준(href)도 같은 값.
     home = None
     href = None
+    href_t = []                    # [(로그 시각, 홈 고도)] — 프레임마다 그때의 홈으로 상대고도를 낸다
     hp = Q.get(ulog, 'home_position')
     if hp is not None and len(hp.data['timestamp']):
         th = hp.data['timestamp'] / 1e6
@@ -288,6 +289,10 @@ def load_flight(path):
             home = None
         if 'alt' in hp.data:
             href = float(hp.data['alt'][k])
+            # 🔴 상대고도는 그 시각에 유효하던 홈 고도로 뺀다 (2026-11-07). FC 의 relative_alt 와 같은 방식이다 —
+            #    FC 는 지상에 있는 동안 홈 고도를 계속 고친다(GPS 고도 흐름, log_513 에서 39.6 → 37.9 m).
+            #    이륙 직전 값 하나로 빼면 재생이 땅 위에서 −1.2 m 로 시작해 −2.7 m 로 끝났다.
+            href_t = sorted((float(th[j]) - t0, float(hp.data['alt'][j])) for j in ok)
 
     # ── STATUSTEXT ─────────────────────────────────────────────────
     messages = []
@@ -307,6 +312,7 @@ def load_flight(path):
     messages.sort(key=lambda x: x['t'])
 
     # ── 프레임 굽기 ────────────────────────────────────────────────
+    href_ts = [x[0] for x in href_t]
     n = int(dur * FRAME_HZ) + 1
     frames = []
     track = []
@@ -321,6 +327,8 @@ def load_flight(path):
             lat = _val(gpos, i, 'lat')
             lon = _val(gpos, i, 'lon')
             alt = _val(gpos, i, 'alt')
+            if href_t:
+                href = href_t[max(bisect.bisect_right(href_ts, ts) - 1, 0)][1]
             if lat is not None and lon is not None and (lat or lon):
                 d['lat'], d['lon'] = lat, lon
                 pt = [round(lat, 7), round(lon, 7),
