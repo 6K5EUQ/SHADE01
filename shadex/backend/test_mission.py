@@ -28,8 +28,9 @@ from pymavlink import mavutil  # noqa: E402
 ROOT = M.ROOT
 
 MAV = mavutil.mavlink
-PLAN02 = ROOT / 'missions' / '02-hover-test.plan'
-PLAN01 = ROOT / 'missions' / '01-square-5pt.plan'
+# 운용 미션(missions/)은 앱이 올릴 때마다 바뀐다 — 시험은 고정해 둔 사본을 쓴다 (2026-11-06 의 02 이전 판)
+PLAN02 = HERE / 'testdata' / '02-hover-test.plan'
+PLAN01 = HERE / 'testdata' / '01-square-5pt.plan'
 
 
 # ── 가짜 FC ─────────────────────────────────────────────────────────────
@@ -588,7 +589,7 @@ def test_delete_rename_info_default_alt(repo):
 
 
 # ── mission_push.py 회귀 ────────────────────────────────────────────────
-VERIFY_01 = """missions/01-square-5pt.plan:
+VERIFY_01 = """shadex/backend/testdata/01-square-5pt.plan:
   0  TAKEOFF     (  22)  alt=5.0    35.1810871,128.5538216
   1  WAYPOINT    (  16)  alt=5.0    35.1809392,128.5539346
   2  WAYPOINT    (  16)  alt=5.0    35.1805049,128.5538287
@@ -599,7 +600,7 @@ VERIFY_01 = """missions/01-square-5pt.plan:
   이륙 있음 / 착륙 있음 / 항목 6개
   ✅ 통과
 """
-VERIFY_02 = """missions/02-hover-test.plan:
+VERIFY_02 = """shadex/backend/testdata/02-hover-test.plan:
   0  TAKEOFF     (  22)  alt=5.0    35.1810871,128.5538216
   1  LOITER_TIME (  19)  alt=5.0    35.1810871,128.5538216  체류 5s
   2  LAND        (  21)  alt=0.0    35.1810871,128.5538216
@@ -609,8 +610,8 @@ VERIFY_02 = """missions/02-hover-test.plan:
 """
 
 
-@pytest.mark.parametrize('plan,want', [('missions/01-square-5pt.plan', VERIFY_01),
-                                       ('missions/02-hover-test.plan', VERIFY_02)])
+@pytest.mark.parametrize('plan,want', [('shadex/backend/testdata/01-square-5pt.plan', VERIFY_01),
+                                       ('shadex/backend/testdata/02-hover-test.plan', VERIFY_02)])
 def test_mission_push_verify_unchanged(plan, want):
     p = subprocess.run([sys.executable, 'tools/fc/mission_push.py', 'verify', '--new', plan],
                        cwd=str(ROOT), capture_output=True, text=True, timeout=60)

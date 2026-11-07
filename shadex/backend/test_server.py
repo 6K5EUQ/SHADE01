@@ -470,4 +470,57 @@ def test_link_bars():
     assert S.link_bars(st, {'ok': True, 'rtt': 2500, 'rsrp': -70})[:2] == [{'kind': 'USB', 'q': 5}, {'kind': 'LTE', 'q': 1}]
     assert S.link_bars(None, {'ok': True, 'rtt': 100, 'rsrp': None}) == [{'kind': 'LTE', 'q': 5}]   # 원격 앱
     assert S.link_bars(None, {'ok': False}) == []
+    # FC 가 Pi5 에 USB 로 꽂힘 — LTE 가 살아 있을 때만 USB 표시
+    pi = {'ok': True, 'rtt': 100, 'rsrp': None, 'fc_usb': True}
+    assert S.link_bars(None, pi) == [{'kind': 'USB', 'q': 5}, {'kind': 'LTE', 'q': 5}]
+    assert S.link_bars(None, dict(pi, ok=False)) == []
+    assert S.link_bars(None, dict(pi, fc_usb=False)) == [{'kind': 'LTE', 'q': 5}]
+    st2 = {'links': {'USB': {'up': False}, 'LTE': {'up': False}, 'ELRS': {'up': True, 'dbm': -60}}}
+    assert S.link_bars(st2, pi) == [{'kind': 'ELRS', 'q': 5}]
+    st2['links']['LTE']['up'] = True
+    assert [b['kind'] for b in S.link_bars(st2, pi)] == ['USB', 'LTE', 'ELRS']
     assert (S.q_dbm(-60), S.q_dbm(-75), S.q_dbm(-105), S.q_dbm(None)) == (5, 4, 1, None)
+
+
+def test_logsync_forwarded_without_local_fc(env, tmp_path):
+    """rim3 에 FC USB 가 없으면 로그 올리기 GET·POST 를 Pi5 백엔드로 넘기고 응답 모양을 그대로 돌려준다."""
+    seen = []
+
+    class Pi(S.BaseHTTPRequestHandler):
+        def _r(self):
+            n = int(self.headers.get('Content-Length') or 0)
+            seen.append((self.command, self.path, self.headers.get('X-SHADEX'), self.rfile.read(n)))
+            b = json.dumps({'state': 'idle', 'uploaded': 2, 'reason': '', 'want': 0}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        do_GET = do_POST = _r
+
+        def log_message(self, *a):
+            pass
+
+    pi = serve(S.ThreadingHTTPServer(('127.0.0.1', 0), Pi))
+    try:
+        class Local:
+            present = False
+            def fc_present(self): return self.present
+            def status(self): return {'state': 'local'}
+            def start(self, dry=False): return {'state': 'local-start'}
+
+        env.ctx.logsync = Local()
+        env.ctx.logsync_via = f'http://127.0.0.1:{pi.server_address[1]}'
+        url = env.base + '/api/logs/sync'
+        assert json.loads(get(url)[1])['uploaded'] == 2
+        assert json.loads(post(url, b'{"dry":true}')[1])['state'] == 'idle'
+        assert seen[0][:3] == ('GET', '/api/logs/sync', '1')
+        assert seen[1][:3] == ('POST', '/api/logs/sync', '1') and json.loads(seen[1][3]) == {'dry': True}
+        env.ctx.logsync.present = True                      # 로컬 FC 가 있으면 직접
+        assert json.loads(get(url)[1]) == {'state': 'local'}
+        assert json.loads(post(url)[1]) == {'state': 'local-start'}
+        env.ctx.logsync_force = True                        # SHADEX_LOGSYNC_VIA — 늘 넘긴다
+        assert json.loads(get(url)[1])['state'] == 'idle'
+        assert len(seen) == 3
+    finally:
+        pi.shutdown()

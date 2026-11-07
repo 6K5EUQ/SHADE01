@@ -239,6 +239,12 @@ def q_rtt(ms, steps=(250, 500, 1000, 2000)):
     return None if ms is None else 5 - sum(ms >= t for t in steps)
 
 
+def fc_usb_present(pattern='/dev/serial/by-id/usb-Auterion*v6C*-if00'):
+    """이 PC 에 FC 가 USB 로 꽂혀 있나 — by-id 링크만 본다 (부트로더 `_BL_` 이름 제외, 포트는 안 연다)."""
+    import glob
+    return any('_BL_' not in h for h in glob.glob(pattern))
+
+
 def link_bars(linkctl_state, lte):
     """[{kind, q}] — 살아 있는 링크만, USB·LTE·ELRS 순. lte = LteProbe.state()."""
     links = (linkctl_state or {}).get('links') or {}
@@ -247,6 +253,10 @@ def link_bars(linkctl_state, lte):
         st = links.get(kind)
         if kind == 'LTE' and st is None and lte is not None:
             st = {'up': lte.get('ok')}             # 링크 서비스가 없는 원격 앱 — 백엔드 왕복만 본다
+        if kind == 'USB' and not (st and st.get('up')) and (lte or {}).get('fc_usb'):
+            lt = links.get('LTE')                  # FC 가 Pi5 에 USB 로 꽂힘 — LTE 가 살아 있을 때만 USB 로 친다
+            if (lt or {}).get('up') if lt is not None else lte.get('ok'):
+                st = {'up': True}
         if not st or not st.get('up'):
             continue
         if kind == 'USB':
@@ -267,7 +277,7 @@ class LteProbe:
     def __init__(self, url, period=2.0, timeout=3.0):
         self.url = url.rstrip('/')
         self.period, self.timeout = period, timeout
-        self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'at': None}
+        self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'at': None}
 
     def once(self):
         t0 = time.monotonic()
@@ -276,9 +286,9 @@ class LteProbe:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 d = json.loads(r.read())
             self._st = {'ok': True, 'rtt': round((time.monotonic() - t0) * 1000), 'rsrp': d.get('rsrp'),
-                        'at': time.time()}
+                        'fc_usb': bool(d.get('fc_usb')), 'at': time.time()}
         except Exception:
-            self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'at': time.time()}
+            self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'at': time.time()}
 
     def state(self):
         return dict(self._st)
@@ -344,6 +354,8 @@ class Ctx:
         self.role = role
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
+        self.logsync_via = None        # 로그 올리기를 넘길 곳 — rim3 에 FC USB 가 없을 때 Pi5 백엔드
+        self.logsync_force = False     # True 면 USB 유무와 상관없이 늘 넘긴다
         self.master = master.rstrip('/')
         self.peers = set(peers)
         self.web = web.rstrip('/')
@@ -371,6 +383,14 @@ class Ctx:
             from logsync import LogSync
             logsync = LogSync(armed=self.armed)
         self.logsync = logsync
+
+    def logsync_base(self):
+        """로그 올리기를 넘길 백엔드 주소 — 이 PC 에 FC 가 있으면 None (직접 한다)."""
+        if not self.logsync_via:
+            return None
+        if self.logsync_force or not (self.logsync and self.logsync.fc_present()):
+            return self.logsync_via
+        return None
 
     def armed(self):
         """트래커가 보는 시동 상태. 트래커가 없으면 None (모른다)."""
@@ -685,6 +705,9 @@ def make_handler(ctx, peer=False):
             if p == '/api/logs':
                 return self._logs(u.query)
             if p == '/api/logs/sync':
+                base = ctx.logsync_base()
+                if base:
+                    return self._via(base, '/api/logs/sync')
                 return self._send(200, ctx.logsync.status())
             if p == '/api/mission':
                 return self._send(*ctx.mission.get_mission())
@@ -700,7 +723,7 @@ def make_handler(ctx, peer=False):
             if p == '/api/links':
                 return self._links()
             if p == '/api/lte':
-                return self._send(200, dongle_status())
+                return self._send(200, dict(dongle_status(), fc_usb=fc_usb_present()))
             if p == '/api/push':
                 return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
@@ -721,6 +744,9 @@ def make_handler(ctx, peer=False):
                 return self._remote(u)
             if u.path == '/api/logs/sync':
                 d = self._json()
+                base = ctx.logsync_base()
+                if base:
+                    return self._via(base, '/api/logs/sync', json.dumps(d or {}).encode())
                 return self._send(200, ctx.logsync.start(dry=bool((d or {}).get('dry'))))
             if u.path == '/api/alive':
                 self._body()
@@ -860,6 +886,9 @@ def main():
               rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None)
     # 🔴 웹 중계는 기체 Pi5 가 한다 (2026-11-06) — rim3 의 「공유」 버튼은 Pi5 의 shade-livepush 를 켜고 끈다
     ctx.share_via = os.environ.get('SHADEX_SHARE_VIA', lte_url if master else '') or None
+    # 로그 올리기도 같다 — rim3 에 FC USB 가 없으면 Pi5 백엔드가 한다 (SHADEX_LOGSYNC_VIA 로 늘 넘기게 할 수도 있다)
+    ctx.logsync_force = bool(os.environ.get('SHADEX_LOGSYNC_VIA'))
+    ctx.logsync_via = os.environ.get('SHADEX_LOGSYNC_VIA', lte_url if master else '') or None
     stop = threading.Event()
     if probe:
         threading.Thread(target=probe.run, args=(stop,), daemon=True).start()
