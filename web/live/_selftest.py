@@ -271,11 +271,12 @@ def t_recording():
     # 그 지상 arm 은 낮아진 문턱으로도 계속 걸러져야 한다.
     check('ELRS 야외 + 0.01MB → 지운다 (링크가 안 흘렀다)',
           _record([OUT], 10_000, 'ELRS'), 0)
-    # 야외 판정은 링크와 무관하게 그대로다.
-    check('ELRS 실내 + 0.2MB → 지운다 (GPS 없음)',
-          _record([IN], 200_000, 'ELRS'), 0)
     # USB 는 1MB 문턱을 지킨다 — 낮춘 것은 ELRS 뿐이다.
     check('USB 야외 + 0.2MB → 여전히 지운다', _record([OUT], 200_000, 'USB'), 0)
+    # 🔴 블랙박스 (2026-11-07): LTE·ELRS 는 GPS 없이도 남긴다 — GPS 고장 추락. LTE 문턱은 50KB
+    check('LTE 실내(GPS 없음) + 0.2MB → 남긴다', _record([IN], 200_000, 'LTE'), 1)
+    check('LTE 0.01MB → 지운다 (링크가 안 흘렀다)', _record([OUT], 10_000, 'LTE'), 0)
+    check('ELRS GPS 없음 + 0.2MB → 남긴다', _record([IN], 200_000, 'ELRS'), 1)
     # 🔴 fix 가 늦게 잡혀도 남아야 하고, **이륙 순간이 파일에 있어야** 한다.
     check('늦게 fix → 남긴다', _record([IN] * 2000 + [OUT], 2_000_000), 1)
 
@@ -297,6 +298,20 @@ def t_recording_keeps_takeoff():
         got = os.path.getsize(os.path.join(d, files[0])) // (len(frame) + 8) if files else 0
         # fix 이전 3000 프레임까지 다 들어 있어야 한다 (이륙 순간이 그 안에 있다)
         check('fix 이전 프레임도 파일에 있다 (이륙이 안 잘린다)', got, n)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def t_recording_flush():
+    """링크가 다 끊겨 파일이 열린 채여도 받은 데까지는 디스크에 있다 (블랙박스)."""
+    d = tempfile.mkdtemp()
+    try:
+        r = M.Recorder(d, enabled=True)
+        r.on_arm(True)
+        r.write(b'\xfd' + b'x' * 200, 'LTE', {})
+        r.tick()                                  # 1초마다 도는 것 — 프레임이 더 안 와도
+        f = [x for x in os.listdir(d) if x.endswith('.tlog')]
+        check('열린 채로 디스크에 있다', os.path.getsize(os.path.join(d, f[0])) if f else 0, 209)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -342,7 +357,7 @@ def t_message_delta():
 
 if __name__ == '__main__':
     for fn in (t_arbitration, t_gps_coords, t_battery_removed, t_battery_pct, t_parse, t_toggle, t_recording,
-               t_recording_keeps_takeoff, t_prune, t_message_delta):
+               t_recording_keeps_takeoff, t_recording_flush, t_prune, t_message_delta):
         fn()
     print('\n%d PASS · %d FAIL' % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

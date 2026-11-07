@@ -65,8 +65,9 @@ journalctl --user -u shadex-link -n 30
 ## 기록
 
 arm 하면 `logs/live/<시각>_KST_<경로>.tlog` 를 경로마다 따로 열고, disarm 10초 뒤 닫는다.
-닫을 때 야외(3D fix·위성 6기 이상을 한 번이라도) + 크기(ELRS 50KB · USB 1MB)를 둘 다 넘겨야 남는다.
-지운 것은 `journalctl --user -u shade-live` 에 `기록 버림 ... (이유)` 로 남는다. 90일 지나면 지워진다.
+닫을 때 크기(ELRS·LTE 50KB · USB 1MB)를 넘겨야 남는다. USB 직결만 야외(3D fix·위성 6기 이상을 한 번이라도)도 넘어야 한다 —
+LTE·ELRS 는 블랙박스라 GPS 와 상관없이 남긴다. 1초마다 디스크에 쓴다.
+지운 것은 `journalctl --user -u shade-live` 에 `기록 버림 ... (이유)` 로 남는다. 30일 지나면 지워진다.
 
 ## 고쳤으면
 

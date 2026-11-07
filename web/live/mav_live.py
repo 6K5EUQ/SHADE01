@@ -206,18 +206,24 @@ REC_MIN_SATS = 6
 #    같은 날 실내·미연결 ELRS 는 19~40초에 0.0MB 였다 — 백팩이 안 붙으면
 #    바이트가 아예 안 쌓이므로, 낮은 문턱으로도 지상 arm 은 그대로 걸러진다.
 #
-#    야외 판정(fix≥3, 위성≥6)이 이미 실내를 막고 있으므로, 크기 문턱은
-#    "링크가 실제로 흐르고 있었나" 만 보면 된다.
+#    크기 문턱은 "링크가 실제로 흐르고 있었나" 만 본다.
+#
+#    🔴 블랙박스 (2026-11-07 사용자 결정): LTE·ELRS 는 GPS 야외 판정 없이 남긴다 — GPS 고장으로 떨어진
+#       비행도 남아야 한다. 야외 판정은 USB 직결(지상시험)에만 건다. LTE 는 비행 중 앱이 안 쓰는 메시지를
+#       빼고 받아 약 10 KB/s 라 1MB 문턱이면 100초 안에 떨어진 비행이 지워진다 — ELRS 와 같은 50KB.
+#    파일 이름의 경로(FC)는 USB·LTE 를 묶지만, 문턱은 실제로 받은 링크로 정한다.
 REC_MIN_KEEP_BYTES = {
-    'FC':   1_000_000,    # USB 직결 — 1MB. 22초 지상시험이 1.17MB 다
+    'USB':  1_000_000,    # USB 직결 — 1MB. 22초 지상시험이 1.17MB 다
+    'LTE':  50_000,       # 기체 Pi5 LTE
     'ELRS': 50_000,       # 백팩 — 50KB. 실비행 최소가 92초 0.1MB 였다
 }
+REC_FLUSH_S = 1.0         # 이만큼마다 디스크에 쓴다 — 링크가 다 끊겨 파일이 열린 채 남아도 앞까지는 디스크에 있다
 REC_MIN_KEEP_DEFAULT = 1_000_000      # 모르는 경로는 보수적으로
 
 # 오래된 기록은 지운다. 몇 달을 켜 두면 ARM 마다 파일이 생기는데 아무도 안
 # 지운다 — git 에도 안 올라가니(.gitignore) 조용히 디스크만 먹는다.
 # 정본은 shade01.shade-signals.com 이고 이것은 이 PC 의 사본이므로 넉넉히 잡아도 된다.
-REC_KEEP_DAYS = 90
+REC_KEEP_DAYS = 30        # 2026-11-07 사용자 결정 (90 → 30)
 
 
 def _outdoor(d):
@@ -244,6 +250,8 @@ class _Sink:
         # 이 파일이 사는 동안 **한 번이라도** 야외 GPS 를 봤나. 닫을 때
         # 남길지 지울지의 판정 절반이다 (나머지 절반은 크기).
         self.outdoor = False
+        self.via = set()           # 실제로 받은 링크 ('USB'|'LTE'|'ELRS') — 남길 문턱을 정한다
+        self.flushed = 0.0
 
     def open(self, stamp):
         """stamp 는 이 **비행 세션**의 시작 시각 (time.time). 경로가 달라도
@@ -282,10 +290,20 @@ class _Sink:
             self.f.write(data)
             self.frames += 1
             self.bytes += len(data) + 8
+            if time.monotonic() - self.flushed >= REC_FLUSH_S:
+                self.flush()
         except OSError as e:
             self.error = str(e)
             print('기록 중단: %s' % e, file=sys.stderr, flush=True)
             self.close()
+
+    def flush(self):
+        self.flushed = time.monotonic()
+        if self.f is not None:
+            try:
+                self.f.flush()
+            except OSError as e:
+                self.error = str(e)
 
     def close(self):
         """닫고, 남길 값어치가 있으면 요약을 준다. 지웠거나 안 열렸으면 None.
@@ -325,12 +343,13 @@ class _Sink:
 
     def _discard_reason(self):
         """버릴 이유. 남길 것이면 None."""
-        if not self.outdoor:
+        via = self.via or {'USB'}
+        if via <= {'USB'} and not self.outdoor:
             return '실내 — GPS 야외 판정을 한 번도 못 넘었다'
-        # 문턱은 링크마다 다르다 — REC_MIN_KEEP_BYTES 주석 참조.
-        floor = REC_MIN_KEEP_BYTES.get(self.kind, REC_MIN_KEEP_DEFAULT)
+        # 문턱은 링크마다 다르다 — REC_MIN_KEEP_BYTES 주석 참조. 여러 링크면 낮은 쪽
+        floor = min(REC_MIN_KEEP_BYTES.get(k, REC_MIN_KEEP_DEFAULT) for k in via)
         if self.bytes < floor:
-            return '%.2fMB < %.2fMB(%s)' % (self.bytes / 1e6, floor / 1e6, self.kind)
+            return '%.2fMB < %.2fMB(%s)' % (self.bytes / 1e6, floor / 1e6, '+'.join(sorted(via)))
         return None
 
 
@@ -431,12 +450,15 @@ class Recorder:
         # 화면의 「실내대기」는 이제 "안 적는 중" 이 아니라 "적고는 있는데
         # 아직 야외를 못 봤다(=이대로 끝나면 버려진다)" 는 뜻이다.
         self.waiting = not any(sk.outdoor for sk in self.sinks.values())
+        sink.via.add(kind)
         sink.write(data)
         if sink.error:
             self.error = sink.error
 
     def tick(self):
-        """프레임이 안 들어와도 꼬리 시간이 지나면 닫아야 한다."""
+        """프레임이 안 들어와도 꼬리 시간이 지나면 닫아야 한다. 링크가 끊겨도 받은 데까지 디스크에 쓴다."""
+        for sk in self.sinks.values():
+            sk.flush()
         if self.sinks and self._closing_at is not None \
                 and time.monotonic() >= self._closing_at:
             self._closeall()
