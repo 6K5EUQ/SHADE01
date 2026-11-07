@@ -398,3 +398,21 @@ def test_tick_prefetches_after_disarm(tmp_path, monkeypatch):
     assert s.status()['pre'] == {'files': 1, 'mb': 5.0, 's': 3.0, 'state': 'done'}
     s.tick(100)
     assert calls == [1]                                            # 한 번만
+
+
+def test_sync_free_path_silent_falls_back_to_bridge_stop(tmp_path):
+    """빈 경로(죽은 UART)에 FC 가 말이 없으면 브리지를 세우고 전 경로로 받는다."""
+    t = FakeT(tmp_path)
+    t.free = 0
+    real = t.fc
+
+    def fc(*a, **k):
+        if t.only is not None:
+            t.calls.append(('fc-only',) + a)
+            return 1, 'HEARTBEAT 없음'
+        return real(*a, **k)
+    t.only = None
+    t.fc = fc
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert [c[1] for c in t.calls if c[0] == 'bridge'] == ['is-active', 'stop', 'start']
+    assert ('fc-only', 'fcfetch.py', 'ls') in t.calls

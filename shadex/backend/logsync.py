@@ -314,25 +314,32 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want)
     try:
         # 1 FC 준비 — 아무도 안 쥔 경로가 있으면 브리지를 그대로 두고 그 경로로 받는다 (Pi5: 브리지는 UART, 받기는 USB)
+        root, ok = (None, False)
         if free is not None:
             t.only = free
-            log('브리지 그대로 — 빈 경로로 받는다')
-        # 브리지가 포트를 놓을 때까지 (상한 15초)
-        elif t.bridge('is-active'):
-            if not t.bridge('stop'):
-                raise SyncError('링크 점유')
-            stopped = True
-            log('브리지 정지')
-        t0 = clock()
-        while free is None and t.port_holder():
-            if clock() - t0 >= 15:
-                raise SyncError('링크 점유')
-            sleep(1)
-
-        # 2 FC 목록 ↔ 랩서버 대조
-        root, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', timeout=120), lambda r: 'err=0' in r[1], sleep=sleep)
+            root, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', timeout=60), lambda r: 'err=0' in r[1], n=1, sleep=sleep)
+            if ok:
+                log('브리지 그대로 — 빈 경로로 받는다')
+            else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지를 세우고 전 경로로
+                t.only = None
+                log('빈 경로에 FC 응답 없음 — 브리지를 세운다')
+        if not ok:
+            # 브리지가 포트를 놓을 때까지 (상한 15초)
+            if t.bridge('is-active'):
+                if not t.bridge('stop'):
+                    raise SyncError('링크 점유')
+                stopped = True
+                log('브리지 정지')
+            t0 = clock()
+            while t.port_holder():
+                if clock() - t0 >= 15:
+                    raise SyncError('링크 점유')
+                sleep(1)
+            # 2 FC 목록
+            root, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', timeout=120), lambda r: 'err=0' in r[1], sleep=sleep)
         if not ok:
             raise SyncError('FC 없음')
+        # 2 FC 목록 ↔ 랩서버 대조
         dirs = parse_dirs(root[1])
         rc, server_txt = t.srv("cd %s 2>/dev/null && stat -c '%%n\t%%s' *.ulg 2>/dev/null" % logs, timeout=60)
         if rc == 255:
