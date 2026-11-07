@@ -1334,7 +1334,7 @@ function pfBayLevels() {
 }
 function renderPf() {
   const box = $('info');
-  let h = '<div class="ih"><b>비행 전 점검</b>' + (pf.at ? `<span class="at">${esc(pf.at.replace('T', ' ').slice(5, 16))}</span>` : '') + '</div>';
+  let h = '';
   if (pf.verdict) {
     const go = pf.verdict === 'GO';
     h += `<div class="verdict ${go ? 'ok' : 'blk'}">${go ? 'GOOD TO GO' : 'NO GO'}</div>`;
@@ -1494,6 +1494,7 @@ if (REC_DEL) {
     swDrag.dx = e.clientX - swDrag.x0;
     if (Math.abs(swDrag.dx) < 6) return;
     const b = swDrag.el.querySelector('button');
+    swDrag.el.classList.add('drag');
     b.style.transition = 'none';
     b.style.transform = `translateX(${Math.max(-SW_W, Math.min(0, (swDrag.open ? -SW_W : 0) + swDrag.dx))}px)`;
   });
@@ -1503,6 +1504,7 @@ if (REC_DEL) {
     swDrag = null;
     const b = el.querySelector('button');
     b.style.transition = b.style.transform = '';
+    el.classList.remove('drag');
     if (Math.abs(dx) < 6) return;
     swMoved = true;                     // 민 것은 클릭(재생)이 아니다
     swClose(el);

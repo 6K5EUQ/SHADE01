@@ -241,7 +241,8 @@ body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recList .sw button:hover, #recList .sw button.on, #recList .sw.open button { background: #fff; }
 #recList .sw.open button { transform: translateX(-64px); }
 #recList .sw:hover + .sw button, #recList .sw:has(button.on) + .sw button, #recList .sw.open + .sw button { border-top-color: transparent; }
-#recList .del { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; display: flex; align-items: center; justify-content: center; background: #e5484d; cursor: pointer; }
+#recList .del { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; display: none; align-items: center; justify-content: center; background: #e5484d; cursor: pointer; }
+#recList .sw.open .del, #recList .sw.drag .del { display: flex; }   /* 평소엔 안 그린다 — 둥근 모서리 틈으로 빨간색이 비쳤다 */
 #recList .sw.gone { opacity: .4; pointer-events: none; }
 .scr:has(.main.pbmode) #recPane { max-height: calc(100% - 300px); }
 #recPane .ih, #misPane .ih { display: flex; align-items: center; gap: 8px; }
