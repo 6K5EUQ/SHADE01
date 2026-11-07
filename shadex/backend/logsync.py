@@ -537,6 +537,40 @@ def prefetch(t, local_dir, abort, log=print, clock=time.monotonic):
     return {'files': n, 'mb': round(mb, 2), 's': round(clock() - t0, 1)}
 
 
+_LOG_NAME = re.compile(r'^log_\d+_\d{4}-\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}-\d{1,2}\.ulg$')
+_FC_PATH = re.compile(r'^/fs/microsd/log/(\d{4}-\d{2}-\d{2})/(\d{2}_\d{2}_\d{2}\.ulg)$')
+
+
+def delete_log(t, c, name, flight, local_dirs, lab=True, log=print, sleep=time.sleep):
+    """앱 목록에서 지운 로그 — 랩서버 파일·이 PC 의 사본을 지운다. FC SD 원본은 안 건드린다.
+    랩서버 「지운 것」(pruned)에 FC 이름으로 적어 올리기가 다시 받지 않게 한다 (since.py 는 FC 이름만 본다)."""
+    if not _LOG_NAME.match(name or ''):
+        raise SyncError('이름 오류')
+    m = _FC_PATH.match(flight or '')
+    fcname = '%s_%s' % m.groups() if m else None
+    gone = 0
+    for d in local_dirs:
+        for n in filter(None, (name, fcname)):
+            f = Path(d) / n
+            if f.is_file():
+                f.unlink()
+                gone += 1
+    if lab:
+        cmd = 'cd %s && rm -f -- %s && printf \'%%s\\t%%s\\t%%s\\n\' %s %s "$(date -Is)" >> %s' % (
+            rq(c['SERVER_LOGS']), rq(name), rq(fcname or name), rq('앱에서 삭제'), rq(c['PRUNED_FILE']))
+        if t.srv(cmd, timeout=60)[0] != 0:
+            raise SyncError('서버 없음')
+        # 웹은 시작할 때만 디스크를 훑는다 — 다시 띄워야 목록에서 빠진다
+        if t.srv('sudo systemctl restart %s' % shlex.quote(c['SERVER_UNIT']), timeout=60)[0] != 0:
+            log('서비스 재시작 실패')
+        for _ in range(15):
+            if t.health():
+                break
+            sleep(2)
+    log('삭제 %s (%s) 이 PC 사본 %d개' % (name, fcname or '-', gone))
+    return {'ok': True, 'local': gone}
+
+
 # ---------- 백엔드 작업 ----------
 
 class LogSync:
@@ -591,6 +625,14 @@ class LogSync:
         if wait:
             self.thread.join()
         return self.status()
+
+    def delete(self, name, flight, lab=True):
+        try:
+            t = self.transport or Transport(self.conf or read_conf())
+            return 200, delete_log(t, self.conf or t.c, name, flight, [self.local_dir], lab=lab,
+                                   log=lambda m: print('logsync:', m, file=sys.stderr, flush=True))
+        except SyncError as e:
+            return (400 if str(e) == '이름 오류' else 502), {'ok': False, 'error': str(e)}
 
     def tick(self, now):
         """1초마다 부른다 — 시동이 꺼지고 PREFETCH_SETTLE_S 지나면 미리 받기."""

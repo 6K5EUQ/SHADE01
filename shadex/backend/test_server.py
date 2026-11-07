@@ -553,3 +553,35 @@ def test_web_log_info_concurrent_callers_get_data(env):
         assert [o.get('a.ulg', {}).get('badge') for o in out] == ['flight', 'flight']
     finally:
         web.shutdown()
+
+
+def test_logs_delete_local_then_pi_copy(env):
+    """rim3 은 랩서버·자기 사본을 지우고, Pi5 에는 사본만(local) 지우라고 넘긴다."""
+    got, seen = [], []
+
+    class Pi(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+            self.send_response(200)
+            self.send_header('Content-Length', '2')
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+        def log_message(self, *a):
+            pass
+
+    pi = serve(ThreadingHTTPServer(('127.0.0.1', 0), Pi))
+    try:
+        class LS:
+            def delete(self, name, flight, lab=True):
+                got.append((name, flight, lab))
+                return 200, {'ok': True, 'local': 1}
+        env.ctx.logsync = LS()
+        env.ctx.logsync_via = f'http://127.0.0.1:{pi.server_address[1]}'
+        body = json.dumps({'name': 'log_1_2026-1-1-1-1-1.ulg', 'flight': '/fs/microsd/log/2026-01-01/01_01_01.ulg'}).encode()
+        code, out = post(env.base + '/api/logs/delete', body)
+        assert code == 200 and json.loads(out)['ok']
+        assert got == [('log_1_2026-1-1-1-1-1.ulg', '/fs/microsd/log/2026-01-01/01_01_01.ulg', True)]
+        assert seen == [{'name': 'log_1_2026-1-1-1-1-1.ulg', 'flight': '/fs/microsd/log/2026-01-01/01_01_01.ulg', 'local': True}]
+    finally:
+        pi.shutdown()

@@ -236,6 +236,13 @@ body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recList button { height: 60px; padding: 0 8px; border-radius: 8px; }
 #recList button:hover, #recList button.on, #recList button:hover + button, #recList button.on + button { border-top-color: transparent; }   /* 둥근 칸 위아래 줄은 숨긴다 */
 #recList::-webkit-scrollbar { display: none; }
+#recList .sw { position: relative; border-radius: 8px; overflow: hidden; touch-action: pan-y; }
+#recList .sw button { position: relative; background: var(--bg); transition: transform .18s; }
+#recList .sw button:hover, #recList .sw button.on, #recList .sw.open button { background: #fff; }
+#recList .sw.open button { transform: translateX(-64px); }
+#recList .sw:hover + .sw button, #recList .sw:has(button.on) + .sw button, #recList .sw.open + .sw button { border-top-color: transparent; }
+#recList .del { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; display: flex; align-items: center; justify-content: center; background: #e5484d; cursor: pointer; }
+#recList .sw.gone { opacity: .4; pointer-events: none; }
 .scr:has(.main.pbmode) #recPane { max-height: calc(100% - 300px); }
 #recPane .ih, #misPane .ih { display: flex; align-items: center; gap: 8px; }
 .rf { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }

@@ -1471,9 +1471,56 @@ function recDraw() {
   html('recF', REC_F.map(([k, n]) => `<button data-f="${k}"${rec.f === k ? ' class="on"' : ''}>${n}</button>`).join(''));
   txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
-  html('recList', rows.map((x) => `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
+  html('recList', rows.map((x) => {
+    const row = `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
       <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
-      <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`).join(''));
+      <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`;
+    return REC_DEL ? `<div class="sw"><span class="del" data-del="${esc(x.name)}" data-fl="${esc(x.flight || '')}" aria-label="삭제">${TRASH}</span>${row}</div>` : row;
+  }).join(''));
+}
+// 로그 지우기 — rim3 앱만. 줄을 왼쪽으로 밀면 휴지통, 누르면 바로 지운다 (랩서버·rim3·Pi5 사본. FC SD 원본은 그대로)
+const REC_DEL = APP && !REMOTE;
+const TRASH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+const SW_W = 64;
+let swDrag = null, swMoved = false;
+const swClose = (keep) => document.querySelectorAll('#recList .sw.open').forEach((e) => { if (e !== keep) e.classList.remove('open'); });
+if (REC_DEL) {
+  $('recList').addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.sw');
+    if (el && !e.target.closest('.del')) swDrag = { el, x0: e.clientX, dx: 0, open: el.classList.contains('open') };
+  });
+  addEventListener('pointermove', (e) => {
+    if (!swDrag) return;
+    swDrag.dx = e.clientX - swDrag.x0;
+    if (Math.abs(swDrag.dx) < 6) return;
+    const b = swDrag.el.querySelector('button');
+    b.style.transition = 'none';
+    b.style.transform = `translateX(${Math.max(-SW_W, Math.min(0, (swDrag.open ? -SW_W : 0) + swDrag.dx))}px)`;
+  });
+  addEventListener('pointerup', () => {
+    if (!swDrag) return;
+    const { el, dx, open } = swDrag;
+    swDrag = null;
+    const b = el.querySelector('button');
+    b.style.transition = b.style.transform = '';
+    if (Math.abs(dx) < 6) return;
+    swMoved = true;                     // 민 것은 클릭(재생)이 아니다
+    swClose(el);
+    el.classList.toggle('open', (open ? -SW_W : 0) + dx < -SW_W / 2);
+  });
+}
+async function recDelete(t) {
+  const sw = t.closest('.sw'), name = t.dataset.del;
+  sw.classList.add('gone');
+  try {
+    const r = await fetch('/api/logs/delete', { method: 'POST', cache: 'no-store', body: JSON.stringify({ name, flight: t.dataset.fl }),
+      headers: { 'Content-Type': 'application/json', 'X-SHADEX': '1' } });
+    r.body?.cancel();
+    if (!r.ok) throw new Error();
+    if (pb.name === name && pb.on) pbStop();
+    rec.rows = (rec.rows || []).filter((x) => x.name !== name);
+    recDraw(); loadRec();
+  } catch { sw.classList.remove('gone', 'open'); }
 }
 // 업로드 — FC 로그 → 랩서버 (백엔드 /api/logs/sync). 도는 중 · 올라간 개수 · 불가(빨강)
 const sync = { st: null, timer: 0 };
@@ -1516,6 +1563,11 @@ $('recF').addEventListener('click', (e) => {
 });
 $('recX').addEventListener('click', () => document.querySelector('#tabs [data-t=rec]').click());   // 로그 탭을 다시 누른 것과 같다 — 탭이 풀린다
 $('recList').addEventListener('click', (e) => {
+  if (swMoved) { swMoved = false; return; }
+  const del = e.target.closest('[data-del]');
+  if (del) { recDelete(del); return; }
+  const open = e.target.closest('.sw.open');
+  if (open || document.querySelector('#recList .sw.open')) { swClose(); return; }   // 열린 휴지통은 먼저 닫는다
   const b = e.target.closest('[data-log]');
   if (b) pbStart(b.dataset.log, b.dataset.utc);
 });

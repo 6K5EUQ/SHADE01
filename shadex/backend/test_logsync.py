@@ -416,3 +416,31 @@ def test_sync_free_path_silent_falls_back_to_bridge_stop(tmp_path):
     assert run(t, tmp_path)['uploaded'] == 1
     assert [c[1] for c in t.calls if c[0] == 'bridge'] == ['is-active', 'stop', 'start']
     assert ('fc-only', 'fcfetch.py', 'ls') in t.calls
+
+
+def test_delete_log_lab_and_local_copies(tmp_path):
+    a, b = tmp_path / 'rim3', tmp_path / 'pi'
+    a.mkdir(), b.mkdir()
+    (a / 'log_519_2026-11-6-16-46-46.ulg').write_bytes(b'x')
+    (b / '2026-11-06_07_43_03.ulg').write_bytes(b'x')
+    (b / '2026-11-06_07_48_38.ulg').write_bytes(b'x')                       # 다른 비행은 남는다
+    t = FakeT(tmp_path)
+    r = L.delete_log(t, CONF, 'log_519_2026-11-6-16-46-46.ulg', '/fs/microsd/log/2026-11-06/07_43_03.ulg',
+                     [a, b], log=lambda m: None, sleep=lambda s: None)
+    assert r == {'ok': True, 'local': 2}
+    assert sorted(p.name for p in b.iterdir()) == ['2026-11-06_07_48_38.ulg']
+    cmd = [c[1] for c in t.calls if c[0] == 'srv']
+    assert "rm -f -- log_519_2026-11-6-16-46-46.ulg" in cmd[0]
+    assert '2026-11-06_07_43_03.ulg' in cmd[0] and '/srv/data/pruned.txt' in cmd[0]   # FC 이름으로 기록
+    assert 'systemctl restart lab-unit' in cmd[1]
+    assert not [c for c in t.calls if c[0] in ('fc', 'bridge')]                     # FC 는 안 건드린다
+
+
+def test_delete_log_local_only_and_bad_name(tmp_path):
+    t = FakeT(tmp_path)
+    assert L.delete_log(t, CONF, 'log_1_2026-1-1-1-1-1.ulg', None, [tmp_path], lab=False, log=lambda m: None) \
+        == {'ok': True, 'local': 0}
+    assert not t.calls
+    for bad in ('../x.ulg', 'log_1_2026-1-1-1-1-1.ulg; rm -rf ~', '2026-11-06_07_43_03.ulg'):
+        with pytest.raises(L.SyncError, match='이름'):
+            L.delete_log(t, CONF, bad, None, [tmp_path], log=lambda m: None)

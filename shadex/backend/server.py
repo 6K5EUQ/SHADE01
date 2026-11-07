@@ -748,6 +748,19 @@ def make_handler(ctx, peer=False):
                 if base:
                     return self._via(base, '/api/logs/sync', json.dumps(d or {}).encode())
                 return self._send(200, ctx.logsync.start(dry=bool((d or {}).get('dry'))))
+            if u.path == '/api/logs/delete':
+                # 랩서버·이 PC 의 사본을 지우고, Pi5 에 미리 받아 둔 사본도 지운다 (local: Pi5 는 사본만)
+                d = self._json()
+                if not isinstance(d, dict) or not ctx.logsync:
+                    return self._send(400, {'ok': False, 'error': 'need json'})
+                code, r = ctx.logsync.delete(d.get('name'), d.get('flight'), lab=not d.get('local'))
+                if code == 200 and ctx.logsync_via and not d.get('local'):
+                    try:
+                        self._upstream(ctx.logsync_via, '/api/logs/delete', 'POST',
+                                       json.dumps({**d, 'local': True}).encode(), {'X-SHADEX': '1'}, timeout=15)
+                    except Exception:
+                        r['pi'] = 'unavailable'
+                return self._send(code, r)
             if u.path == '/api/alive':
                 self._body()
                 ctx.hb.alive()
