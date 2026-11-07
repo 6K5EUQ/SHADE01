@@ -71,6 +71,11 @@ class FakeT:
     def fc_present(self):
         return True
 
+    free = None
+
+    def free_dev(self, usb_only=False):
+        return self.free
+
     def bridge(self, verb):
         self.calls.append(('bridge', verb))
         if verb == 'is-active':
@@ -81,7 +86,7 @@ class FakeT:
     def port_holder(self):
         return '1234' if self.holder_forever else ''
 
-    def fc(self, *args, timeout=900):
+    def fc(self, *args, timeout=900, abort=None):
         self.calls.append(('fc',) + args)
         assert args[0] in ('fcfetch.py', 'fclist.py')            # FC 에는 읽기 도구만
         assert args[0] != 'fcfetch.py' or args[1] in ('ls', 'get')
@@ -294,3 +299,102 @@ def test_http_master_tracker_down_is_unknown(tmp_path):
         assert _req(base + '/api/logs/sync', 'POST', b'{}')[1]['reason'] == '상태 불명'
     finally:
         srv.shutdown()
+
+
+def test_logsync_fc_present_real_class(tmp_path, monkeypatch):
+    """서버가 부르는 LogSync.fc_present — 전송 계층이 있으면 그것에, 없으면 FC 경로 설정에 묻는다."""
+    assert L.LogSync(armed=lambda: False, transport=FakeT(tmp_path)).fc_present() is True
+    dev = tmp_path / 'ttyAMA0'
+    monkeypatch.setattr(L, 'FC_DEVICES', f'{dev}@921600')
+    ls = L.LogSync(armed=lambda: False)
+    assert ls.fc_present() is False
+    dev.write_text('')
+    assert ls.fc_present() is True
+
+
+def test_sync_free_path_keeps_bridge(tmp_path):
+    """빈 경로(Pi5 의 USB)가 있으면 브리지를 세우지 않고 그 경로로 받는다."""
+    t = FakeT(tmp_path)
+    t.free = 1
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert [c[1] for c in t.calls if c[0] == 'bridge'] == []
+    assert t.bridge_on
+
+
+def test_sync_without_fc_uploads_prefetched(tmp_path):
+    """FC 가 안 보이면 미리 받아 둔 것 중 랩서버에 없는 것만 올린다 — FC 에는 안 붙는다."""
+    d = tmp_path / 'logs'
+    d.mkdir()
+    (d / '2026-10-13_09_00_00.ulg').write_bytes(b'x' * 10)
+    (d / '2026-10-13_08_35_03.ulg').write_bytes(b'x' * 2342502)  # 랩서버에 이미 있다 (log_75 …17-35-03)
+    (d / L.ENTRIES).write_text('[1]')
+    t = FakeT(tmp_path)
+    t.fc_present = lambda: False
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert not [c for c in t.calls if c[0] in ('fc', 'bridge')]
+    assert ('put', ['2026-10-13_09_00_00.ulg'], '/srv/data/logs') in t.calls
+    assert t.inputs['entries'] == '[1]'
+
+
+def test_sync_without_fc_or_prefetched_is_fc_missing(tmp_path):
+    t = FakeT(tmp_path)
+    t.fc_present = lambda: False
+    with pytest.raises(L.SyncError, match='FC 없음'):
+        run(t, tmp_path)
+
+
+def test_prefetch_newest_dir_over_usb_only(tmp_path):
+    t = FakeT(tmp_path)
+    t.free = 1
+    r = L.prefetch(t, tmp_path / 'logs', abort=lambda: False, log=lambda m: None)
+    assert r['files'] == 2 and r['mb'] == 7.34                     # 0.5MB 는 빼고, 가장 최근 폴더만
+    gets = [c[3] for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]
+    assert gets == ['/fs/microsd/log/2026-10-13/09_00_00.ulg', '/fs/microsd/log/2026-10-13/08_35_03.ulg']
+    assert (tmp_path / 'logs' / '2026-10-13_09_00_00.ulg').exists()
+    assert not list((tmp_path / 'logs').glob('*.part'))
+    assert (tmp_path / 'logs' / L.ENTRIES).exists()
+    assert not [c for c in t.calls if c[0] == 'bridge']
+    assert L.prefetch(t, tmp_path / 'logs', abort=lambda: False, log=lambda m: None)['files'] == 0   # 이미 있다
+
+
+def test_prefetch_skips_without_free_usb(tmp_path):
+    t = FakeT(tmp_path)
+    assert L.prefetch(t, tmp_path / 'logs', abort=lambda: False, log=lambda m: None) is None
+    assert not t.calls
+
+
+def test_prefetch_stops_on_arm(tmp_path):
+    t = FakeT(tmp_path)
+    t.free = 1
+    real = t.fc
+
+    def fc(*a, **k):
+        if a[:2] == ('fcfetch.py', 'get'):
+            t.calls.append(('fc',) + a)
+            return 130, 'aborted'
+        return real(*a, **k)
+    t.fc = fc
+    with pytest.raises(L.SyncError, match='시동'):
+        L.prefetch(t, tmp_path / 'logs', abort=lambda: True, log=lambda m: None)
+    assert len([c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]) == 1
+    assert not list((tmp_path / 'logs').glob('*'))
+
+
+def test_tick_prefetches_after_disarm(tmp_path, monkeypatch):
+    state = {'armed': False}
+    t = FakeT(tmp_path)
+    s = L.LogSync(armed=lambda: state['armed'], transport=t, conf=CONF, local_dir=tmp_path / 'logs')
+    calls = []
+    monkeypatch.setattr(L, 'prefetch', lambda *a, **k: calls.append(1) or {'files': 1, 'mb': 5.0, 's': 3.0})
+    s.tick(0)
+    state['armed'] = True
+    s.tick(1)
+    state['armed'] = False
+    s.tick(2)
+    s.tick(2 + L.PREFETCH_SETTLE_S - 1)
+    assert calls == []                                             # 로거가 닫을 때까지 기다린다
+    s.tick(2 + L.PREFETCH_SETTLE_S)
+    assert calls == [1]
+    assert s.status()['pre'] == {'files': 1, 'mb': 5.0, 's': 3.0, 'state': 'done'}
+    s.tick(100)
+    assert calls == [1]                                            # 한 번만

@@ -10,6 +10,13 @@ Environment=MAV_SERIALS=/dev/ttyAMA0@921600,usb
 # Tailscale 주소에 연다 — rim3 링크 서비스(LTE 링크)만 상행을 보낼 수 있다. ku 는 백엔드를 거친다.
 Environment=MAV_BIND=100.113.82.108
 Environment=MAV_ALLOW=100.117.47.105
+# LTE 절약 (2026-11-07) — rim3 로는 20 ms 씩 묶어 보내고, 시동 중엔 앱이 안 쓰는 메시지를 뺀다.
+# 로컬 트래커(tlog)는 원본 그대로. 지상에선 전부 보낸다 (비행 전 점검이 IMU·기압을 읽는다).
+# ODOMETRY 331 · HIGHRES_IMU 105 · ATTITUDE_QUATERNION 31 · LOCAL_POSITION_NED 32 · POSITION_TARGET_LOCAL_NED 85 ·
+# ATTITUDE_TARGET 83 · ALTITUDE 141 · TIMESYNC 111 · WIND_COV 231 · OPEN_DRONE_ID 12901·12904 · SCALED_PRESSURE 29 ·
+# SYSTEM_TIME 2 · PING 4
+Environment=MAV_PEER_BATCH_MS=20
+Environment=MAV_PEER_DROP_ARMED=331,105,31,32,85,83,141,111,231,12901,12904,29,2,4
 ExecStart=/home/shade01/shade-venv/bin/python /home/shade01/SHADE01/shade-bridge/mav_bridge.py 127.0.0.1:14551
 Restart=always
 RestartSec=3

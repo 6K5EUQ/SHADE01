@@ -827,10 +827,17 @@ def make_server(ctx, host='127.0.0.1', port=4500, peer=False):
 WEB_LOG_KEYS = ('badge', 'auto', 'duration', 'alt_max', 'speed_max', 'cur_max', 'flight', 'armed', 'corrupt', 'error')
 WEB_LOG_TTL = 300.0
 _web_logs = {'at': 0.0, 'info': {}}
+_web_logs_lock = threading.Lock()
 
 
 def web_log_info(ctx):
-    """웹(랩서버) 로그 목록의 판정·요약 — 이름 → 칸. 5분 묵혀 쓴다(기록 탭을 열 때만 묻는다)."""
+    """웹(랩서버) 로그 목록의 판정·요약 — 이름 → 칸. 5분 묵혀 쓴다(기록 탭을 열 때만 묻는다).
+    동시에 온 요청은 앞 요청이 받아 올 때까지 기다린다 — 앱 시작 직후 하단 칸·로그 탭이 함께 묻는다."""
+    with _web_logs_lock:
+        return _web_log_fetch(ctx)
+
+
+def _web_log_fetch(ctx):
     now = time.monotonic()
     if now - _web_logs['at'] < WEB_LOG_TTL:
         return _web_logs['info']
@@ -892,6 +899,9 @@ def main():
     stop = threading.Event()
     if probe:
         threading.Thread(target=probe.run, args=(stop,), daemon=True).start()
+    from logsync import PREFETCH
+    if PREFETCH and ctx.logsync:   # 기체 Pi5 — 시동 꺼지면 FC 로그를 USB 로 미리 받아 둔다
+        threading.Thread(target=ctx.logsync.watch, args=(stop,), daemon=True).start()
     if master:                     # 🔴 지상국 하트비트는 rim3 만
         threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
         ip = tailscale_ip()

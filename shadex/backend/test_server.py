@@ -524,3 +524,32 @@ def test_logsync_forwarded_without_local_fc(env, tmp_path):
         assert len(seen) == 3
     finally:
         pi.shutdown()
+
+
+def test_web_log_info_concurrent_callers_get_data(env):
+    """앱 시작 직후 /api/logs 가 동시에 두 번 와도(하단 칸·로그 탭) 둘 다 웹 판정을 받는다."""
+    class Web(BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(0.5)
+            b = json.dumps([{'name': 'a.ulg', 'badge': 'flight', 'duration': 61.0}]).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+
+    web = serve(ThreadingHTTPServer(('127.0.0.1', 0), Web))
+    try:
+        env.ctx.web = f'http://127.0.0.1:{web.server_address[1]}'
+        out = []
+        th = [threading.Thread(target=lambda: out.append(S.web_log_info(env.ctx))) for _ in range(2)]
+        for t in th:
+            t.start()
+            time.sleep(0.05)
+        for t in th:
+            t.join()
+        assert [o.get('a.ulg', {}).get('badge') for o in out] == ['flight', 'flight']
+    finally:
+        web.shutdown()

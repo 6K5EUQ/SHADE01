@@ -21,6 +21,8 @@
 - 와이파이(`wlan0`)는 netplan 에 `eduroam`·`iptimE` 만 있다. 그 둘이 없는 곳에서는 꺼진 채 검색만 한다.
   `iw` 가 없다 — 검색은 `sudo wpa_cli -i wlan0 scan` → `scan_results`.
 - `~/SHADE_APP`·`shade-cam` 서비스(카메라)는 따로 있다.
+- 비행 중 갑자기 받는 일이 없게 껐다 (2026-11-07): Tailscale 자동 업데이트(`tailscale set --auto-update=false`, 확인만 한다),
+  `fwupd-refresh.timer`. apt 자동 업데이트·snap 은 원래 없다. Tailscale 업데이트는 지상에서 `sudo tailscale update`.
 - `ModemManager` 는 끄고 mask 했다 (2026-11-06) — FC USB 시리얼(`ttyACM0`)에 AT 명령을 보내 볼 수 있다. 동글은 RNDIS 라 필요 없다.
 - 🔴 **`ttyAMA0` 에 시리얼 콘솔을 걸지 마라.** 켜져 있으면 FC 의 921600 데이터를 break·SysRq 로 읽어 Pi 가 멈춘다
   (2026-11-06 실제로 멈췄다). 꺼 둔 곳: `/boot/firmware/current/cmdline.txt`·`old/cmdline.txt` 에서 `console=serial0,115200`

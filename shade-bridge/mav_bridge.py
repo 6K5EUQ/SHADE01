@@ -16,6 +16,9 @@ UDP 로 중계하고, 반대 방향도 그대로 흘린다.
     MAV_UDP_PORT UDP 리슨 포트 (기본 14550)
     MAV_SERIALS  우선순위 목록 "경로@보레이트,…" — 앞이 메인, 뒤가 예비. "usb" 는 이 기체 FC 의 by-id 링크.
                  주면 MAV_SERIAL·MAV_BAUD 는 안 쓴다. 기체 탑재 Pi5: /dev/ttyAMA0@921600,usb
+    MAV_PEER_BATCH_MS  peer 로 보낼 바이트를 이만큼 모아 보낸다 (기본 0 = 읽는 대로). Pi5 LTE 패킷 수 절약
+    MAV_PEER_DROP_ARMED  시동 중에만 peer(원격 GCS)로 안 보낼 메시지 ID "331,105,…". 고정 대상(로컬 트래커·tlog)은
+                 그대로 받는다. 비우면 거르지 않는다 (기본). 기체 탑재 Pi5 의 LTE 절약용
 
 pyserial 외에는 의존성이 없다. mavlink-router / MAVProxy / pymavlink 를 쓰지
 않는 이유는 프레임을 해석할 필요가 없기 때문이다 — 바이트를 그대로 옮긴다.
@@ -79,6 +82,70 @@ TAILSCALE_WAIT_INTERVAL = 3.0
 
 # 한 번에 읽는 최대 바이트. MAVLink v2 최대 프레임(280B)보다 넉넉하게.
 READ_CHUNK = 4096
+
+# peer 로 보낼 바이트를 이만큼(ms) 모아 보낸다. LTE 는 Tailscale 중계 포장이 패킷마다 붙어 바이트보다
+# 패킷 수가 사용량을 정한다 (2026-11-06 비행: 1340 pkt/s, 동글 tx 가 내용의 약 5배). 0 이면 읽는 대로 (기본).
+PEER_BATCH_S = float(os.environ.get("MAV_PEER_BATCH_MS", "0")) / 1000.0
+PEER_BATCH_MAX = 1200    # Tailscale MTU 1280 아래 — 쪼개지지 않게
+
+# 시동 중 peer 로 안 보낼 메시지 ID. 지상(시동 꺼짐)에서는 전부 보낸다 — 비행 전 점검(preflight)이
+# HIGHRES_IMU·SCALED_PRESSURE·ALTITUDE 등을 peer 로 읽는다.
+PEER_DROP_ARMED = {int(x) for x in os.environ.get("MAV_PEER_DROP_ARMED", "").split(",") if x.strip()}
+
+
+class PeerFilter:
+    """FC 바이트 흐름을 MAVLink 프레임으로 갈라 시동 중이면 `drop` 의 메시지를 뺀다.
+
+    시동 여부는 흐름 속 FC(comp 1) HEARTBEAT 의 base_mode 로 본다. 프레임이 아닌 바이트(동기 전)는
+    그대로 흘린다 — 거르는 쪽이 틀려도 텔레메트리가 사라지지 않게. 끝이 잘린 프레임은 다음 조각까지 들고 있다.
+    """
+    MAX_FRAME = 280
+
+    def __init__(self, drop):
+        self.drop = set(drop)
+        self.buf = bytearray()
+        self.armed = False
+
+    def feed(self, data):
+        b = self.buf
+        b += data
+        out = bytearray()
+        i = 0
+        n = len(b)
+        while i < n:
+            c = b[i]
+            if c == 0xFD:
+                if n - i < 10:
+                    break
+                ln, flags = b[i + 1], b[i + 2]
+                total = 12 + ln + (13 if flags & 1 else 0)
+                comp, msgid, pay = b[i + 6], b[i + 7] | b[i + 8] << 8 | b[i + 9] << 16, i + 10
+            elif c == 0xFE:
+                if n - i < 6:
+                    break
+                ln = b[i + 1]
+                total = 8 + ln
+                comp, msgid, pay = b[i + 4], b[i + 5], i + 6
+            else:
+                j = i + 1
+                while j < n and b[j] not in (0xFD, 0xFE):
+                    j += 1
+                out += b[i:j]
+                i = j
+                continue
+            if n - i < total:
+                break
+            if msgid == 0 and comp == 1:
+                # HEARTBEAT: custom_mode(4) type autopilot base_mode … — v2 는 끝의 0 을 잘라 보낸다
+                self.armed = ln > 6 and bool(b[pay + 6] & 0x80)
+            if not (self.armed and msgid in self.drop):
+                out += b[i:i + total]
+            i += total
+        del b[:i]
+        if len(b) > self.MAX_FRAME:          # 길이 바이트가 쓰레기였다 — 들고 있지 말고 흘린다
+            out += b
+            b.clear()
+        return bytes(out)
 
 
 def log(msg):
@@ -350,6 +417,26 @@ def main():
 
     # 최근에 패킷을 보내온 GCS. {(ip, port): 마지막 수신 시각}
     peers = {}
+    pfilter = PeerFilter(PEER_DROP_ARMED) if PEER_DROP_ARMED else None
+    pend = bytearray()      # peer 로 보낼 바이트 — PEER_BATCH_S 동안 모아 한 데이터그램으로
+    pend_since = 0.0
+
+    def flush_peers(now):
+        nonlocal pend_since
+        for i in range(0, len(pend), PEER_BATCH_MAX):
+            chunk = bytes(pend[i:i + PEER_BATCH_MAX])
+            for addr in peers:
+                if now - peers[addr] > PEER_TIMEOUT or addr in fixed:
+                    continue          # 고정 대상은 따로 원본을 받는다
+                try:
+                    sock.sendto(chunk, addr)
+                except OSError:
+                    pass
+        pend.clear()
+        pend_since = 0.0
+
+    if pfilter:
+        log("mav_bridge: 시동 중 peer 로 안 보내는 메시지: " + ",".join(map(str, sorted(PEER_DROP_ARMED))))
 
     ser = None
     last_open_try = 0.0
@@ -420,6 +507,8 @@ def main():
                 cand = (cand + 1) % len(CANDIDATES)
                 continue
             log("mav_bridge: serial opened: %s @ %d" % (path, baud))
+            if pfilter:
+                pfilter.buf.clear()          # 옛 포트의 잘린 프레임을 새 흐름에 붙이지 않는다
             last_data = now
             last_probe = now
             # 시리얼이 없는 동안 소켓 버퍼에 쌓인 것을 버리고 시작한다.
@@ -438,8 +527,10 @@ def main():
             verified = False
             hb_buf.clear()
 
+        if pend and now - pend_since >= PEER_BATCH_S:
+            flush_peers(now)
         try:
-            rlist, _, _ = select.select([ser, sock], [], [], 0.2)
+            rlist, _, _ = select.select([ser, sock], [], [], PEER_BATCH_S if pend else 0.2)
         except (OSError, ValueError):
             # 시리얼 fd 가 무효해진 경우 (장치 사라짐).
             rlist = []
@@ -501,15 +592,11 @@ def main():
                 continue
 
             if data:
-                for addr in peers:
-                    if now - peers[addr] > PEER_TIMEOUT:
-                        continue
-                    if addr in fixed:
-                        continue  # 아래에서 한 번 보낸다
-                    try:
-                        sock.sendto(data, addr)
-                    except OSError:
-                        pass
+                pend += pfilter.feed(data) if pfilter else data
+                if not PEER_BATCH_S or len(pend) >= PEER_BATCH_MAX:
+                    flush_peers(now)
+                elif not pend_since:
+                    pend_since = now
                 for addr in fixed:
                     try:
                         sock.sendto(data, addr)

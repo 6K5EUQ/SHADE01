@@ -1766,8 +1766,8 @@ async function pollLive(now) {
     } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
   } catch { S = { live: false, d: {}, err: true }; }
   render();
-  // 연결 중에는 응답이 오는 대로 바로 다시 묻는다(최소 0.2초) — 1초 간격이면 그만큼 늦게 보였다
-  pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : 200) : 4000);
+  // 연결 중에는 응답이 오는 대로 바로 다시 묻는다 — rim3 앱 0.1초(10 Hz), 웹 0.2초, 원격 앱 0.5초
+  pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
 async function loadRec() {
   try {
