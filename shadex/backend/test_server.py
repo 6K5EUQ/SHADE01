@@ -585,3 +585,33 @@ def test_logs_delete_local_then_pi_copy(env):
         assert seen == [{'name': 'log_1_2026-1-1-1-1-1.ulg', 'flight': '/fs/microsd/log/2026-01-01/01_01_01.ulg', 'local': True}]
     finally:
         pi.shutdown()
+
+
+def test_cam_live_streams_and_forwards(env):
+    """캠 실시간: 로컬 캠을 그대로 흘리고, share_via 가 있으면(rim3) Pi5 백엔드로 넘긴다. 캠이 없으면 503."""
+    seen = []
+
+    class C(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get('X-SHADEX')))
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f')
+            self.end_headers()
+            self.wfile.write(b'--f\r\nContent-Type: image/jpeg\r\n\r\nJPG\r\n')
+
+    cam = serve(ThreadingHTTPServer(('127.0.0.1', 0), C))
+    try:
+        env.ctx.cam = f'http://127.0.0.1:{cam.server_address[1]}'
+        with urllib.request.urlopen(env.base + '/api/cam/live') as r:
+            assert r.headers['Content-Type'].startswith('multipart/x-mixed-replace') and b'JPG' in r.read()
+        assert seen[-1] == ('/live', None)
+        env.ctx.share_via = env.ctx.cam                     # rim3: Pi5 백엔드로
+        assert b'JPG' in get(env.base + '/api/cam/live')[1]
+        assert seen[-1] == ('/api/cam/live', '1')
+        env.ctx.share_via, env.ctx.cam = None, 'http://127.0.0.1:9'
+        assert get(env.base + '/api/cam/live')[0] == 503
+    finally:
+        cam.shutdown()

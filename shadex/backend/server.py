@@ -39,6 +39,7 @@ DEFAULT_MASTER = 'http://100.113.82.108:4500'                 # 기체 Pi5(shade
 DEFAULT_PEERS = ('100.99.120.110', '100.117.47.105')          # ku-dgs1, rim3 (gram 은 뺐다 2026-11-06)
 DEFAULT_LTE = 'http://100.113.82.108:4500'                    # rim3 가 LTE 링크 품질을 묻는 곳 (Pi5 백엔드)
 DEFAULT_WEB = 'https://shade01.shade-signals.com'
+DEFAULT_CAM = 'http://127.0.0.1:8092'                         # 기체 Pi5 의 shadex-cam (pi/cam/)
 PEER_CACHE_S = 2.0                                            # 상태 칸(hb·share·push·link) 은 2초 묵혀 묻는다
 PEER_CACHED = ('/api/hb', '/api/share', '/api/push', '/api/linkctl', '/api/logs/sync')
 
@@ -354,6 +355,7 @@ class Ctx:
         self.role = role
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
+        self.cam = os.environ.get('SHADEX_CAM', DEFAULT_CAM).rstrip('/')   # 캠 실시간 — share_via 가 있으면 그쪽으로 넘긴다
         self.logsync_via = None        # 로그 올리기를 넘길 곳 — rim3 에 FC USB 가 없을 때 Pi5 백엔드
         self.logsync_force = False     # True 면 USB 유무와 상관없이 늘 넘긴다
         self.master = master.rstrip('/')
@@ -572,6 +574,30 @@ def make_handler(ctx, peer=False):
             finally:
                 ctx.pf_lock.release()
 
+        def _pipe(self, url, hdr=None):
+            """캠 실시간(multipart JPEG)을 그대로 흘린다. 앱이 끊으면 위로도 끊겨 카메라 송출이 멈춘다."""
+            try:
+                up = urllib.request.urlopen(urllib.request.Request(url, headers=hdr or {}), timeout=15)
+            except Exception:
+                return self._send(503, {'error': 'cam unavailable'})
+            self.send_response(200)
+            self.send_header('Content-Type', up.headers.get('Content-Type', 'application/octet-stream'))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            try:
+                while True:
+                    b = up.read1(65536)
+                    if not b:
+                        break
+                    self.wfile.write(b)
+                    self.wfile.flush()
+            except OSError:
+                pass
+            finally:
+                up.close()
+
         # --- 원격(ku·gram) → rim3 ---
         def _upstream(self, base, pathq, method='GET', body=None, extra=None, timeout=15):
             hdr = {'Accept-Encoding': 'gzip', **(extra or {})}
@@ -606,6 +632,8 @@ def make_handler(ctx, peer=False):
                     return self._send(code, data, ct)
                 if p == '/api/preflight/stream':
                     return self._remote_stream(pathq, body)
+                if p == '/api/cam/live':
+                    return self._pipe(ctx.master + '/api/cam/live', {'X-SHADEX': '1'})
                 key = pathq if self.command == 'GET' and p in PEER_CACHED else None
                 if key:
                     with ctx.peer_lock:
@@ -697,6 +725,10 @@ def make_handler(ctx, peer=False):
                     return self._send(200, {'on': share_status(ctx.run)})
                 except Exception as e:
                     return self._send(500, {'error': str(e)})
+            if p == '/api/cam/live':
+                if ctx.share_via:
+                    return self._pipe(ctx.share_via + '/api/cam/live', {'X-SHADEX': '1'})
+                return self._pipe(ctx.cam + '/live')
             if p == '/api/hb':
                 age = ctx.hb.age()
                 return self._send(200, {'sending': ctx.hb.sending(),

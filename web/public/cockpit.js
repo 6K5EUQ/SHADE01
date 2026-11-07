@@ -2104,7 +2104,10 @@ function appInit() {
   const st = document.createElement('style');
   st.textContent = `
 #pushSt[hidden] { display: none; }
-#shareSt { cursor: pointer; }
+#shareSt, #camSt { cursor: pointer; }
+#camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
+#camView { position: absolute; top: 59px; right: 12px; width: min(36%, 420px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; box-shadow: 0 2px 10px #0003; background: #000; z-index: 4; }
+#camView[hidden] { display: none; }
 #shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
  }
@@ -2167,6 +2170,7 @@ function appInit() {
 
   $('linkSt').insertAdjacentHTML('beforebegin',
     '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
+    '<span class="st" id="camSt" title="캠"><svg class="i"><use href="#i-cam"/></svg></span>' +
     '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
   document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b>LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
@@ -2186,6 +2190,16 @@ function appInit() {
     if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareSt');
     appRender();
   });
+  // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 연결을 끊어 송출이 멈춘다
+  $('view').insertAdjacentHTML('afterend', '<img id="camView" alt="" hidden>');
+  const camSet = (on) => {
+    const v = $('camView');
+    v.hidden = !on;
+    $('camSt').classList.toggle('on', on);
+    if (on) v.src = '/api/cam/live?' + Date.now(); else v.removeAttribute('src');
+  };
+  $('camView').addEventListener('error', () => { if (!$('camView').hidden) { camSet(false); btnFail('camSt'); } });
+  $('camSt').addEventListener('click', () => camSet($('camView').hidden));
   // 하행이 끊겼을 때 사람이 고르는 RTL — 두 번 눌러야 나간다. 상행은 살아 있을 수 있어 앱은 보내기만 한다
   $('rtlBtn').addEventListener('click', async () => {
     const b = $('rtlBtn');

@@ -1,0 +1,14 @@
+# 기체 Pi5 — SHADEX 캠. 시동 중 녹화(~/shade-cam/rec), 앱이 보면 실시간 (Pi5 백엔드 /api/cam/live 경유).
+#   cp pi/cam/shadex-cam.service ~/.config/systemd/user/ && systemctl --user enable --now shadex-cam
+# 예전 폰용 shade-cam(~/SHADE_APP/cam)은 카메라를 같이 못 잡아 껐다 (2026-11-08).
+[Unit]
+Description=SHADEX cam on the onboard Pi5 (record while armed, live on request)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/SHADE01/pi/cam/shadex_cam.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
