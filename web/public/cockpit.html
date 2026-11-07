@@ -193,7 +193,10 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 #recPane .up svg.i, #misPane .up svg.i { width: 19px; height: 19px; stroke-width: 1.8; }
 #recPane .up .spin { display: none; width: 15px; height: 15px; margin: 2px; border: 2px solid var(--line); border-top-color: var(--acc); border-radius: 50%; animation: upSpin .8s linear infinite; }
 #recPane .up.run svg.i { display: none; } #recPane .up.run .spin { display: block; }   /* 받는 동안 화살표 대신 로딩 원 */
-#recPane .up.bad { color: var(--bad); }
+#recPane .up .warn, #recPane .up .cnt { display: none; }
+#recPane .up.bad svg.i, #recPane .up.ok svg.i { display: none; }
+#recPane .up.bad .warn { display: block; color: var(--warn); }   /* 실패·문제 — 세모 경고 */
+#recPane .up.ok .cnt { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--acc); color: #fff; font-size: 12px; font-weight: 700; }   /* 완료 — 올린 개수 */
 @keyframes upSpin { to { transform: rotate(360deg); } }
 .pbmsg { color: var(--dim); font-size: 13px; padding: 8px 0; }
 .pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
@@ -226,7 +229,7 @@ body.mispane .pane > :not(#misPane, .ident) { display: none; }
 #recPane, #misPane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 #recPane[hidden], #misPane[hidden] { display: none; }
 #misPane { border-top: 1px solid var(--line); padding-top: 14px; }
-#recPane { grid-column: 2; grid-row: 1; align-self: start; justify-self: start; position: relative; margin: 100px 0 0 18px; width: 270px; max-height: calc(100% - 230px); z-index: 3;
+#recPane { grid-column: 2; grid-row: 1; align-self: start; justify-self: start; position: relative; margin: 100px 0 0 18px; width: 300px; max-height: calc(100% - 230px); z-index: 3;
   background: rgba(237,237,239,.94); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 #recX { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--dim); cursor: pointer; padding: 0 2px; flex: none; }
 #recList { overflow-y: auto; min-height: 0; max-height: 360px; scrollbar-width: none; }   /* 한 번에 6줄 (60 px × 6) */
@@ -347,6 +350,7 @@ body.opened .bar, body.opened .tabs, body.opened .tiles { animation: fadeIn .6s 
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <!-- SHADE SIGNALS 워드마크 — shade-signals.com 의 wordmark.js 가 그리는 자형 그대로 -->

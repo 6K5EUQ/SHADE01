@@ -1481,8 +1481,10 @@ function upPaint() {
   const b = $('pbUp');
   if (!b) return;
   const s = sync.st || {};
-  b.className = 'up' + (s.state === 'running' ? ' run' : s.state === 'error' ? ' bad' : '');
-  b.title = s.state === 'error' ? s.reason || '오류' : '업로드';
+  // 진행 중 = 도는 원 · 완료 = 올린 개수 · 실패나 사유가 붙은 완료 = 세모 경고
+  const bad = s.state === 'error' || (s.state === 'done' && s.reason);
+  b.className = 'up' + (s.state === 'running' ? ' run' : bad ? ' bad' : s.state === 'done' ? ' ok' : '');
+  b.title = bad ? s.reason || '오류' : '업로드';
   b.lastChild.textContent = s.state === 'done' ? String(s.uploaded || 0) : '';
 }
 function upNext(was) {
@@ -2139,7 +2141,7 @@ function appInit() {
     b._t = setTimeout(rtlReset, 4000);
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
-  $('recX').insertAdjacentHTML('beforebegin', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><i class="spin"></i><span></span></button>');
+  $('recX').insertAdjacentHTML('beforebegin', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><i class="spin"></i><svg class="i warn"><use href="#i-warn"/></svg><b class="cnt"></b></button>');
   $('pbUp').onclick = upStart;
   appOn = true;
   appLoop(); linkLoop();
