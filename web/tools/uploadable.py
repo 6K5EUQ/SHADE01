@@ -11,7 +11,7 @@
 |---|---|
 | `unreadable` | 서버가 이 파일을 렌더하지 못한다 — 목록에 회색 줄만 남는다 |
 | `abort` | arm 하자마자 disarm (`classify()` 기준 6초 이하) |
-| `indoor` | GPS 가 붙어 있는데 **한 번도 측위를 못 했다** — 실내다 |
+| `indoor` | **야외 GPS 판정**(`outdoor_enough()`: 위성 15기 이상 · eph 1.0m 이하)을 못 넘었다 — GPS 기록이 없어도 (2026-11-07) |
 
 `ground`·`hover`·`noarm`·`unknown` 은 **올린다.** 지상 시험도 진동·전류 점검에
 쓰이고, 나중에 되돌아볼 수 있어야 한다.
@@ -31,7 +31,7 @@
 ([분석](../../flights/2026-09-11-mission-failure.md)). 시도했다는 사실 자체가
 기록 가치다 — 성공 여부는 상관없다.
 
-⚠️ **야외에서만 인정한다.** `outdoor_enough()` 가 **위성 15기 이상 · eph 1.0m 이하**
+⚠️ **야외에서만 올린다** (자동 모드 태그도). `outdoor_enough()` 가 **위성 15기 이상 · eph 1.0m 이하**
 를 요구한다. `gps_verdict()` 의 「fix 3D 를 한 번이라도 잡았나」로는 부족하다 —
 창가 실내도 fix 3 이 잡힌다 (실측 2026-09-12: fix 3 · 위성 11 · eph 2.41m).
 야외 실측은 위성 30~31 · eph 0.14~0.17m 라 여유가 넉넉하다.
@@ -168,6 +168,14 @@ def verdict(path):
         indoor, why = False, 'gps 판정 실패(%s)' % type(exc).__name__
     if indoor:
         return 'skip', why
+    # 🔴 야외 GPS 판정(위성 15기 · eph 1.0m)을 못 넘으면 올리지 않는다 — GPS 기록이 없는 것도 (2026-11-07 사용자 결정).
+    #    창가 실내도 fix 3D 가 잡혀 위의 판정을 통과했다 — 8/21·9/1·9/9·9/17 실내 시험 19편이 그렇게 올라갔다.
+    try:
+        outdoor, why2 = outdoor_enough(ulog)
+    except Exception as exc:                              # noqa: BLE001
+        outdoor, why2 = True, '야외 판정 실패(%s) — 올린다' % type(exc).__name__
+    if not outdoor:
+        return 'skip', 'indoor: %s' % why2
 
     # classify() 는 row 를 받는다 — 판정에 쓰는 값만 채워 준다.
     # 🔴 `nav` 를 빼먹지 마라. 없으면 자동 모드 배지(rtl·misn)가 안 나오고
@@ -192,19 +200,10 @@ def verdict(path):
     # 🔴 자동 모드를 **시도한** 로그는 배지가 `ground` 여도 살린다 (2026-09-13).
     #    2026-09-11 미션 3회 실패가 전부 0.73MB 라 `ground` 로 지워졌는데,
     #    그 셋이 dataman 결함의 유일한 증거였다.
-    #    단 **야외에서만** — 실내 시험까지 올리면 지상 기록과 섞인다.
+    #    실내는 위에서 이미 걸렀다.
     auto = extract.auto_tags(rep.get('nav'), rep.get('msgs'))
     if auto:
-        try:
-            ok, why2 = outdoor_enough(ulog)
-        except Exception as exc:                          # noqa: BLE001
-            return 'keep', '%s+%s (야외 판정 실패 %s — 올린다)' % (
-                badge, '+'.join(auto), type(exc).__name__)
-        if ok:
-            return 'keep', '%s+%s (%s)' % (badge, '+'.join(auto), why2)
-        # 실내면 자동 모드를 무시하고 배지만으로 다시 판단한다.
-        if badge in SKIP_BADGES:
-            return 'skip', '%s (실내: %s)' % (badge, why2)
+        return 'keep', '%s+%s (%s)' % (badge, '+'.join(auto), why2)
     return 'keep', badge
 
 def main():
