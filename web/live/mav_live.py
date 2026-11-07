@@ -1961,11 +1961,14 @@ class Handler(BaseHTTPRequestHandler):
         # curl 로는 여전히 쓸 수 있어 남겨 둔다 — 긴 지상 테스트 뒤 차트를
         # 비우고 싶을 때 편하다.
         if path == '/api/reset':
-            # 항적만 지운다. 새 비행을 같은 창에서 볼 때 쓴다.
+            # 항적만 지운다. 새 비행을 같은 창에서 볼 때 쓴다. what=track 이면 FC 메시지는 남긴다 (앱의 Del 키).
+            only_track = 'what=track' in query.split('&')
             with self.st.lock:
                 self.st.track.clear()
                 self.st.track_total = 0      # 안 되돌리면 dropped 가 음수가 된다
                 self.st._last_pt = None
+                if only_track:
+                    return self._send(200, '{"ok":true}', 'application/json')
                 self.st.messages.clear()
                 self.st.msg_total = 0
                 self.st._chunks.clear()

@@ -42,7 +42,7 @@ DEFAULT_WEB = 'https://shade01.shade-signals.com'
 PEER_CACHE_S = 2.0                                            # 상태 칸(hb·share·push·link) 은 2초 묵혀 묻는다
 PEER_CACHED = ('/api/hb', '/api/share', '/api/push', '/api/linkctl', '/api/logs/sync')
 
-PROXY_EXACT = ('/api/live/state', '/api/state', '/api/link', '/api/recordings')
+PROXY_EXACT = ('/api/live/state', '/api/state', '/api/link', '/api/recordings', '/api/reset')   # reset: 앱 Del 키로 항적 지우기
 PROXY_PREFIX = ('/api/playback/', '/api/play')
 
 MIME = {

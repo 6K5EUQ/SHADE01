@@ -1787,6 +1787,13 @@ renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('geo3d');
 addEventListener('keydown', (e) => {
+  // 앱: Del 키로 쌓인 비행 항적(꼬리)을 지운다 — 트래커 쪽도 비워야 다음 폴에 되살아나지 않는다. 입력 칸에서는 무시
+  if (APP && e.key === 'Delete' && !pb.on && !e.target.closest('input, select, textarea')) {
+    fetch('/api/reset?what=track', { cache: 'no-store' }).catch(() => {});
+    track = []; trkHave = 0; gTrkReset = true; trkFit = '';
+    render();
+    return;
+  }
   if (e.key === 'Escape') { if (!$('modal').hidden) $('modal').hidden = true; }
   else if (intro && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); launch(); }   // 좁은 창에서 스페이스가 페이지를 내리지 않게
 });
