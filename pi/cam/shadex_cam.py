@@ -14,13 +14,20 @@
 127.0.0.1 에만 연다. 앱은 Pi5 백엔드(/api/cam/live)를 거친다.
   GET /status  {camera, rec, file, viewers}
   GET /live    multipart/x-mixed-replace JPEG — 한 명만 (먼저 온 쪽). 보는 중이면 409 {"error":"busy"}
+  GET /recs    끝난 녹화 [{name, t0, t1, size}] — t0/t1 은 첫·마지막 프레임 UTC epoch 초 (앱 로그 재생이 맞춘다)
+  GET /rec/<이름>  녹화 파일 (Range 지원). 녹화 중·정리 중인 파일은 404
 
-녹화 파일은 REC_KEEP_DAYS 지나면 지운다 (켤 때와 한 시간마다).
+녹화가 끝나면 옆에 <이름>.json {t0, t1} 을 쓰고, 뒤에서 이어 붙이기 쉬운 mp4 로 다시 싼다
+(-c copy +faststart — 재생 PC 의 <video> 가 바로 찾아 가게). 실패하면 조각 mp4 원본을 그대로 둔다.
+.json 이 없는 옛 녹화는 파일명(KST)을 t0, 수정 시각을 t1 로 본다 (초 단위로 거칠다).
+
+녹화 파일은 REC_KEEP_DAYS 지나면 지운다 (켤 때와 한 시간마다). .json 도 같이.
 """
 
 import json
 import os
 import queue
+import datetime as dt
 import re
 import signal
 import socket
@@ -43,6 +50,10 @@ POLL_S = 0.5
 REC_RETRY_S = 10.0          # 녹화 ffmpeg 가 죽으면 이만큼 뒤에 다시 (디스크가 찼을 때 0.5초마다 띄우지 않게)
 REC_KEEP_DAYS = 30
 REC_NAME = re.compile(r'^\d{8}_\d{6}(_\d+)?\.mp4$')
+KST = dt.timezone(dt.timedelta(hours=9))     # 파일명은 Pi 의 지역 시각(KST)
+REMUX_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y']
+FILE_CHUNK = 256 * 1024
+FILE_WRITE_TIMEOUT = 30.0   # /rec 받는 쪽이 이만큼 안 받아 가면 끊는다
 LIVE_WRITE_TIMEOUT = 5.0    # 시청자에게 한 장 쓰는 데 이보다 오래 걸리면(멈춘·반쯤 끊긴 연결) 끊는다
 
 CAM_ARGV = ['rpicam-vid', '-n', '-t', '0', '--codec', 'yuv420', '--width', str(W), '--height', str(H),
@@ -116,13 +127,19 @@ class Feed:
                                   stdout=None if out else subprocess.PIPE, stderr=None)
         self.q = queue.Queue(maxsize=8)
         self.dropped = 0
+        self.t0 = self.t1 = None    # 처음·마지막으로 넘긴 프레임의 시각 (epoch 초) — 녹화 .json
         threading.Thread(target=self._pump, daemon=True).start()
 
-    def put(self, buf):
+    def put(self, buf, at=None):
         try:
             self.q.put_nowait(buf)
         except queue.Full:
             self.dropped += 1
+            return
+        at = time.time() if at is None else at
+        if self.t0 is None:
+            self.t0 = at
+        self.t1 = at
 
     def _pump(self):
         while True:
@@ -178,6 +195,7 @@ class Cam:
         self.left_at = 0.0          # 마지막 시청자가 나간 시각
         self.want_rec = False
         self.rec_retry_at = 0.0     # 녹화가 죽었으면 이 시각(monotonic)까지 다시 안 띄운다
+        self.finishing = set()      # 끝났지만 .json·다시 싸기가 아직인 녹화 이름 — /recs·/rec 에서 뺀다
 
     # --- 카메라 ---
     def _cam_on(self):
@@ -221,13 +239,14 @@ class Cam:
                 if not k:
                     return
                 got += k
+            at = time.time()        # 프레임이 다 온 시각 — 녹화 t0/t1 의 기준
             frame = bytes(buf)
             with self.lock:
                 if self.proc is not p:
                     return
                 rec, live = self.rec, self.live
             if rec:
-                rec.put(frame)
+                rec.put(frame, at)
             if live and n % LIVE_LEVELS[self.level][3] == 0:
                 live.put(frame)
             n += 1
@@ -237,7 +256,7 @@ class Cam:
         if self.rec and self.rec.alive():
             return
         if self.rec:                # 녹화 ffmpeg 가 죽었다 (디스크 가득 등)
-            self.rec.close()
+            self._finish(self.rec, self.rec_file)
             self.rec = None
             self.rec_retry_at = now + REC_RETRY_S
             log('rec died', self.rec_file.name, '- retry in %.0f s' % REC_RETRY_S)
@@ -256,8 +275,37 @@ class Cam:
     def _rec_off(self):
         r, self.rec = self.rec, None
         if r:
-            r.close()
+            self._finish(r, self.rec_file)
             log('rec stop', self.rec_file.name, 'dropped', r.dropped)
+
+    def _finish(self, feed, f):
+        """녹화 Feed 를 닫고, 뒤에서 ffmpeg 가 끝나길 기다려 .json 을 쓰고 다시 싼다. 잠금을 쥔 채 불린다."""
+        feed.close()
+        self.finishing.add(f.name)
+        threading.Thread(target=self._seal, args=(feed, f), daemon=True).start()
+
+    def _seal(self, feed, f):
+        try:
+            try:
+                feed.p.wait(15)     # _reap 이 10초 뒤 죽인다
+            except subprocess.TimeoutExpired:
+                pass
+            if feed.t0 is not None:
+                write_sidecar(f, feed.t0, feed.t1)
+            remux(f)
+        except Exception as e:
+            log('seal error', f.name, repr(e))
+        finally:
+            with self.lock:
+                self.finishing.discard(f.name)
+
+    def busy_names(self):
+        """지금 쓰는 중이라 내주면 안 되는 녹화 이름."""
+        with self.lock:
+            out = set(self.finishing)
+            if self.rec and self.rec_file:
+                out.add(self.rec_file.name)
+            return out
 
     # --- 실시간 ---
     def _live_on(self):
@@ -361,9 +409,106 @@ class Cam:
 
     def shutdown(self):
         with self.lock:
+            r, f = self.rec, self.rec_file
             self._rec_off()
+            if r and r.t0 is not None:      # 곧 os._exit — 뒤 스레드를 못 기다린다. .json 만 쓰고 원본(조각 mp4)은 그대로
+                try:
+                    write_sidecar(f, r.t0, r.t1)
+                except OSError as e:
+                    log('sidecar failed', f.name, e)
             self._live_off()
             self._cam_off()
+
+
+def sidecar(f):
+    return Path(f).with_suffix('.json')
+
+
+def write_sidecar(f, t0, t1):
+    """<이름>.json {t0, t1} — 첫·마지막 프레임의 UTC epoch 초. 원자적으로 쓴다."""
+    j, tmp = sidecar(f), Path(f).with_suffix('.json.tmp')
+    tmp.write_text(json.dumps({'t0': round(t0, 3), 't1': round(t1, 3)}))
+    os.replace(tmp, j)
+
+
+def remux(f, argv=None):
+    """조각 mp4 → 찾아 가기 쉬운 mp4 (-c copy +faststart). 다 쓰면 원자적으로 바꾼다. 실패하면 원본 그대로. 성공 여부."""
+    f = Path(f)
+    if not f.is_file():
+        return False
+    tmp = f.with_name('.' + f.name + '.tmp')
+    argv = argv or REMUX_ARGV
+    try:
+        r = subprocess.run(argv + ['-i', str(f), '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4', str(tmp)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
+        if r.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
+            raise RuntimeError((r.stderr or b'').decode(errors='replace').strip()[-200:] or 'exit %d' % r.returncode)
+        st = f.stat()
+        os.replace(tmp, f)
+        os.utime(f, (st.st_atime, st.st_mtime))     # 보관 기한(prune)·옛 t1 추정은 녹화 시각 기준 그대로
+        return True
+    except Exception as e:
+        log('remux failed', f.name, e)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def name_t0(name):
+    """파일명(KST)의 epoch 초. 이름꼴이 아니면 None."""
+    try:
+        return dt.datetime.strptime(name[:15], '%Y%m%d_%H%M%S').replace(tzinfo=KST).timestamp()
+    except ValueError:
+        return None
+
+
+def list_recs(d=None, skip=()):
+    """끝난 녹화 [{name, t0, t1, size}] — t0 순. skip 은 녹화·정리 중인 이름."""
+    d = Path(d or REC_DIR)
+    out = []
+    try:
+        files = sorted(d.glob('*.mp4'))
+    except OSError:
+        return out
+    for f in files:
+        if not REC_NAME.match(f.name) or f.name in skip:
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        t0 = t1 = None
+        try:
+            j = json.loads(sidecar(f).read_text())
+            t0, t1 = float(j['t0']), float(j['t1'])
+        except (OSError, ValueError, KeyError, TypeError):
+            t0, t1 = name_t0(f.name), st.st_mtime      # 옛 녹화 — 초 단위로 거칠다
+        if t0 is None:
+            continue
+        out.append({'name': f.name, 't0': t0, 't1': max(t0, t1), 'size': st.st_size})
+    out.sort(key=lambda x: x['t0'])
+    return out
+
+
+def parse_range(h, size):
+    """Range 머리 → (시작, 끝) 끝 포함. 없으면 None, 못 맞추면 ValueError. bytes=a-b · a- · -n 한 구간만."""
+    if not h:
+        return None
+    m = re.fullmatch(r'\s*bytes=(\d*)-(\d*)\s*', h)
+    if not m or (not m.group(1) and not m.group(2)):
+        raise ValueError(h)
+    if not m.group(1):
+        n = int(m.group(2))
+        if n == 0:
+            raise ValueError(h)
+        return max(0, size - n), size - 1
+    a = int(m.group(1))
+    b = int(m.group(2)) if m.group(2) else size - 1
+    if a >= size or b < a:
+        raise ValueError(h)
+    return a, min(b, size - 1)
 
 
 def tracker_armed():
@@ -408,6 +553,10 @@ def prune(d=None, now=None, days=REC_KEEP_DAYS):
             if REC_NAME.match(f.name) and f.is_file() and now - f.stat().st_mtime > days * 86400:
                 f.unlink()
                 gone.append(f.name)
+                try:
+                    sidecar(f).unlink()
+                except FileNotFoundError:
+                    pass
         except OSError as e:
             log('prune failed', f.name, e)
     if gone:
@@ -447,7 +596,60 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _json(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _rec(self, name):
+        """녹화 파일 하나 — 이름은 이름꼴만, 녹화·정리 중이면 404. Range 를 받는다 (<video> 가 찾아 간다)."""
+        if not REC_NAME.match(name) or name in cam.busy_names():
+            return self._json(404, {'error': 'not found'})
+        f = REC_DIR / name
+        try:
+            fh = open(f, 'rb')
+        except OSError:
+            return self._json(404, {'error': 'not found'})
+        with fh:
+            size = os.fstat(fh.fileno()).st_size
+            try:
+                rg = parse_range(self.headers.get('Range'), size)
+            except ValueError:
+                self.send_response(416)
+                self.send_header('Content-Range', 'bytes */%d' % size)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            a, b = rg or (0, size - 1)
+            n = max(0, b - a + 1)
+            self.send_response(206 if rg else 200)
+            self.send_header('Content-Type', 'video/mp4')
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(n))
+            if rg:
+                self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+            self.end_headers()
+            self.connection.settimeout(FILE_WRITE_TIMEOUT)
+            fh.seek(a)
+            try:
+                while n > 0:
+                    chunk = fh.read(min(FILE_CHUNK, n))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    n -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+                self.close_connection = True
+
     def do_GET(self):
+        path = self.path.split('?', 1)[0]
+        if path == '/recs':
+            return self._json(200, list_recs(skip=cam.busy_names()))
+        if path.startswith('/rec/'):
+            return self._rec(path[len('/rec/'):])
         if self.path == '/status':
             b = json.dumps(cam.status()).encode()
             self.send_response(200)

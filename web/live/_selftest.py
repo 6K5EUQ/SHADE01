@@ -417,6 +417,33 @@ def t_playback_cache_truncated():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def t_t0_utc():
+    """재생 프레임 t=0 의 UTC — GPS time_utc_usec 와 그 timestamp 짝의 중앙값 (기내 녹화 맞추기)."""
+    import numpy as np
+    import playback
+
+    class DS:
+        def __init__(self, name, data):
+            self.name, self.data = name, data
+
+    class U:
+        def __init__(self, *ds):
+            self.data_list = list(ds)
+    ts = np.array([0, 10_000_000, 10_200_000, 10_400_000, 10_600_000], dtype=np.uint64)
+    tu = np.array([0, 1_791_878_845_000_000, 1_791_878_845_200_000, 1_791_878_999_000_000,
+                   1_791_878_845_600_000], dtype=np.uint64)      # 0 = 수신 전, 셋째 뒤는 튀는 표본
+    off = playback._utc_offset(U(DS('vehicle_gps_position', {'timestamp': ts, 'time_utc_usec': tu})))
+    check('GPS 짝 중앙값 (0·튀는 값 무시)', round(off, 3), 1_791_878_835.0)
+    off = playback._utc_offset(U(DS('sensor_gps', {'timestamp': ts, 'time_utc_usec': tu})))
+    check('vehicle_gps_position 없으면 sensor_gps', round(off, 3), 1_791_878_835.0)
+    check('GPS 시각 없음 → None', playback._utc_offset(U(DS('sensor_gps', {'timestamp': ts, 'time_utc_usec': ts * 0}))), None)
+    real = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'logs', '2026-10-13_08_07_25.ulg')
+    if os.path.exists(real):                       # .ulg 는 git 에 없다 — 있는 PC 에서만
+        fl = playback.load_flight(real)
+        # 파일명(FC SD, UTC 08:07:25) 과 1초 안 — arm 이 로그 시작 직후다
+        check('실로그 t0_utc (gps, 파일명과 1초 안)', (fl['t0_src'], abs(fl['t0_utc'] - 1791878845.0) < 1.0), ('gps', True))
+
+
 def t_rc_time():
     st = M.State()
     msg = _M('RC_CHANNELS', rssi=255, chancount=8,
@@ -505,7 +532,7 @@ if __name__ == '__main__':
     for fn in (t_arbitration, t_gps_coords, t_battery_removed, t_battery_pct, t_parse, t_toggle, t_recording,
                t_recording_unarmed_floor, t_recording_split, t_recording_sigterm,
                t_recording_keeps_takeoff, t_recording_flush, t_prune, t_message_delta,
-               t_playback_cache_truncated, t_rc_time):
+               t_playback_cache_truncated, t_rc_time, t_t0_utc):
         fn()
     print('\n%d PASS · %d FAIL' % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

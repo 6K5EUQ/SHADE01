@@ -246,6 +246,13 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
   });
   win.setMenuBarVisibility(false);
+  // 메뉴를 없애 F11 단축키도 사라졌다 — 전체화면만 직접 잇는다 (새로고침·종료 단축키는 일부러 안 살린다)
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11' && !input.control && !input.alt && !input.meta) {
+      e.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
+    }
+  });
   win.loadURL(pageURL());
 
   const wc = win.webContents;

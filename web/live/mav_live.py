@@ -1764,7 +1764,7 @@ class Playback:
             if not f:
                 return {'state': 'idle', 'name': name}
             return {'state': 'ready', 'name': f['name'], 'dur': f['dur'],
-                    'utc': f['utc'], 'hz': f['hz'], 'frames': len(f['frames']),
+                    'utc': f['utc'], 't0_utc': f.get('t0_utc'), 'hz': f['hz'], 'frames': len(f['frames']),
                     'repaired': f['repaired'], 'home': f['home'],
                     'track_n': len(f['track']), 'messages_n': len(f['messages'])}
 
@@ -1821,7 +1821,8 @@ class Playback:
         if not f:
             return None
         keys = sorted({k for fr in f['frames'] for k in fr['d']})
-        return {'name': f['name'], 'hz': f['hz'], 'dur': f['dur'], 'home': f['home'], 'keys': keys,
+        # t0_utc — 프레임 t=0 의 UTC epoch 초. 앱이 재생 시각으로 기내 녹화를 맞춘다
+        return {'name': f['name'], 'hz': f['hz'], 'dur': f['dur'], 'home': f['home'], 't0_utc': f.get('t0_utc'), 'keys': keys,
                 'rows': [[fr['d'].get(k) for k in keys] for fr in f['frames']],
                 'track': f['track'], 'messages': f['messages']}
 

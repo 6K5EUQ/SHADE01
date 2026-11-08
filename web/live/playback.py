@@ -29,12 +29,20 @@ import bisect
 import math
 import os
 import sys
+from datetime import timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools', 'qgclog'))
 
 # 재생 격자. 라이브 폴 주기(200ms)와 같게 잡는다 — 화면이 같은 리듬으로 움직인다.
 FRAME_HZ = 5.0
+
+# 구운 결과의 모양이 바뀌면 올린다. 캐시 지문(mav_live._fingerprint)이 이 파일을 통째로 해시하므로
+# 이 숫자가 바뀌면 옛 캐시는 전부 다시 굽는다. 2 = t0_utc 추가 (2026-11-08, 재생 중 기내 영상 맞추기)
+BAKE_VERSION = 2
+
+# GPS 시각으로 인정하는 하한 (2001 년) — 수신 전 0·작은 값은 버린다
+_UTC_MIN_US = 1e15
 
 # 라이브의 PX4_MAIN/PX4_SUB 는 MAVLink custom_mode 용이다. 로그는 nav_state 라
 # 이름 체계가 다르다. 화면에 나가는 문자열을 라이브와 **같게** 맞춘다:
@@ -51,6 +59,8 @@ NAV_TO_LIVE = {
 # 라이브 mav_live.py 의 VTOL_STATE 와 **같은 문자열**이어야 한다. 화면이
 # 'MC' 가 아니면 붉은 경고를 띄우므로 여기서 이름이 어긋나면 재생 내내 빨갛다.
 VTOL_TO_LIVE = {0: '', 1: 'TRANSITION→FW', 2: 'TRANSITION→MC', 3: 'MC', 4: 'FW'}
+
+_KST = timezone(timedelta(hours=9))     # _time_from_name 은 KST 로 준다
 
 SEVERITY = ['EMERG', 'ALERT', 'CRIT', 'ERROR', 'WARN', 'NOTICE', 'INFO', 'DEBUG']
 
@@ -164,10 +174,30 @@ def _main_map(P):
     return m if len(m) == len(MAIN_DEFAULT) else dict(MAIN_DEFAULT)
 
 
+def _utc_offset(ulog):
+    """(로그 시각 → UTC epoch 초 로 더할 값) 또는 None. GPS 의 time_utc_usec 와 그 표본의 timestamp 를 짝짓는다.
+
+    vehicle_gps_position(5~10 Hz) 을 먼저, 없으면 sensor_gps. 짝마다 차이를 내고 중앙값을 쓴다 —
+    GPS 수신 전(0)·튀는 한 표본이 값을 흔들지 않게. 파일명 시각은 초 단위에 로그 시작과 어긋나 기내 영상
+    맞추기엔 거칠다 — 이쪽이 정본이다.
+    """
+    import qgclog as Q
+    for name in ('vehicle_gps_position', 'sensor_gps'):
+        ds = Q.get(ulog, name)
+        if ds is None or 'time_utc_usec' not in ds.data:
+            continue
+        ts, tu = ds.data['timestamp'], ds.data['time_utc_usec']
+        off = sorted(float(tu[k]) / 1e6 - float(ts[k]) / 1e6
+                     for k in range(len(ts)) if tu[k] > _UTC_MIN_US and ts[k] > 0)
+        if off:
+            return off[len(off) // 2]
+    return None
+
+
 def load_flight(path):
     """로그 하나를 프레임 열로 굽는다.
 
-    반환: {'name','path','dur','utc','frames':[{'t','d'},...],'messages':[...],
+    반환: {'name','path','dur','utc','t0_utc','t0_src','frames':[{'t','d'},...],'messages':[...],
            'home':[lat,lon] 또는 None, 'track':[[lat,lon,alt],...]}
     """
     import qgclog as Q
@@ -511,11 +541,22 @@ def load_flight(path):
         frames.append({'t': round(ts, 2), 'd': d})
 
     stamp = Q._time_from_name(path)
+    # t0_utc — 프레임 t=0 의 UTC epoch 초. 기내 녹화(Pi5, 시계 NTP)와 맞추는 기준.
+    # GPS 시각이 없으면 파일명(KST, 초 단위)으로 — 거칠다 (t0_src='name')
+    off = _utc_offset(ulog)
+    if off is not None:
+        t0_utc, t0_src = round(t0 + off, 3), 'gps'
+    elif stamp:
+        t0_utc, t0_src = round(stamp.replace(tzinfo=_KST).timestamp(), 3), 'name'
+    else:
+        t0_utc, t0_src = None, None
     return {
         'name': os.path.basename(path),
         'path': path,
         'dur': round(dur, 1),
         'utc': stamp.strftime('%Y-%m-%d %H:%M:%S') if stamp else None,
+        't0_utc': t0_utc,
+        't0_src': t0_src,
         'repaired': bool(repaired),
         'hz': FRAME_HZ,
         'frames': frames,

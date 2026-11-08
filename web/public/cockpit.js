@@ -1631,6 +1631,7 @@ async function pbStart(name, utc) {
   } catch {
     if (my !== pb.req) return;
     txt('pbTime', '열기 실패');
+    if (APP) camMode();
     pollLive();   // 실시간으로 돌아간다 — 앞 재생을 닫았으면 화면이 멈춰 있다
     return;
   }
@@ -1643,6 +1644,7 @@ async function pbStart(name, utc) {
   $('pbName').textContent = pb.when;
   $('pbSeek').disabled = false;
   trkHave = 0; track = [];
+  if (APP) camMode();   // 캠이 켜져 있으면 실시간을 끊고 녹화로
   pbTick();
   clearInterval(pb.timer);
   pb.timer = setInterval(pbTick, 200);   // 칸·HUD 는 5 Hz, 기체는 화면 프레임마다(pbAdvance)
@@ -1651,6 +1653,7 @@ async function pbStop(keepBar) {
   clearInterval(pb.timer);
   Object.assign(pb, { on: false, playing: false, fl: null });
   document.body.classList.remove('replay');
+  if (APP) { if (keepBar) vpStop(); else camMode(); }   // 다른 로그로 넘어가는 중이면 실시간을 다시 붙이지 않는다
   if (!keepBar) { pb.req++; $('pbBar').hidden = true; document.querySelector('.main').classList.remove('pbmode'); }
   // 실시간으로 돌아간다 — 로그의 항적을 지우고 다시 받는다
   S = { live: false, d: {} }; trkHave = 0; track = [];
@@ -1699,6 +1702,7 @@ function pbTick() {
   S = { live: true, playback: true, pos: t, d: S.d, home: F.home, mission: [], messages: F.messages.filter((m) => m.t <= t).slice(-40) };
   track = F.track.filter((p) => p.length > 3 && p[3] <= t);
   render();
+  if (APP && CAM.on) vpSync();
 }
 $('pbPlay').onclick = () => { if (!pb.on) return; if (!pb.playing && pb.t >= pb.dur) pb.t = 0; pb.playing = !pb.playing; pb.last = performance.now(); pbSync(); };
 $('pbRate').onclick = () => { pb.rate = RATES[(RATES.indexOf(pb.rate) + 1) % RATES.length]; pbSync(); };
@@ -2148,7 +2152,10 @@ function askConfirm(t) {
 function askDone(ok) { $('askM').hidden = true; const z = askZ; askZ = null; z?.(ok); }
 
 // 캠 — /api/cam/live 의 multipart JPEG 를 fetch 로 읽어 프레임마다 blob URL 로 보인다. 끄면 abort 로 끊는다
-const CAM = { on: false, ac: null, url: '', last: 0, tick: 0, retry: 0, box: null, cur: null };
+// 로그 재생 중에는 실시간 대신 그 비행의 기내 녹화(Pi5 → 이 PC 캐시)를 재생 시각에 맞춰 <video> 로 보인다
+const CAM = { on: false, live: false, ac: null, url: '', last: 0, tick: 0, retry: 0, box: null, cur: null, fts: [] };
+const VP = { fl: null, recs: null, recsFail: false, name: '', ready: false, gen: 0, bad: {} };
+const REC_FPS = 30;   // 기내 녹화 (pi/cam/shadex_cam.py FPS)
 const CAM_KEY = 'shadexCam', CAM_MIN = 160, CAM_G = 8;
 function camInit() {
   try { const b = JSON.parse(localStorage.getItem(CAM_KEY)); if (b && b.w > 0) CAM.box = b; } catch { /* 없음 */ }
@@ -2173,6 +2180,7 @@ function camInit() {
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   new ResizeObserver(camPlace).observe(el.parentElement);
   $('camSt').addEventListener('click', () => camSet(!CAM.on));
+  el.querySelector('video').muted = true;
 }
 // 무대 안, 상단 줄·탭 아래에 둔다. 기본은 오른쪽 아래(하단 칸 위). 16:9 유지
 function camPlace() {
@@ -2192,35 +2200,134 @@ function camPlace() {
   CAM.cur = { x, y, w };
 }
 function camShow() {
-  const el = $('camView'), hid = !CAM.on || pb.on;   // 재생 중에는 숨긴다
+  const el = $('camView'), hid = !CAM.on;
   if (el.hidden === hid) return;
   el.hidden = hid;
   camPlace();
 }
 function camSet(on) {
-  const el = $('camView');
   CAM.on = on;
   $('camSt').classList.toggle('on', on);
-  clearTimeout(CAM.retry); clearInterval(CAM.tick);
-  CAM.ac?.abort(); CAM.ac = null;
-  el.classList.remove('stall');
-  if (on) {
-    CAM.last = performance.now();
-    CAM.tick = setInterval(() => el.classList.toggle('stall', performance.now() - CAM.last > 2000), 500);
-    camRun();
-  } else {
-    el.querySelector('img').removeAttribute('src');
-    if (CAM.url) URL.revokeObjectURL(CAM.url);
-    CAM.url = '';
+  if (on && VP.recsFail) VP.recs = null;   // 목록을 못 받았으면 다시 누를 때 다시 묻는다
+  camMode();
+}
+// 켜짐·재생 여부로 실시간 / 녹화를 고른다. 재생 중에는 실시간을 끊고, 재생이 끝나면 다시 붙는다
+function camMode() {
+  const el = $('camView');
+  if (!el) return;
+  const live = CAM.on && !pb.on, rec = CAM.on && pb.on;
+  el.classList.toggle('pb', rec);
+  if (live !== CAM.live) {
+    CAM.live = live;
+    clearTimeout(CAM.retry); clearInterval(CAM.tick);
+    CAM.ac?.abort(); CAM.ac = null;
+    el.classList.remove('stall');
+    if (live) {
+      el.querySelector('b').textContent = '멈춤';
+      CAM.last = performance.now(); CAM.fts = [];
+      CAM.tick = setInterval(() => { el.classList.toggle('stall', performance.now() - CAM.last > 2000); camInfo(); }, 500);
+      camRun();
+    } else {
+      el.querySelector('img').removeAttribute('src');
+      if (CAM.url) URL.revokeObjectURL(CAM.url);
+      CAM.url = '';
+    }
   }
+  if (rec) vpSync(); else vpStop();
   camShow();
+}
+// 오른쪽 아래 — 해상도 · fps. 실시간은 받은 장 기준(최근 2초), 녹화는 영상 크기와 녹화 fps
+function camInfo() {
+  const el = $('camView');
+  let t = '';
+  if (el.classList.contains('pb')) {
+    const v = el.querySelector('video');
+    if (VP.ready && v.videoWidth) t = `${v.videoWidth}×${v.videoHeight} · ${REC_FPS} fps`;
+  } else {
+    const im = el.querySelector('img'), f = CAM.fts, now = performance.now();
+    while (f.length && now - f[0] > 2000) f.shift();
+    if (im.naturalWidth && f.length > 1 && f[f.length - 1] > f[0]) {
+      const r = (f.length - 1) / ((f[f.length - 1] - f[0]) / 1000);
+      t = `${im.naturalWidth}×${im.naturalHeight} · ${r < 10 ? Math.round(r * 10) / 10 : Math.round(r)} fps`;
+    }
+  }
+  el.querySelector('.ci').textContent = t;
 }
 function camFrame(bytes) {
   const u = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
   $('camView').querySelector('img').src = u;
   if (CAM.url) URL.revokeObjectURL(CAM.url);
   CAM.url = u; CAM.last = performance.now();
+  CAM.fts.push(CAM.last); if (CAM.fts.length > 120) CAM.fts.shift();
   $('camView').classList.remove('stall');
+}
+// ── 재생 중 기내 녹화 ──
+// 재생 시각 T = t0_utc(로그 프레임 0 의 UTC) + pb.t. T 를 품은 녹화(t0 ≤ T ≤ t1)를 골라 currentTime = T − 녹화 t0.
+// 배속·재생/멈춤은 pb 를 따르고, 0.3 s 넘게 어긋나면(되감기 포함) 다시 찾아 간다. 틱(5 Hz)마다 불린다
+function vpTag(t) {
+  const el = $('camView');
+  el.querySelector('b').textContent = t || '멈춤';
+  el.classList.toggle('stall', !!t);
+}
+function vpStop() {
+  const el = $('camView');
+  if (!el) return;
+  const v = el.querySelector('video');
+  VP.gen++; VP.name = ''; VP.ready = false;
+  if (v.getAttribute('src')) { v.pause(); v.removeAttribute('src'); v.load(); }
+}
+async function vpRecs() {
+  const F = pb.fl;
+  VP.recs = 'loading';
+  let recs = null;
+  try {
+    const r = await fetch('/api/cam/recs', { cache: 'no-store' });
+    if (!r.ok) { r.body?.cancel(); throw new Error(); }
+    const j = await r.json();
+    if (Array.isArray(j)) recs = j;
+  } catch { /* 없음 */ }
+  if (VP.fl !== F) return;
+  VP.recs = recs || []; VP.recsFail = !recs;
+  if (CAM.on && pb.on) vpSync();
+}
+async function vpLoad(name) {
+  const g = ++VP.gen, v = $('camView').querySelector('video'), url = '/api/cam/rec/' + encodeURIComponent(name);
+  VP.name = name; VP.ready = false;
+  if (v.getAttribute('src')) { v.pause(); v.removeAttribute('src'); v.load(); }
+  for (;;) {   // 첫 바이트만 물어 받기를 일으키고, 202(받는 중)면 1초마다 다시
+    let r = null;
+    try { r = await fetch(url, { cache: 'no-store', headers: { Range: 'bytes=0-0' } }); } catch { /* 없음 */ }
+    if (r && r.status === 202) { r.body?.cancel(); await sleep(1000); if (g !== VP.gen) return; continue; }
+    r?.body?.cancel();
+    if (g !== VP.gen) return;
+    if (!r || !r.ok) { VP.bad[name] = Date.now(); return; }
+    break;
+  }
+  v.addEventListener('loadedmetadata', () => { if (g === VP.gen) { VP.ready = true; if (CAM.on && pb.on) vpSync(); } }, { once: true });
+  v.addEventListener('error', () => { if (g === VP.gen) VP.bad[name] = Date.now(); }, { once: true });
+  v.src = url;
+}
+function vpSync() {
+  const v = $('camView').querySelector('video'), F = pb.fl;
+  if (!F) return;
+  if (VP.fl !== F) { vpStop(); Object.assign(VP, { fl: F, recs: null, recsFail: false, bad: {} }); }   // 재생마다 목록을 한 번
+  if (VP.recs === null) vpRecs();
+  if (VP.recs === null || VP.recs === 'loading') return vpTag('받는 중');
+  const T = F.t0_utc == null ? null : F.t0_utc + pb.t;
+  const r = T == null ? null : VP.recs.find((x) => x.t0 <= T && T <= x.t1);
+  if (!r) { if (!v.paused) v.pause(); return vpTag('영상 없음'); }
+  if (VP.bad[r.name] && Date.now() - VP.bad[r.name] > 10000) { delete VP.bad[r.name]; VP.name = ''; }   // 실패는 10초 뒤 다시
+  if (r.name !== VP.name) vpLoad(r.name);
+  if (VP.bad[r.name]) return vpTag('영상 없음');
+  if (!VP.ready) return vpTag('받는 중');
+  const want = T - r.t0;
+  if (v.playbackRate !== pb.rate) v.playbackRate = pb.rate;
+  if (Math.abs(v.currentTime - want) > 0.3) v.currentTime = want;
+  const run = pb.playing && !pb.seeking;
+  if (run && v.paused) v.play().catch(() => {});
+  else if (!run && !v.paused) v.pause();
+  vpTag('');
+  camInfo();
 }
 async function camRun() {
   const ac = new AbortController(), lat = new TextDecoder('latin1');
@@ -2257,7 +2364,7 @@ async function camRun() {
       if (buf.length > 8e6) throw new Error();   // 머리를 못 찾는 흐름
     }
   } catch { if (ac.signal.aborted) return; }
-  if (CAM.ac !== ac || !CAM.on) return;
+  if (CAM.ac !== ac || !CAM.live) return;
   CAM.ac = null;   // 끊겼다 — 멈춤 표시를 두고 3초마다 다시
   $('camView').classList.add('stall');
   CAM.retry = setTimeout(camRun, 3000);
@@ -2272,7 +2379,11 @@ function appInit() {
 #camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
 #camView[hidden] { display: none; }
 #camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
-#camView.stall img { visibility: hidden; }
+#camView.stall img, #camView.stall video { visibility: hidden; }
+#camView video { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; }
+#camView.pb img, #camView:not(.pb) video { display: none; }
+#camView .ci { position: absolute; right: 28px; bottom: 6px; font-size: 11px; font-weight: 600; color: #ffffffb3; text-shadow: 0 1px 2px #0008; font-variant-numeric: tabular-nums; pointer-events: none; }
+#camView.stall .ci { display: none; }
 #camView b { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
 #camView.stall b { display: block; }
 #camView i { position: absolute; width: 22px; height: 22px; }
@@ -2373,7 +2484,7 @@ function appInit() {
     appRender();
   });
   // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 fetch 를 끊어 송출이 멈춘다
-  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><b>멈춤</b><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video><b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
   camInit();
   document.body.insertAdjacentHTML('beforeend', '<div id="askM" hidden><div><p></p><div class="r"><button type="button" data-a="0">취소</button><button type="button" class="p" data-a="1">확인</button></div></div></div>');
   $('askM').addEventListener('click', (e) => { const a = e.target.closest('[data-a]'); if (a) askDone(a.dataset.a === '1'); else if (e.target.id === 'askM') askDone(false); });

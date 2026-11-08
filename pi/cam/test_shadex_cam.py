@@ -1,3 +1,4 @@
+import json
 import sys
 import threading
 from pathlib import Path
@@ -226,3 +227,146 @@ def test_adapt_steps_down_fast_and_up_slowly():
     assert C.adapt(lv, 10, 10, g) == (0, 0)                  # 연속으로 좋으면 한 단계 올린다
     assert C.adapt(1, 8, 10, 2) == (1, 0)                    # 애매하면 그대로, 연속은 처음부터
     assert C.adapt(1, 0, 0, 1) == (1, 1)                     # 만든 게 없으면 판단 안 함
+
+
+# ---------- 녹화 목록·파일 (로그 재생 중 캠, 2026-11-08) ----------
+
+def test_feed_records_first_and_last_frame_time():
+    f = C.Feed(['cat'], os.devnull)
+    try:
+        assert f.t0 is None
+        f.put(b'a', 100.0)
+        f.put(b'b', 101.5)
+        assert (f.t0, f.t1) == (100.0, 101.5)
+    finally:
+        f.close()
+
+
+def test_rec_off_writes_sidecar_and_remuxes(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, 'CAM_ARGV', ['sleep', '30'])
+    monkeypatch.setattr(C, 'REC_ARGV', ['sh', '-c', 'cat > "$0"'])     # 받은 바이트를 그대로 파일로
+    monkeypatch.setattr(C, 'REC_DIR', tmp_path)
+    # 다시 싸기 — 가짜 ffmpeg: -i 원본 을 끝 인자(tmp)로 복사하고 표시를 붙인다
+    monkeypatch.setattr(C, 'REMUX_ARGV', ['sh', '-c', 'for a; do o=$a; done; cp "$2" "$o" && echo X >> "$o"', 'ff'])
+    cam = C.Cam()
+    cam.want_rec = True
+    try:
+        cam.apply(100.0)
+        f = cam.rec_file
+        cam.rec.put(b'frame1', 1000.0)
+        cam.rec.put(b'frame2', 1002.0)
+        assert f.name in cam.busy_names()
+        cam.want_rec = False
+        cam.apply(101.0)
+        assert f.name in cam.busy_names()                         # 정리 중에는 목록·파일에서 뺀다
+        assert wait_for(lambda: f.name not in cam.busy_names(), 10)
+        assert json.loads(C.sidecar(f).read_text()) == {'t0': 1000.0, 't1': 1002.0}
+        assert f.read_bytes().endswith(b'X\n')                    # 다시 싼 것으로 바뀌었다
+        assert not list(tmp_path.glob('.*.tmp'))
+        assert C.list_recs(tmp_path) == [{'name': f.name, 't0': 1000.0, 't1': 1002.0, 'size': f.stat().st_size}]
+    finally:
+        cam.shutdown()
+
+
+def test_remux_failure_keeps_original(tmp_path):
+    f = tmp_path / '20261108_120000.mp4'
+    f.write_bytes(b'frag')
+    assert C.remux(f, ['sh', '-c', 'echo bad >&2; exit 1', 'ff']) is False
+    assert f.read_bytes() == b'frag' and [p.name for p in tmp_path.iterdir()] == [f.name]
+
+
+def test_list_recs_sidecar_and_name_fallback(tmp_path):
+    a, b = tmp_path / '20261108_120000.mp4', tmp_path / '20261108_130000_1.mp4'
+    a.write_bytes(b'aa')
+    b.write_bytes(b'bbb')
+    ta = C.name_t0(a.name)
+    C.write_sidecar(a, ta + 0.25, ta + 60.5)
+    tb = C.name_t0(b.name)
+    os.utime(b, (tb + 90,) * 2)
+    (tmp_path / 'keep.mp4').write_bytes(b'x')                     # 이름꼴 아님
+    (tmp_path / '20261108_140000.mp4').write_bytes(b'x')           # 녹화 중
+    assert C.list_recs(tmp_path, skip={'20261108_140000.mp4'}) == [
+        {'name': a.name, 't0': ta + 0.25, 't1': ta + 60.5, 'size': 2},
+        {'name': b.name, 't0': tb, 't1': tb + 90, 'size': 3}]     # .json 없음 — 이름(KST)·수정 시각
+
+
+def test_name_t0_is_kst():
+    import datetime as dt
+    assert C.name_t0('20261108_090000.mp4') == dt.datetime(2026, 11, 8, 0, 0, tzinfo=dt.timezone.utc).timestamp()
+    assert C.name_t0('nope.mp4') is None
+
+
+def test_prune_deletes_sidecar(tmp_path):
+    now = time.time()
+    f = tmp_path / '20261001_120000.mp4'
+    f.write_bytes(b'x')
+    C.write_sidecar(f, 1.0, 2.0)
+    os.utime(f, (now - 31 * 86400,) * 2)
+    assert C.prune(tmp_path, now) == [f.name]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_parse_range():
+    assert C.parse_range(None, 100) is None
+    assert C.parse_range('bytes=0-0', 100) == (0, 0)
+    assert C.parse_range('bytes=10-', 100) == (10, 99)
+    assert C.parse_range('bytes=-10', 100) == (90, 99)
+    assert C.parse_range('bytes=90-500', 100) == (90, 99)
+    for bad in ('bytes=100-', 'bytes=5-1', 'items=0-1', 'bytes=-', 'bytes=-0', 'bytes=0-1,5-6'):
+        with pytest.raises(ValueError):
+            C.parse_range(bad, 100)
+
+
+@pytest.fixture
+def recsrv(tmp_path, monkeypatch):
+    cam = C.Cam()
+    monkeypatch.setattr(C, 'cam', cam)
+    monkeypatch.setattr(C, 'REC_DIR', tmp_path)
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), C.Handler)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield cam, tmp_path, 'http://%s:%d' % srv.server_address
+    srv.shutdown()
+
+
+def _http(url, headers=None):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=5) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+def test_http_recs_and_range(recsrv):
+    cam, d, base = recsrv
+    f = d / '20261108_120000.mp4'
+    f.write_bytes(bytes(range(256)) * 4)
+    C.write_sidecar(f, 10.0, 20.0)
+    code, body, _ = _http(base + '/recs')
+    assert code == 200 and json.loads(body) == [{'name': f.name, 't0': 10.0, 't1': 20.0, 'size': 1024}]
+    code, body, h = _http(base + '/rec/' + f.name)
+    assert code == 200 and body == f.read_bytes() and h['Content-Type'] == 'video/mp4' and h['Accept-Ranges'] == 'bytes'
+    code, body, h = _http(base + '/rec/' + f.name, {'Range': 'bytes=256-259'})
+    assert code == 206 and body == bytes([0, 1, 2, 3]) and h['Content-Range'] == 'bytes 256-259/1024'
+    code, body, h = _http(base + '/rec/' + f.name, {'Range': 'bytes=-2'})
+    assert code == 206 and body == bytes([254, 255])
+    code, _, h = _http(base + '/rec/' + f.name, {'Range': 'bytes=5000-'})
+    assert code == 416 and h['Content-Range'] == 'bytes */1024'
+
+
+def test_http_rec_name_validated(recsrv):
+    cam, d, base = recsrv
+    (d.parent / 'secret.mp4').write_bytes(b's')
+    (d / 'keep.mp4').write_bytes(b'k')
+    for name in ('..%2Fsecret.mp4', '../secret.mp4', 'keep.mp4', '20261108_120000.mp4', '20261108_120000.json',
+                 '20261108_120000.mp4%00'):
+        assert _http(base + '/rec/' + name)[0] == 404, name
+
+
+def test_http_rec_hides_busy(recsrv):
+    cam, d, base = recsrv
+    f = d / '20261108_120000.mp4'
+    f.write_bytes(b'x')
+    cam.finishing.add(f.name)
+    assert json.loads(_http(base + '/recs')[1]) == []
+    assert _http(base + '/rec/' + f.name)[0] == 404

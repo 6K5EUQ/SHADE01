@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import sys
 import threading
@@ -890,3 +891,157 @@ def test_wifi_post_refused_without_usb(env, monkeypatch):
     monkeypatch.setattr(S, 'lte_usb', lambda net=None: False)
     code, body = post(env.base + '/api/wifi', b'{"off":"dongle"}')
     assert code == 409 and json.loads(body)['error'] == '동글 USB 없음'
+
+
+# ---------- 기내 녹화 (로그 재생 중 캠, 2026-11-08) ----------
+
+REC = '20261108_120000.mp4'
+REC_BODY = bytes(range(256)) * 64            # 16 KB
+
+
+@pytest.fixture
+def pisvc():
+    """가짜 Pi5 — 캠 서비스(/recs·/rec/) 와 백엔드(/api/cam/recs·/api/cam/rec/) 둘 다. gate 가 열려야 파일 본문을 보낸다."""
+    st = {'gets': [], 'gate': threading.Event(), 'ranges': []}
+    st['gate'].set()
+
+    class P(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            st['gets'].append((self.path, self.headers.get('X-SHADEX')))
+            if self.path in ('/recs', '/api/cam/recs'):
+                b = json.dumps([{'name': REC, 't0': 10.0, 't1': 20.0, 'size': len(REC_BODY)}]).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(b)))
+                self.end_headers()
+                return self.wfile.write(b)
+            name = self.path.rsplit('/', 1)[-1]
+            if name != REC:
+                self.send_response(404)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            st['ranges'].append(self.headers.get('Range'))
+            rg = S.parse_range(self.headers.get('Range'), len(REC_BODY))
+            a, z = rg or (0, len(REC_BODY) - 1)
+            self.send_response(206 if rg else 200)
+            self.send_header('Content-Type', 'video/mp4')
+            self.send_header('Content-Length', str(z - a + 1))
+            if rg:
+                self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, z, len(REC_BODY)))
+            self.end_headers()
+            self.wfile.write(REC_BODY[a:a + 100])
+            self.wfile.flush()
+            st['gate'].wait(10)
+            self.wfile.write(REC_BODY[a + 100:z + 1])
+    srv = serve(ThreadingHTTPServer(('127.0.0.1', 0), P))
+    st['url'] = f'http://127.0.0.1:{srv.server_address[1]}'
+    yield st
+    st['gate'].set()
+    srv.shutdown()
+
+
+def _rget(url, rng=None, extra=None):
+    h = dict(extra or {})
+    if rng:
+        h['Range'] = rng
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=10) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+def test_camrec_pi5_streams_from_cam_service(env, pisvc):
+    """Pi5 백엔드(share_via 없음): 목록·파일을 캠 서비스에서 그대로 — Range 도 그대로 넘긴다."""
+    env.ctx.cam = pisvc['url']
+    code, body, _ = _rget(env.base + '/api/cam/recs')
+    assert code == 200 and json.loads(body)[0]['name'] == REC
+    code, body, h = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=200-299')
+    assert code == 206 and body == REC_BODY[200:300] and h['Content-Range'] == 'bytes 200-299/16384'
+    assert pisvc['ranges'][-1] == 'bytes=200-299'
+    code, body, _ = _rget(env.base + '/api/cam/rec/' + REC)
+    assert code == 200 and body == REC_BODY
+    assert not (env.tmp / 'camrec' / REC).exists()                   # Pi5 는 캐시하지 않는다
+    env.ctx.cam = 'http://127.0.0.1:9'
+    assert _rget(env.base + '/api/cam/rec/' + REC)[0] == 503
+
+
+def test_camrec_viewer_fetches_once_then_serves_range(env, pisvc):
+    """보는 PC(rim3, share_via): 처음엔 202 로 진행만, 다 받으면 이 PC 캐시에서 Range 로. Pi5 에서 한 번만 받는다."""
+    env.ctx.share_via = pisvc['url']
+    code, body, _ = _rget(env.base + '/api/cam/recs')
+    assert code == 200 and json.loads(body)[0]['t0'] == 10.0
+    pisvc['gate'].clear()
+    code, body, _ = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=0-0')
+    assert code == 202 and json.loads(body)['state'] == 'fetching'
+    assert wait_until(lambda: json.loads(_rget(env.base + '/api/cam/rec/' + REC)[1]) ==
+                      {'state': 'fetching', 'got': 100, 'size': len(REC_BODY)})        # 받는 동안은 진행만
+    assert (env.tmp / 'camrec' / (REC + '.part')).exists() and not (env.tmp / 'camrec' / REC).exists()
+    pisvc['gate'].set()
+    assert wait_until(lambda: (env.tmp / 'camrec' / REC).exists())
+    code, body, h = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=1000-1009')
+    assert code == 206 and body == REC_BODY[1000:1010] and h['Content-Range'] == 'bytes 1000-1009/16384'
+    assert h['Content-Type'] == 'video/mp4' and h['Accept-Ranges'] == 'bytes'
+    code, body, _ = _rget(env.base + '/api/cam/rec/' + REC)
+    assert code == 200 and body == REC_BODY
+    assert _rget(env.base + '/api/cam/rec/' + REC, 'bytes=99999-')[0] == 416
+    downloads = [p for p, _ in pisvc['gets'] if p.startswith('/api/cam/rec/')]
+    assert downloads == ['/api/cam/rec/' + REC]                    # 한 번만 받았다
+    assert all(x == '1' for _, x in pisvc['gets'])                  # Pi5 입구는 X-SHADEX 를 본다
+    assert not (env.tmp / 'camrec' / (REC + '.part')).exists()
+
+
+def test_camrec_viewer_missing_and_retry(env, pisvc):
+    env.ctx.share_via = pisvc['url']
+    other = '20261108_130000.mp4'
+    assert _rget(env.base + '/api/cam/rec/' + other)[0] == 202
+    assert wait_until(lambda: _rget(env.base + '/api/cam/rec/' + other)[0] == 404)    # Pi5 에 없다 — 그대로 404
+    n = len(pisvc['gets'])
+    assert _rget(env.base + '/api/cam/rec/' + other)[0] == 404 and len(pisvc['gets']) == n   # 10초 안엔 다시 안 묻는다
+    assert not list((env.tmp / 'camrec').glob('*.part'))
+
+
+def test_camrec_name_and_site_guard(env, pisvc):
+    env.ctx.share_via = pisvc['url']
+    for bad in ('..%2F..%2Fsecret.txt', 'x.mp4', REC + '.part', '20261108_120000.json'):
+        assert _rget(env.base + '/api/cam/rec/' + bad)[0] == 404, bad
+    assert _rget(env.base + '/api/cam/rec/' + REC, extra={'Sec-Fetch-Site': 'cross-site'})[0] == 403
+    assert pisvc['gets'] == []                                       # 하나도 Pi5 로 안 갔다
+
+
+def test_camrec_remote_app_goes_to_master(env, pisvc, tmp_path):
+    """ku·gram(remote): 목록은 master(Pi5) 로, 파일은 master 에서 받아 이 PC 에 둔다."""
+    rctx = S.Ctx(static=tmp_path, role='remote', master=pisvc['url'], cache=tmp_path / 'r' / 'tiles', fetch=lambda u: b'')
+    rsrv = serve(S.make_server(rctx, '127.0.0.1', 0))
+    rb = f'http://127.0.0.1:{rsrv.server_address[1]}'
+    try:
+        assert json.loads(_rget(rb + '/api/cam/recs')[1])[0]['name'] == REC
+        assert _rget(rb + '/api/cam/rec/' + REC, 'bytes=0-0')[0] == 202
+        assert wait_until(lambda: _rget(rb + '/api/cam/rec/' + REC, 'bytes=0-0')[0] == 206)
+        assert (tmp_path / 'r' / 'camrec' / REC).read_bytes() == REC_BODY
+        assert _rget(rb + '/api/cam/rec/x.mp4')[0] == 404
+    finally:
+        rsrv.shutdown()
+
+
+def test_reccache_trim_oldest(tmp_path):
+    c = S.RecCache(tmp_path, cap=25)
+    for i, n in enumerate(('20261101_000000.mp4', '20261102_000000.mp4', '20261103_000000.mp4')):
+        (tmp_path / n).write_bytes(b'x' * 10)
+        os.utime(tmp_path / n, (1000 + i,) * 2)
+    os.utime(tmp_path / '20261101_000000.mp4', (2000,) * 2)          # 가장 최근에 봤다
+    c.trim(keep='20261103_000000.mp4')
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['20261101_000000.mp4', '20261103_000000.mp4']
+
+
+def wait_until(cond, s=5.0):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < s:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False

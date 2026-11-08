@@ -34,6 +34,12 @@ TILE_MISS_S = 60.0          # 못 받은 타일은 이만큼 다시 안 묻는�
 PIPE_WRITE_TIMEOUT = 5.0    # 캠 실시간 — 앱이 이만큼 안 받아 가면 끊고 위(카메라)도 끊는다
 PIPE_BUF = 64 * 1024        # 캠 실시간 소켓 버퍼
 PEER_RETRY_S = 5.0          # Tailscale 입구를 못 열면 이 간격으로 다시
+# 기내 녹화 — 로그 재생 중 캠 버튼. 보는 PC 가 Pi5 에서 받아 여기 둔다 (한 번 받으면 다시 안 받는다)
+DEFAULT_RECCACHE = Path.home() / '.cache' / 'shadex' / 'camrec'
+REC_CACHE_CAP = 20 * 1024 ** 3   # 넘으면 오래 안 본 것부터 지운다
+REC_NAME = re.compile(r'^\d{8}_\d{6}(_\d+)?\.mp4$')   # pi/cam/shadex_cam.py 와 같은 이름꼴
+REC_RETRY_S = 10.0          # 받기에 실패한 녹화는 이만큼 뒤에 다시
+REC_CHUNK = 256 * 1024
 
 # ── 원격 앱 (ku·gram) ──
 # rim3(master) 가 기체와 붙는다. ku·gram(remote) 의 앱은 같은 화면을 띄우고, 화면이 부르는 /api/* 를
@@ -453,6 +459,104 @@ def wifi_off(target, base=DONGLE, pw=None, run=_run):
     return wifi_state(base, pw)
 
 
+# ---------- 기내 녹화 캐시 ----------
+
+def parse_range(h, size):
+    """Range 머리 → (시작, 끝) 끝 포함. 없으면 None, 못 맞추면 ValueError. bytes=a-b · a- · -n 한 구간만."""
+    if not h:
+        return None
+    m = re.fullmatch(r'\s*bytes=(\d*)-(\d*)\s*', h)
+    if not m or (not m.group(1) and not m.group(2)):
+        raise ValueError(h)
+    if not m.group(1):
+        n = int(m.group(2))
+        if n == 0:
+            raise ValueError(h)
+        return max(0, size - n), size - 1
+    a = int(m.group(1))
+    b = int(m.group(2)) if m.group(2) else size - 1
+    if a >= size or b < a:
+        raise ValueError(h)
+    return a, min(b, size - 1)
+
+
+class RecCache:
+    """Pi5 녹화를 이 PC 에 받아 둔다. 이름마다 한 번에 하나만 받고(.part → 이름 바꾸기), 받는 동안은 진행을 알려 준다."""
+
+    def __init__(self, d=DEFAULT_RECCACHE, cap=REC_CACHE_CAP, clock=time.monotonic):
+        self.d = Path(d)
+        self.cap = cap
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.jobs = {}              # 이름 → {'state': 'fetching'|'error', 'got', 'size', 'code', 'at'}
+
+    def file(self, name):
+        f = self.d / name
+        return f if f.is_file() else None
+
+    def want(self, name, url):
+        """(파일 경로, None) — 있다. (None, 진행 dict) — 받는 중이거나 실패 (없으면 받기를 시작한다)."""
+        with self.lock:
+            f = self.file(name)
+            if f:
+                return f, None
+            j = self.jobs.get(name)
+            if j and j['state'] == 'error' and self.clock() - j['at'] >= REC_RETRY_S:
+                j = None
+            if j is None:
+                j = self.jobs[name] = {'state': 'fetching', 'got': 0, 'size': None}
+                threading.Thread(target=self._get, args=(name, url, j), daemon=True).start()
+            return None, dict(j)
+
+    def _get(self, name, url, j):
+        part = self.d / (name + '.part')
+        try:
+            self.d.mkdir(parents=True, exist_ok=True)
+            req = urllib.request.Request(url, headers={'X-SHADEX': '1'})
+            with urllib.request.urlopen(req, timeout=30) as r, open(part, 'wb') as fh:
+                n = r.headers.get('Content-Length')
+                j['size'] = int(n) if n and n.isdigit() else None
+                while True:
+                    b = r.read1(REC_CHUNK)   # 온 만큼 — 진행(got)이 바로 보이게
+                    if not b:
+                        break
+                    fh.write(b)
+                    j['got'] += len(b)
+            if j['size'] is not None and j['got'] != j['size']:
+                raise OSError('short read %d/%d' % (j['got'], j['size']))
+            os.replace(part, self.d / name)
+            with self.lock:
+                self.jobs.pop(name, None)
+            self.trim(keep=name)
+        except Exception as e:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            code = e.code if isinstance(e, urllib.error.HTTPError) else 502
+            print('camrec: %s 못 받음 (%s)' % (name, e), file=sys.stderr, flush=True)
+            with self.lock:
+                j.update(state='error', code=code, at=self.clock())
+
+    def trim(self, keep=None):
+        """합이 cap 을 넘으면 오래 안 본(mtime) 것부터 지운다. keep 은 남긴다."""
+        try:
+            fs = [(f.stat().st_mtime, f.stat().st_size, f) for f in self.d.glob('*.mp4') if REC_NAME.match(f.name)]
+        except OSError:
+            return
+        total = sum(x[1] for x in fs)
+        for _, size, f in sorted(fs):
+            if total <= self.cap:
+                break
+            if f.name == keep:
+                continue
+            try:
+                f.unlink()
+                total -= size
+            except OSError:
+                pass
+
+
 # ---------- 서버 ----------
 
 class Ctx:
@@ -468,6 +572,7 @@ class Ctx:
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
         self.cam = os.environ.get('SHADEX_CAM', DEFAULT_CAM).rstrip('/')   # 캠 실시간 — share_via 가 있으면 그쪽으로 넘긴다
+        self.reccache = RecCache(Path(cache).parent / 'camrec')   # 기본 ~/.cache/shadex/camrec (타일 옆)
         self.logsync_via = None        # 로그 올리기를 넘길 곳 — rim3 에 FC USB 가 없을 때 Pi5 백엔드
         self.logsync_force = False     # True 면 USB 유무와 상관없이 늘 넘긴다
         self.master = master.rstrip('/')
@@ -726,6 +831,84 @@ def make_handler(ctx, peer=False):
             finally:
                 up.close()
 
+        # --- 기내 녹화 (로그 재생 중 캠) ---
+        def _camfile(self, url):
+            """Pi5: 캠 서비스의 녹화 파일을 그대로 흘린다 (Range 그대로, 메모리에 담지 않는다)."""
+            hdr = {'X-SHADEX': '1'}
+            if self.headers.get('Range'):
+                hdr['Range'] = self.headers['Range']
+            try:
+                up = urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=30)
+            except urllib.error.HTTPError as e:
+                e.close()
+                return self._send(e.code, {'error': 'cam error %d' % e.code})
+            except Exception:
+                return self._send(503, {'error': 'cam unavailable'})
+            try:
+                self.send_response(up.status)
+                for k in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
+                    if up.headers.get(k):
+                        self.send_header(k, up.headers[k])
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.connection.settimeout(30)
+                    while True:
+                        b = up.read(REC_CHUNK)
+                        if not b:
+                            break
+                        self.wfile.write(b)
+            except OSError:
+                self.close_connection = True
+            finally:
+                up.close()
+
+        def _camrec(self, base, name):
+            """보는 PC: 이 PC 캐시에 있으면 Range 로 낸다. 없으면 Pi5(base)에서 받기 시작하고 202 {state, got, size}."""
+            f, j = ctx.reccache.want(name, base + '/api/cam/rec/' + name)
+            if f is None:
+                if j['state'] == 'error':
+                    return self._send(j.get('code') or 502, {'state': 'error'})
+                return self._send(202, {'state': 'fetching', 'got': j['got'], 'size': j['size']})
+            return self._file(f)
+
+        def _file(self, f):
+            try:
+                fh = open(f, 'rb')
+            except OSError:
+                return self._send(404, {'error': 'not found'})
+            with fh:
+                size = os.fstat(fh.fileno()).st_size
+                try:
+                    os.utime(f)                    # 캐시 정리는 오래 안 본 것부터
+                except OSError:
+                    pass
+                try:
+                    rg = parse_range(self.headers.get('Range'), size)
+                except ValueError:
+                    return self._send(416, b'', extra={'Content-Range': 'bytes */%d' % size})
+                a, b = rg or (0, size - 1)
+                n = max(0, b - a + 1)
+                self.send_response(206 if rg else 200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(n))
+                if rg:
+                    self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, size))
+                self.end_headers()
+                if self.command == 'HEAD':
+                    return
+                fh.seek(a)
+                try:
+                    while n > 0:
+                        chunk = fh.read(min(REC_CHUNK, n))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        n -= len(chunk)
+                except OSError:
+                    self.close_connection = True
+
         # --- 원격(ku·gram) → rim3 ---
         def _upstream(self, base, pathq, method='GET', body=None, extra=None, timeout=15):
             hdr = {'Accept-Encoding': 'gzip', **(extra or {})}
@@ -762,6 +945,11 @@ def make_handler(ctx, peer=False):
                     return self._remote_stream(pathq, body)
                 if p == '/api/cam/live':
                     return self._pipe(ctx.master + '/api/cam/live', {'X-SHADEX': '1'})
+                if p.startswith('/api/cam/rec/'):
+                    name = p[len('/api/cam/rec/'):]
+                    if not REC_NAME.match(name):
+                        return self._send(404, {'error': 'not found'})
+                    return self._camrec(ctx.master, name)
                 key = pathq if self.command == 'GET' and p in PEER_CACHED else None
                 if key:
                     with ctx.peer_lock:
@@ -844,7 +1032,7 @@ def make_handler(ctx, peer=False):
             u = urllib.parse.urlparse(self.path)
             p = u.path
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
-            if self._guard(write=p in FC_ROUTES, action=p in ACTION_GETS):
+            if self._guard(write=p in FC_ROUTES, action=p in ACTION_GETS or p.startswith('/api/cam/rec/')):
                 return
             if ctx.role == 'remote' and p.startswith('/api/'):
                 return self._remote(u)
@@ -863,6 +1051,15 @@ def make_handler(ctx, peer=False):
                 if ctx.share_via:
                     return self._pipe(ctx.share_via + '/api/cam/live', {'X-SHADEX': '1'})
                 return self._pipe(ctx.cam + '/live')
+            if p == '/api/cam/recs':
+                return self._via(ctx.share_via or ctx.cam, '/api/cam/recs' if ctx.share_via else '/recs')
+            if p.startswith('/api/cam/rec/'):
+                name = p[len('/api/cam/rec/'):]
+                if not REC_NAME.match(name):
+                    return self._send(404, {'error': 'not found'})
+                if ctx.share_via:              # rim3: Pi5 에서 받아 이 PC 에 둔다
+                    return self._camrec(ctx.share_via, name)
+                return self._camfile(ctx.cam + '/rec/' + name)   # Pi5: 캠 서비스 것을 그대로
             if p == '/api/wifi':
                 if ctx.share_via:
                     return self._via(ctx.share_via, '/api/wifi')
