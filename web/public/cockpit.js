@@ -1157,7 +1157,7 @@ const CRAFTS = [['SHADE01', 'https://shade01.shade-signals.com/', 4400], ['DRONE
 // ── 기체 / 공간 / 지도 ───────────────────────────────────────────────
 let predLine = null;
 let lmap = null, trkLayer = null, trkCanvas = null, acMarker = null, homeMarker = null;
-let track = [], trkHave = 0, followAt = 0, trkFit = '';
+let track = [], trkHave = 0, followAt = 0, trkFit = '', trkCut = 0;   // trkCut — Del 로 지운 데까지의 점 번호
 const TRK_MAX = 12000;   // server.js LIVE_TRACK_MAX
 const AC_SVG = '<svg viewBox="0 0 32 32" width="34" height="34"><path d="M16 3l3 11 9 3v3l-9-1-1 7 3 2v2l-5-1-5 1v-2l3-2-1-7-9 1v-3l9-3z" fill="#3e6ae1" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 // 지도는 한 번만 만든다. 동시에 두 곳에서 불러도 같은 약속을 기다린다 — 두 번 돌면
@@ -1487,7 +1487,7 @@ const swClose = (keep) => document.querySelectorAll('#recList .sw.open').forEach
 if (REC_DEL) {
   $('recList').addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.sw');
-    if (el && !e.target.closest('.del')) swDrag = { el, x0: e.clientX, dx: 0, open: el.classList.contains('open') };
+    if (el && !liveArmed && !e.target.closest('.del')) swDrag = { el, x0: e.clientX, dx: 0, open: el.classList.contains('open') };
   });
   addEventListener('pointermove', (e) => {
     if (!swDrag) return;
@@ -1512,6 +1512,7 @@ if (REC_DEL) {
   });
 }
 async function recDelete(t) {
+  if (liveArmed) return;   // 시동 중에는 지우지 않는다 (백엔드도 409)
   const sw = t.closest('.sw'), name = t.dataset.del;
   sw.classList.add('gone');
   try {
@@ -1711,13 +1712,22 @@ function renderStrip(d) {
   html('st-mavg', u(avg, 0, '%'));
   sc('sc-mavg', avg == null ? '' : avg > 90 ? 'bad' : avg > 85 ? 'warn' : '');
   html('st-alt', u(d.alt, 1, 'm'));
-  renderRc(d.rc_chan);
+  renderRc(rcFresh(d) ? d.rc_chan : null);
   const w = fcWarn(), we = $('fcWarn');
   we.hidden = !w;
   if (w) we.textContent = w.text.replace(/^\s*\[[^\]]*\]\s*/, '');   // [모듈] 머리는 뗀다
 }
 // 조종기 입력 — FC 의 RC_MAP_* 배정 (params 스냅샷): CH1 롤 · CH2 피치 · CH3 스로틀 · CH4 요.
 // PWM 1000~2000 을 −1~1 로. 값이 없으면(조종기 꺼짐) 흐리게 가운데.
+// 실시간은 RC_CHANNELS 수신 시각(rc_t)이 2초 안일 때만 믿는다. 시계가 어긋나도 값이 바뀌고 있으면 산 것으로 본다
+const rcSeen = { t: null, at: 0 };
+function rcFresh(d) {
+  if (pb.on) return true;
+  if (d.rc_t == null) return false;
+  const now = Date.now();
+  if (d.rc_t !== rcSeen.t) { if (rcSeen.t != null) rcSeen.at = now; rcSeen.t = d.rc_t; }
+  return now / 1000 - d.rc_t <= 2 || now - rcSeen.at <= 2000;
+}
 function renderRc(ch) {
   const has = Array.isArray(ch) && ch.length >= 4 && ch[2] > 0;
   $('rc').classList.toggle('off', !has);
@@ -1800,7 +1810,7 @@ function render() {
 }
 
 
-let pollTimer = 0;
+let pollTimer = 0, liveArmed = false, renderErr = false;   // liveArmed — 재생 중에도 실기의 시동 여부
 async function pollLive(now) {
   clearTimeout(pollTimer);
   if (pb.on) return;            // 재생 중 — 화면은 로그가 채운다
@@ -1814,12 +1824,16 @@ async function pollLive(now) {
       if ((mode === 'map' || viewMode === 'geo3d') && Array.isArray(S.track)) {   // [globe]
         if (S.track_from === trkHave) track.push(...S.track); else { track = S.track.slice(); gTrkReset = true; }   // [globe]
         trkHave = S.track_n || track.length;
+        if (trkCut > trkHave) trkCut = 0;   // 트래커가 다시 떴다
+        const cut = trkCut - (trkHave - track.length);   // Del 로 지운 앞부분 — 다시 받아도 버린다
+        if (cut > 0) track.splice(0, cut);
         // 서버와 같은 상한(12000) — 넘으면 앞을 1000 점 덜어 낸다. 조금씩 자르면 지도·3D 항적을 매번 전부 다시 그린다
         if (track.length > TRK_MAX) track.splice(0, track.length - TRK_MAX + 1000);
       }
     } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
   } catch { S = { live: false, d: {}, err: true }; }
-  render();
+  liveArmed = !!(S.live && S.d && S.d.armed);
+  try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } }   // 한 번 터져도 폴은 계속
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다 — rim3 앱 0.1초(10 Hz), 웹 0.2초, 원격 앱 0.5초
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
@@ -1841,10 +1855,10 @@ renderInfo(); render(); pollLive(); loadRec(); setInterval(loadRec, 60000);
 if (location.hash === '#pf') document.querySelector('[data-t=pf]')?.click();
 if (location.hash === '#map') pickView('geo3d');
 addEventListener('keydown', (e) => {
-  // 앱: Del 키로 쌓인 비행 항적(꼬리)을 지운다 — 트래커 쪽도 비워야 다음 폴에 되살아나지 않는다. 입력 칸에서는 무시
-  if (APP && e.key === 'Delete' && !pb.on && !e.target.closest('input, select, textarea')) {
-    fetch('/api/reset?what=track', { cache: 'no-store' }).catch(() => {});
-    track = []; trkHave = 0; gTrkReset = true; trkFit = '';
+  // 앱·웹: Del 키로 이 창의 항적(꼬리)만 지운다 — 트래커는 그대로, 지운 데까지는 다시 받아도 버린다. 입력 칸에서는 무시
+  if (e.key === 'Delete' && !pb.on && !e.target.closest('input, select, textarea')) {
+    trkCut = S.track_n || trkHave;
+    track = []; gTrkReset = true; trkFit = '';
     render();
     return;
   }
@@ -1984,7 +1998,7 @@ async function paneSync() {
   if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다
   if (recT) { recLoad(); if (APP) { upPaint(); upPoll(); } }
   // 앱에서 처음 미션 탭을 열 때 편집 목록이 비어 있으면 FC 미션을 한 번 읽어 채운다 (빈 표 대신)
-  if (mis && MIS_EDIT && !MIS.items.length && !MIS.autoRead && S.live && !pb.on) { MIS.autoRead = true; misRead(); }
+  if (mis && MIS_EDIT && !REMOTE && !MIS.items.length && !MIS.autoRead && S.live && !pb.on) { MIS.autoRead = true; misRead(); }
   if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
   await ensureMap();
   if (tab !== 'mis') return;
@@ -2089,7 +2103,7 @@ function misTable() {
 
 // ── SHADEX 앱 모드 전용 — 미션 편집·공유·하트비트·푸시 대기. 웹(APP=false)에서는 아무것도 만들지 않는다. ──
 const LINK = { mode: 'auto', active: null, links: null };
-const APP_ST = { share: false, push: 0, n: 0, seen: false, links: null };   // links: [{kind, q}] 살아 있는 링크와 막대 수
+const APP_ST = { share: false, push: 0, n: 0, seen: false, seenK: {}, links: null };   // links: [{kind, q}] 살아 있는 링크와 막대 수
 // 🔴 X-SHADEX — 백엔드는 이 헤더 없는 쓰기를 거부한다 (남의 웹페이지가 보내는 요청 차단)
 const misApi = async (path, body) => {
   const h = { 'X-SHADEX': '1' };
@@ -2100,14 +2114,147 @@ const misApi = async (path, body) => {
 // 버튼이 실패하면 잠깐 빨갛게
 function btnFail(id) { const b = $(id); if (!b) return; b.classList.add('bad'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('bad'), 4000); }
 
+// 확인 창 — window.confirm 은 렌더러를 멈춘다. 페이지 안 창으로 묻고 Promise 로 답한다
+let askZ = null;
+function askConfirm(t) {
+  return new Promise((z) => { askZ?.(false); askZ = z; $('askM').querySelector('p').textContent = t; $('askM').hidden = false; });
+}
+function askDone(ok) { $('askM').hidden = true; const z = askZ; askZ = null; z?.(ok); }
+
+// 캠 — /api/cam/live 의 multipart JPEG 를 fetch 로 읽어 프레임마다 blob URL 로 보인다. 끄면 abort 로 끊는다
+const CAM = { on: false, ac: null, url: '', last: 0, tick: 0, retry: 0, box: null, cur: null };
+const CAM_KEY = 'shadexCam', CAM_MIN = 160, CAM_G = 8;
+function camInit() {
+  try { const b = JSON.parse(localStorage.getItem(CAM_KEY)); if (b && b.w > 0) CAM.box = b; } catch { /* 없음 */ }
+  const el = $('camView');
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!CAM.cur) return;
+    drag = { rs: e.target.tagName === 'I', x0: e.clientX, y0: e.clientY, b: { ...CAM.cur } };
+    el.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, b = drag.b;
+    CAM.box = drag.rs ? { ...b, w: b.w + dx } : { ...b, x: b.x + dx, y: b.y + dy };
+    camPlace();
+  });
+  const end = () => { if (!drag) return; drag = null; CAM.box = CAM.cur; try { localStorage.setItem(CAM_KEY, JSON.stringify(CAM.cur)); } catch { /* 저장 불가 */ } };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  new ResizeObserver(camPlace).observe(el.parentElement);
+  $('camSt').addEventListener('click', () => camSet(!CAM.on));
+}
+// 무대 안, 상단 줄·탭 아래에 둔다. 기본은 오른쪽 아래(하단 칸 위). 16:9 유지
+function camPlace() {
+  const el = $('camView');
+  if (el.hidden) return;
+  const m = el.parentElement, mr = m.getBoundingClientRect(), W = m.clientWidth, H = m.clientHeight, g = CAM_G;
+  const top = Math.max(...['.bar', '.tabs'].map((q) => document.querySelector(q).getBoundingClientRect().bottom - mr.top)) + g;
+  let { x, y, w } = CAM.box || {};
+  if (!CAM.box) {
+    const t = $('tiles'), tt = t.children.length ? t.offsetTop : H - 18;
+    w = Math.min(W * 0.36, 420); x = W - 12 - w; y = tt - 12 - w * 9 / 16;
+  }
+  w = Math.max(CAM_MIN, Math.min(w, W - 2 * g, (H - top - g) * 16 / 9));
+  const h = w * 9 / 16;
+  x = Math.max(g, Math.min(x, W - g - w)); y = Math.max(top, Math.min(y, H - g - h));
+  Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px' });
+  CAM.cur = { x, y, w };
+}
+function camShow() {
+  const el = $('camView'), hid = !CAM.on || pb.on;   // 재생 중에는 숨긴다
+  if (el.hidden === hid) return;
+  el.hidden = hid;
+  camPlace();
+}
+function camSet(on) {
+  const el = $('camView');
+  CAM.on = on;
+  $('camSt').classList.toggle('on', on);
+  clearTimeout(CAM.retry); clearInterval(CAM.tick);
+  CAM.ac?.abort(); CAM.ac = null;
+  el.classList.remove('stall');
+  if (on) {
+    CAM.last = performance.now();
+    CAM.tick = setInterval(() => el.classList.toggle('stall', performance.now() - CAM.last > 2000), 500);
+    camRun();
+  } else {
+    el.querySelector('img').removeAttribute('src');
+    if (CAM.url) URL.revokeObjectURL(CAM.url);
+    CAM.url = '';
+  }
+  camShow();
+}
+function camFrame(bytes) {
+  const u = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+  $('camView').querySelector('img').src = u;
+  if (CAM.url) URL.revokeObjectURL(CAM.url);
+  CAM.url = u; CAM.last = performance.now();
+  $('camView').classList.remove('stall');
+}
+async function camRun() {
+  const ac = new AbortController(), lat = new TextDecoder('latin1');
+  CAM.ac = ac;
+  try {
+    const r = await fetch('/api/cam/live?' + Date.now(), { cache: 'no-store', headers: { 'X-SHADEX': '1' }, signal: ac.signal });
+    if (r.status === 409) {   // 다른 PC 가 보는 중 — 먼저 본 쪽이 끌 때까지 그쪽 것
+      r.body?.cancel();
+      if (CAM.ac !== ac) return;
+      camSet(false); btnFail('camSt');
+      const b = $('camSt'); b.title = '다른 PC 사용 중'; clearTimeout(b._tt); b._tt = setTimeout(() => { b.title = '캠'; }, 4000);
+      return;
+    }
+    if (!r.ok || !r.body) { r.body?.cancel(); throw new Error(); }
+    const rd = r.body.getReader();
+    let buf = new Uint8Array(0);
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+      let o = 0;
+      for (;;) {   // 부분 머리 … Content-Length: N \r\n\r\n <JPEG N 바이트>
+        let he = -1;
+        for (let i = o; i + 3 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) { he = i; break; }
+        if (he < 0) break;
+        const m = /content-length:\s*(\d+)/i.exec(lat.decode(buf.subarray(o, he)));
+        if (!m) { o = he + 4; continue; }
+        const b0 = he + 4, n = Number(m[1]);
+        if (buf.length < b0 + n) break;
+        camFrame(buf.slice(b0, b0 + n));
+        o = b0 + n;
+      }
+      if (o) buf = buf.slice(o);
+      if (buf.length > 8e6) throw new Error();   // 머리를 못 찾는 흐름
+    }
+  } catch { if (ac.signal.aborted) return; }
+  if (CAM.ac !== ac || !CAM.on) return;
+  CAM.ac = null;   // 끊겼다 — 멈춤 표시를 두고 3초마다 다시
+  $('camView').classList.add('stall');
+  CAM.retry = setTimeout(camRun, 3000);
+}
+
 function appInit() {
   const st = document.createElement('style');
   st.textContent = `
 #pushSt[hidden] { display: none; }
 #shareSt, #camSt { cursor: pointer; }
 #camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
-#camView { position: absolute; top: 59px; right: 12px; width: min(36%, 420px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; box-shadow: 0 2px 10px #0003; background: #000; z-index: 4; }
+#camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
 #camView[hidden] { display: none; }
+#camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
+#camView.stall img { visibility: hidden; }
+#camView b { position: absolute; top: 8px; left: 8px; display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
+#camView.stall b { display: block; }
+#camView i { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; }
+#camView i::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 8px; height: 8px; border-right: 2px solid #fffa; border-bottom: 2px solid #fffa; }
+#askM { position: fixed; inset: 0; z-index: 40; background: rgba(23,26,32,.35); display: grid; place-items: center; }
+#askM[hidden] { display: none; }
+#askM > div { background: var(--bg); border-radius: 12px; padding: 20px; width: min(360px, calc(100% - 32px)); display: grid; gap: 14px; }
+#askM p { margin: 0; white-space: pre-line; }
+#askM p:first-line { font-weight: 700; }
+#askM .r { display: flex; gap: 8px; justify-content: flex-end; }
+#askM .r button { border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; cursor: pointer; background: var(--card); }
+#askM .r button.p { background: #fff; color: var(--ink2); border: 1px solid var(--line); }
 #shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
  }
@@ -2117,6 +2264,7 @@ function appInit() {
   border: 1px solid var(--bad); background: #fff; color: var(--bad); }
 #rtlBtn.arm { background: var(--bad); color: #fff; }
 #rtlBtn:disabled { cursor: default; opacity: .7; }
+#rtlBtn[hidden] { display: none; }
 #lost b { color: var(--bad); font-size: clamp(44px, 9vw, 150px); font-weight: 300; letter-spacing: .12em; animation: lostBlink 1s steps(2, start) infinite; }
 @keyframes lostBlink { to { opacity: .35; } }
 .pbbtn.on { background: var(--acc); border-color: var(--acc); color: #fff; }
@@ -2172,7 +2320,7 @@ function appInit() {
     '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
     '<span class="st" id="camSt" title="캠"><svg class="i"><use href="#i-cam"/></svg></span>' +
     '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
-  document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b>LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
+  document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b id="lostT">LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="LTE">LTE<span></span></a><a data-m="ELRS">ELRS<span></span></a></div>');
   $('linkSt').insertAdjacentHTML('afterbegin', '<span id="linkBars"></span>');
@@ -2190,16 +2338,12 @@ function appInit() {
     if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareSt');
     appRender();
   });
-  // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 연결을 끊어 송출이 멈춘다
-  $('view').insertAdjacentHTML('afterend', '<img id="camView" alt="" hidden>');
-  const camSet = (on) => {
-    const v = $('camView');
-    v.hidden = !on;
-    $('camSt').classList.toggle('on', on);
-    if (on) v.src = '/api/cam/live?' + Date.now(); else v.removeAttribute('src');
-  };
-  $('camView').addEventListener('error', () => { if (!$('camView').hidden) { camSet(false); btnFail('camSt'); } });
-  $('camSt').addEventListener('click', () => camSet($('camView').hidden));
+  // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 fetch 를 끊어 송출이 멈춘다
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><b>멈춤</b><i></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
+  camInit();
+  document.body.insertAdjacentHTML('beforeend', '<div id="askM" hidden><div><p></p><div class="r"><button type="button" data-a="0">취소</button><button type="button" class="p" data-a="1">확인</button></div></div></div>');
+  $('askM').addEventListener('click', (e) => { const a = e.target.closest('[data-a]'); if (a) askDone(a.dataset.a === '1'); else if (e.target.id === 'askM') askDone(false); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('askM').hidden) askDone(false); });
   // 하행이 끊겼을 때 사람이 고르는 RTL — 두 번 눌러야 나간다. 상행은 살아 있을 수 있어 앱은 보내기만 한다
   $('rtlBtn').addEventListener('click', async () => {
     const b = $('rtlBtn');
@@ -2227,15 +2371,14 @@ function appInit() {
 function misEditInit() {
   $('misH').innerHTML = '<div class="rf"><button id="misFile">파일</button><button id="misSet">세팅</button></div>' +
     '<button class="up" id="misUndo" title="되돌리기" disabled><svg class="i"><use href="#i-undo"/></svg></button>' +
-    '<button class="up" id="misRead" title="FC 읽기"><svg class="i"><use href="#i-down"/></svg></button>' +
-    '<button class="up" id="misUp" title="업로드"><svg class="i"><use href="#i-up"/></svg></button>';
+    (REMOTE ? '' : '<button class="up" id="misRead" title="FC 읽기"><svg class="i"><use href="#i-down"/></svg></button>' +   // FC 읽기·쓰기는 rim3 만
+    '<button class="up" id="misUp" title="업로드"><svg class="i"><use href="#i-up"/></svg></button>');
   $('misH').insertAdjacentHTML('afterend', '<div class="mf" id="misMf" hidden></div><div class="mf ms" id="misSf" hidden></div>');
   $('misProf').insertAdjacentHTML('afterend', '<div class="mo" id="misOpt" hidden></div><div id="misMsg"></div>');
-  $('misRead').onclick = misRead;
+  if (!REMOTE) { $('misRead').onclick = misRead; $('misUp').onclick = misUpload; }
   $('misFile').onclick = misFileToggle;
   $('misSet').onclick = misSetToggle;
   $('misUndo').onclick = misUndo;
-  $('misUp').onclick = misUpload;
   $('misMf').addEventListener('click', misFileClick);
   $('misSf').addEventListener('change', (e) => {
     const el = e.target, v = el.value === '' ? null : Number(el.value);
@@ -2331,6 +2474,7 @@ async function misCheck() {
 async function misRead() {
   misMsg('');
   const r = await misApi('/api/mission');
+  if (r.status === 403) { btnFail('misRead'); return; }
   if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '읽기 실패')}</div>`); return; }
   misPush();
   MIS.items = r.j.items || []; MIS.link = r.j.link || ''; MIS.name = null;
@@ -2367,7 +2511,7 @@ const misSpdItem = () => MIS.items.find((x) => x.cmd === MIS_SPD);
 function misSetToggle() {
   const open = $('misSf').hidden;
   misPanels(open ? 'set' : null);
-  if (open) { misSetRender(); misFcRead(); }
+  if (open) { misSetRender(); if (!REMOTE) misFcRead(); }
 }
 function misSetRender() {
   const sp = misSpdItem(), f = MIS.fcp || {}, v = (x) => x == null ? '' : +x.toFixed(2);
@@ -2375,8 +2519,8 @@ function misSetRender() {
   $('misSf').innerHTML = '<div class="sec">미션</div>' +
     `<label class="kv"><span>기본 고도</span><input type="number" id="misDefAlt" min="1" step="0.5" value="${v(MIS.defAlt)}"><i>m</i></label>` +
     `<label class="kv"><span>비행 속도</span><input type="number" id="misSpd" min="0.5" step="0.5" value="${v(sp && sp.params[1])}"><i>m/s</i></label>` +
-    '<div class="sec">FC</div>' + fc('RTL_RETURN_ALT', 'misRtl', 'm', 5, 120, 1) + fc('MPC_XY_CRUISE', 'misCru', 'm/s', 1, 8, 0.5) +
-    '<div class="s"><button class="pbbtn" id="misFcW" disabled>FC 쓰기</button></div>';
+    (REMOTE ? '' : '<div class="sec">FC</div>' + fc('RTL_RETURN_ALT', 'misRtl', 'm', 5, 120, 1) + fc('MPC_XY_CRUISE', 'misCru', 'm/s', 1, 8, 0.5) +
+    '<div class="s"><button class="pbbtn" id="misFcW" disabled>FC 쓰기</button></div>');
   misFcDirty();
 }
 // 항목이 바뀌면 열린 세팅 칸의 비행 속도를 맞춘다 (입력 중인 칸은 그대로)
@@ -2397,6 +2541,7 @@ function misSpeed(v) {
 async function misFcRead() {
   if (!S.live || pb.on) return;
   const r = await misApi('/api/mission/params');
+  if (r.status === 403) { btnFail('misSet'); return; }
   if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || 'FC 읽기 실패')}</div>`); return; }
   MIS.fcp = r.j.values;
   if (!$('misSf').hidden) misSetRender();
@@ -2418,10 +2563,12 @@ function misFcDirty() {
 async function misFcWrite() {
   const ch = misFcChanges();
   if (!Object.keys(ch).length || MIS.busy || pb.on || D().armed) return;
-  if (!confirm('FC 쓰기\n' + Object.entries(ch).map(([n, v]) => `${MIS_FCP[n]} ${+MIS.fcp[n].toFixed(2)} → ${v}`).join('\n'))) return;
+  if (!await askConfirm('FC 쓰기\n' + Object.entries(ch).map(([n, v]) => `${MIS_FCP[n]} ${+MIS.fcp[n].toFixed(2)} → ${v}`).join('\n'))) return;
+  if (MIS.busy || pb.on || D().armed) return;   // 묻는 사이 바뀌었다
   MIS.busy = true; misUpState(); misMsg('');
   try {
     const r = await misApi('/api/mission/params', { values: ch });
+    if (r.status === 403) { btnFail('misFcW'); return; }
     if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
     if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || 'FC 쓰기 실패')}</div>`); return; }
     MIS.fcp = r.j.values;
@@ -2507,8 +2654,9 @@ async function misUpload() {
     const c = await misCheck();
     if (!c || MIS.errors.length) return;
     const txt = `항목 ${MIS.items.length} · 링크 ${MIS.link || '—'}` + (MIS.warnings.length ? `\n경고\n${MIS.warnings.join('\n')}` : '');
-    if (!confirm(`업로드\n${txt}`)) return;
+    if (!await askConfirm(`업로드\n${txt}`) || pb.on || D().armed) return;
     const r = await misApi('/api/mission/upload', { items: MIS.items, name: MIS.name, default_alt: MIS.defAlt });
+    if (r.status === 403) { btnFail('misUp'); return; }
     if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
     if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '업로드 실패')}</div>`); return; }
     const push = { pending: '푸시 대기', done: '푸시 완료', failed: '푸시 실패' }[r.j.push] || '';
@@ -2549,9 +2697,18 @@ function appRender() {
   $('pushSt').hidden = !(APP_ST.push > 0);
   txt('pushN', String(APP_ST.push));
   if (LINK.active) APP_ST.seen = true;
-  const lost = APP_ST.seen && !LINK.active;   // 한 번 붙었다가 끊긴 때만
-  if (!lost && !$('lost').hidden) rtlReset();
+  // 한 번 붙었다가 끊긴 때만. 전부 끊김 > ELRS(수동 조종 불가 — RTL 버튼) > LTE. USB 는 지상용이라 안 본다
+  const up = (k) => !!(LINK.links && LINK.links[k] && LINK.links[k].up);
+  for (const k of ['LTE', 'ELRS']) if (up(k)) APP_ST.seenK[k] = true;
+  const lost = APP_ST.seen && !LINK.active ? 'LINK LOST'
+    : LINK.active && LINK.links && APP_ST.seenK.ELRS && !up('ELRS') ? 'ELRS LOST'
+    : LINK.active && LINK.links && APP_ST.seenK.LTE && !up('LTE') ? 'LTE LOST' : '';
+  const rtl = lost && lost !== 'LTE LOST';
+  if (!rtl && !$('rtlBtn').hidden) rtlReset();
+  $('rtlBtn').hidden = !rtl;
+  txt('lostT', lost);
   $('lost').hidden = !lost;
+  camShow();
   $('linkSt').classList.toggle('off', !LINK.active);
   // 살아 있는 링크마다 이름 + 막대 5칸 (2칸 주황, 1칸 빨강)
   html('linkBars', (APP_ST.links || []).map((l) =>

@@ -65,8 +65,9 @@ journalctl --user -u shadex-link -n 30
 ## 기록
 
 arm 하면 `logs/live/<시각>_KST_<경로>.tlog` 를 경로마다 따로 열고, disarm 10초 뒤 닫는다.
-닫을 때 크기(ELRS·LTE 50KB · USB 1MB)를 넘겨야 남는다. USB 직결만 야외(3D fix·위성 6기 이상을 한 번이라도)도 넘어야 한다 —
-LTE·ELRS 는 블랙박스라 GPS 와 상관없이 남긴다. 1초마다 디스크에 쓴다.
+경로는 `USB`/`LTE`/`ELRS` (옛 파일은 `_FC` — USB·LTE 를 한 파일에 적었다, 목록·재생은 된다).
+🔴 USB 는 블랙박스에 안 적는다 (2026-11-08, 지상 작업). 블랙박스는 LTE·ELRS 둘이다.
+LTE·ELRS 는 블랙박스라 ARM 중에 적었으면 GPS·크기와 상관없이 전부 남긴다. 1초마다 디스크에 쓰고, SIGTERM(서비스 재시작)에도 닫고 판정한다.
 지운 것은 `journalctl --user -u shade-live` 에 `기록 버림 ... (이유)` 로 남는다. 30일 지나면 지워진다.
 
 ## 고쳤으면

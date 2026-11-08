@@ -35,6 +35,7 @@ import json
 import math
 import os
 import re
+import signal
 import socket
 import sys
 import threading
@@ -211,7 +212,10 @@ REC_MIN_SATS = 6
 #    🔴 블랙박스 (2026-11-07 사용자 결정): LTE·ELRS 는 GPS 야외 판정 없이 남긴다 — GPS 고장으로 떨어진
 #       비행도 남아야 한다. 야외 판정은 USB 직결(지상시험)에만 건다. LTE 는 비행 중 앱이 안 쓰는 메시지를
 #       빼고 받아 약 10 KB/s 라 1MB 문턱이면 100초 안에 떨어진 비행이 지워진다 — ELRS 와 같은 50KB.
-#    파일 이름의 경로(FC)는 USB·LTE 를 묶지만, 문턱은 실제로 받은 링크로 정한다.
+#    🔴 파일은 링크마다 따로다 — `_USB` / `_LTE` / `_ELRS` (2026-11-08). 예전 `_FC` 는 USB·LTE 를 한 파일에
+#       섞었다. 옛 `_FC` 파일도 목록·재생은 그대로 된다.
+#    🔴 LTE·ELRS 는 ARM 중에 적은 것이면 크기와 상관없이 남긴다 (2026-11-08 사용자 결정) — 비행은 전부 남기고
+#       필요 없는 것은 사용자가 지운다. 아래 50KB 문턱은 ARM 을 못 본 LTE·ELRS 파일에만 걸린다.
 REC_MIN_KEEP_BYTES = {
     'USB':  1_000_000,    # USB 직결 — 1MB. 22초 지상시험이 1.17MB 다
     'LTE':  50_000,       # 기체 Pi5 LTE
@@ -240,7 +244,7 @@ class _Sink:
 
     def __init__(self, dirpath, kind):
         self.dir = dirpath
-        self.kind = kind           # 'ELRS' | 'FC'
+        self.kind = kind           # 'USB' | 'LTE' | 'ELRS' — 파일명의 경로이자 받은 링크
         self.f = None
         self.path = None
         self.started = None
@@ -250,7 +254,7 @@ class _Sink:
         # 이 파일이 사는 동안 **한 번이라도** 야외 GPS 를 봤나. 닫을 때
         # 남길지 지울지의 판정 절반이다 (나머지 절반은 크기).
         self.outdoor = False
-        self.via = set()           # 실제로 받은 링크 ('USB'|'LTE'|'ELRS') — 남길 문턱을 정한다
+        self.armed = False         # ARM 중에 적은 프레임이 있나 — LTE·ELRS 는 그러면 무조건 남긴다
         self.flushed = 0.0
 
     def open(self, stamp):
@@ -305,6 +309,14 @@ class _Sink:
             except OSError as e:
                 self.error = str(e)
 
+    def _sync(self):
+        """닫기 직전에 디스크까지 내린다 — systemd 재시작·전원 차단에도 받은 데까지 남게."""
+        try:
+            self.f.flush()
+            os.fsync(self.f.fileno())
+        except (OSError, ValueError):
+            pass
+
     def close(self):
         """닫고, 남길 값어치가 있으면 요약을 준다. 지웠거나 안 열렸으면 None.
 
@@ -314,6 +326,7 @@ class _Sink:
         if self.f is None:
             self.path = None
             return None
+        self._sync()
         try:
             self.f.close()
         except OSError:
@@ -343,13 +356,15 @@ class _Sink:
 
     def _discard_reason(self):
         """버릴 이유. 남길 것이면 None."""
-        via = self.via or {'USB'}
-        if via <= {'USB'} and not self.outdoor:
+        if self.kind == 'USB' and not self.outdoor:
             return '실내 — GPS 야외 판정을 한 번도 못 넘었다'
-        # 문턱은 링크마다 다르다 — REC_MIN_KEEP_BYTES 주석 참조. 여러 링크면 낮은 쪽
-        floor = min(REC_MIN_KEEP_BYTES.get(k, REC_MIN_KEEP_DEFAULT) for k in via)
+        # 블랙박스 — LTE·ELRS 는 ARM 중에 적었으면 크기와 상관없이 남긴다
+        if self.kind in ('LTE', 'ELRS') and self.armed:
+            return None
+        # 문턱은 링크마다 다르다 — REC_MIN_KEEP_BYTES 주석 참조
+        floor = REC_MIN_KEEP_BYTES.get(self.kind, REC_MIN_KEEP_DEFAULT)
         if self.bytes < floor:
-            return '%.2fMB < %.2fMB(%s)' % (self.bytes / 1e6, floor / 1e6, '+'.join(sorted(via)))
+            return '%.2fMB < %.2fMB(%s)' % (self.bytes / 1e6, floor / 1e6, self.kind)
         return None
 
 
@@ -365,7 +380,7 @@ class Recorder:
     왜 원시 바이트인가: 파싱에 실패한 프레임도 원본이 남는다. 화면에 안 나가는
     필드도 나중에 다시 뽑을 수 있다 — 무엇이 필요할지는 사고가 난 뒤에 안다.
 
-    🔴 **수신 경로마다 파일을 따로 연다** (ELRS 백팩 / FC USB 브리지). 둘은
+    🔴 **수신 경로마다 파일을 따로 연다** (USB 직결 / LTE / ELRS 백팩). 셋은
        대역폭도 갱신 주기도 다르고(⚠️ 아래 「낡은 실측값」 참조), 한 파일에
        섞으면 어느 링크가 무엇을 놓쳤는지 못 가린다 —
        링크 비교가 이 기체의 반복 과제라 섞으면 안 된다.
@@ -377,7 +392,7 @@ class Recorder:
     def __init__(self, dirpath, enabled=True):
         self.dir = os.path.abspath(dirpath)
         self.enabled = enabled
-        self.sinks = {}            # 'ELRS'|'FC' -> _Sink (열려 있는 것만)
+        self.sinks = {}            # 'USB'|'LTE'|'ELRS' -> _Sink (열려 있는 것만)
         self.stamp = None          # 이 비행 세션의 시작 시각 (time.time)
         self.armed = False         # 기체가 지금 arm 인가
         self._closing_at = None    # disarm 후 닫을 시각 (monotonic)
@@ -417,7 +432,7 @@ class Recorder:
     def write(self, data, kind, d):
         """수신한 UDP 페이로드 그대로. 락 밖에서 부르지 마라 (st.lock 안).
 
-        kind 는 `_link_kind()` 결과('ELRS'/'USB'), d 는 지금 `State.d` 다.
+        kind 는 `_link_kind()` 결과('USB'/'LTE'/'ELRS'), d 는 지금 `State.d` 다.
         """
         if not self.enabled:
             return
@@ -426,9 +441,10 @@ class Recorder:
             return
         if not self.armed and self._closing_at is None:
             return
-        # 파일명에 쓰는 이름. 'USB' 는 사람이 읽을 때 'FC' 가 분명하다 —
-        # 그 경로는 FC 를 USB 로 직결한 브리지다.
-        k = 'FC' if kind != 'ELRS' else 'ELRS'
+        # 🔴 블랙박스는 비행 링크(LTE·ELRS)만 (2026-11-08). USB 는 지상 작업이라 안 적는다.
+        if kind not in ('LTE', 'ELRS'):
+            return
+        k = kind
         sink = self.sinks.get(k)
         if sink is None:
             # 꼬리 시간에 처음 보는 경로가 나타나면 새로 열지 않는다 —
@@ -447,10 +463,11 @@ class Recorder:
         # fix 를 잃어도 이미 야외 비행이었던 것은 변하지 않는다.
         if not sink.outdoor and _outdoor(d):
             sink.outdoor = True
+        if self.armed:
+            sink.armed = True
         # 화면의 「실내대기」는 이제 "안 적는 중" 이 아니라 "적고는 있는데
-        # 아직 야외를 못 봤다(=이대로 끝나면 버려진다)" 는 뜻이다.
-        self.waiting = not any(sk.outdoor for sk in self.sinks.values())
-        sink.via.add(kind)
+        # 아직 야외를 못 봤다(=이대로 끝나면 버려진다)" 는 뜻이다. LTE·ELRS 는 GPS 와 상관없이 남는다.
+        self.waiting = not any(sk.outdoor or sk.kind != 'USB' for sk in self.sinks.values())
         sink.write(data)
         if sink.error:
             self.error = sink.error
@@ -464,8 +481,10 @@ class Recorder:
             self._closeall()
 
     def _close(self):
-        """종료 경로용. main() 이 Ctrl-C 에서 부른다."""
+        """종료 경로용. main() 이 Ctrl-C·SIGTERM 에서 부른다. 닫은 뒤 들어오는 프레임이
+        새 파일을 열지 않게 기록을 끈다 (수신 스레드는 프로세스가 끝날 때까지 돈다)."""
         self._closeall()
+        self.enabled = False
 
     def status(self):
         files = [{'kind': s.kind, 'name': os.path.basename(s.path) if s.path else None,
@@ -476,7 +495,7 @@ class Recorder:
         return {
             'on': self.enabled,
             'rec': bool(files),
-            # 지금 적고 있는 경로들. 화면이 'ELRS+FC' 처럼 보여 준다.
+            # 지금 적고 있는 경로들. 화면이 'ELRS+LTE' 처럼 보여 준다.
             'kinds': sorted(f['kind'] for f in files),
             'files': files,
             'frames': sum(f['frames'] for f in files),
@@ -689,8 +708,9 @@ class Player:
 
 # 파일명 규약: `YYYY-MM-DD_HH-MM-SS_KST_<경로>.tlog`. `_Sink.open()` 이 만든다.
 # 경로가 없는 옛 파일(`..._KST.tlog`)도 읽는다 — 9/5 이전 기록이 그 이름이다.
+# `_FC` 는 2026-11-08 이전 이름이다 (USB·LTE 를 한 파일에 적었다). 그 뒤는 `_USB`/`_LTE`/`_ELRS`.
 _REC_NAME = re.compile(
-    r'^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})_KST(?:_(ELRS|FC))?\.tlog$')
+    r'^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})_KST(?:_(ELRS|LTE|USB|FC))?\.tlog$')
 
 # 같은 비행으로 묶는 시각 허용치(초). 두 경로의 첫 프레임이 정확히 같은 순간에
 # 오지는 않는다 — 한 세션에서 같은 stamp 로 열므로 보통 0 이지만, 옛 파일과
@@ -745,13 +765,13 @@ def prune_recordings(dirpath, days=REC_KEEP_DAYS):
 def list_recordings(dirpath):
     """logs/live/ 의 .tlog 를 **비행 단위로 묶어** 돌려준다. 최신 먼저.
 
-    한 비행에서 ELRS 백팩과 FC USB 브리지 양쪽으로 받으면 파일이 둘 나온다.
+    한 비행에서 여러 경로(USB·LTE·ELRS, 옛 이름 FC)로 받으면 파일이 경로마다 나온다.
     둘은 같은 시각을 이름에 달고 열리므로(`_Sink.open()`), 시각이
     REC_GROUP_S 안이면 한 줄로 묶는다.
 
     반환: [{'when': epoch, 'label': '2026-09-05 09:24',
             'files': [{'name','kind','size','mtime'}, ...],
-            'size': 합계, 'kinds': ['ELRS','FC']}, ...]
+            'size': 합계, 'kinds': ['ELRS','LTE']}, ...]
     """
     try:
         names = [n for n in os.listdir(dirpath) if n.endswith('.tlog')]
@@ -1317,6 +1337,8 @@ def handle(msg, st):
         n = min(getattr(msg, 'chancount', 8) or 8, 18)
         d['rc_chan'] = [getattr(msg, 'chan%d_raw' % i) for i in range(1, n + 1)]
         d['rc_count'] = n
+        # 받은 시각(epoch 초). ELRS 로는 RC_CHANNELS 가 ~0.01 Hz 라 화면이 낡은 값을 흐리게 그린다.
+        d['rc_t'] = round(time.time(), 1)
 
     elif t == 'RADIO_STATUS':
         # 🔴 ELRS 백팩이 **조종 링크 품질**을 여기 실어 보낸다 (2026-09-12 규명).
@@ -1559,7 +1581,7 @@ def receiver(sock, st, alive=None):
             #    하나뿐**이다 — 둘의 프레임을 같은 d 에 섞으면 갱신 주기가 다른
             #    두 링크가 서로 덮어써 고도·자세가 튄다 (갱신 주기가 다르다).
             #    아래 경로의 프레임도 버리지는 않는다: 기록기가 경로별로 따로
-            #    적고(`_ELRS`/`_FC`), link_seen 도 이미 찍혔으므로 우선 경로가
+            #    적고(`_USB`/`_LTE`/`_ELRS`), link_seen 도 이미 찍혔으므로 우선 경로가
             #    죽는 순간 곧바로 이어받는다.
             passive = kind is not None and kind != st._active_locked()
             if not replaying and not passive:
@@ -1691,8 +1713,16 @@ class Playback:
             try:
                 with gzip.open(cf, 'rt', encoding='utf-8') as fh:
                     return json.load(fh)
-            except (OSError, ValueError):
+            except FileNotFoundError:
                 pass
+            except (OSError, ValueError, EOFError) as exc:
+                # 잘린 캐시(쓰다 죽음)는 EOFError 다 — 지우고 새로 굽는다. 안 지우면 그 로그는 영영 안 열린다.
+                print('재생 캐시가 깨졌다, 다시 굽는다: %s (%s)' % (os.path.basename(cf), exc),
+                      file=sys.stderr, flush=True)
+                try:
+                    os.unlink(cf)
+                except OSError:
+                    pass
         fl = playback.load_flight(path)
         if cf:
             try:
@@ -2369,6 +2399,13 @@ def main():
     else:
         print('기록          꺼짐 (--no-record)')
     print('멈추려면 Ctrl-C')
+
+    # systemd stop/restart 는 SIGTERM 이다 — Ctrl-C 와 같은 길(아래 finally)로 기록을 닫게 한다.
+    # 안 받으면 기본 동작으로 즉사해 열린 .tlog 의 버림 판정·fsync 가 안 돈다.
+    def _on_term(signum, frame):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)   # 닫는 도중 두 번째 SIGTERM 이 끊지 않게
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _on_term)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

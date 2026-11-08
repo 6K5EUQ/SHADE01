@@ -96,6 +96,12 @@ def plan_info(path):
     return {'count': len(items), 'dist': round(dist), 'alt_max': max(alts) if alts else None, 'at': at}
 
 
+def _same_msgs(a, b):
+    """두 MISSION_ITEM_INT 목록이 같은 미션인가 (compare_diffs 와 같은 반올림)."""
+    key = lambda x: (x.command, x.frame, x.x, x.y, round(x.z, 2), round(x.param1, 3), round(x.param2, 3))
+    return len(a) == len(b) and all(key(p) == key(q) for p, q in zip(a, b))
+
+
 class PushQueue:
     """커밋 뒤 git push. 실패하면 interval 초마다 다시 한다. pending = 아직 안 올라간 커밋 수."""
 
@@ -264,12 +270,14 @@ class MissionService:
             last = ml.last_fc_heartbeat(m)
             if last is not None and ml.is_armed(last):
                 return 409, {'ok': False, 'error': 'armed'}
-            # 4. 업로드 → 5. 같은 연결로 되읽기
+            # 4. 업로드 → 5. 같은 연결로 되읽기. 업로드가 실패해도(마지막 ACK 를 잃었을 수 있다) 되읽어 본다.
             try:
                 ml.upload(m, plan, self.item_timeout, self.retries,
                           yaw_unspecified=self.yaw_unspecified, log=ml._quiet)
+                up_err = None
             except ml.MissionError as e:
-                return 502, {'ok': False, 'error': str(e), 'backup': str(bak)}
+                up_err = e
+            back = None
             try:
                 back = self._dl(m)
                 diffs = ml.compare_diffs(plan, back)
@@ -278,7 +286,16 @@ class MissionService:
                 diffs = ['되읽기 실패: %s' % e]
         finally:
             m.close()
-        # 6. 기록
+        if up_err is not None and diffs:
+            if back is not None and _same_msgs(prev, back):
+                # FC 는 이전 미션 그대로 — 바뀐 것이 없다
+                return 502, {'ok': False, 'error': str(up_err), 'backup': str(bak)}
+            # 새 미션이 들어갔는지 모른다 — 시도를 기록해 둔다 (미확인)
+            res = {'ok': False, 'error': str(up_err), 'unverified': True, 'diffs': diffs, 'backup': str(bak),
+                   'note': 'FC 에 새 미션이 들어갔을 수 있다 — 미션을 다시 읽어 확인해라'}
+            res.update(self._record(plan, name, len(prev), None, default_alt))
+            return 502, res
+        # 6. 기록 (업로드 응답을 잃었어도 되읽기가 새 미션과 같으면 성공이다)
         res = {'ok': True, 'readback_ok': not diffs, 'diffs': diffs, 'prev_count': len(prev),
                'backup': str(bak), 'warnings': warnings}
         res.update(self._record(plan, name, len(prev), not diffs, default_alt))
@@ -295,14 +312,18 @@ class MissionService:
                'SHADEX 업로드, 되읽기 %s |'
                % (datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname,
                   self.link_kind(), name or '이름 없음', prev_n, len(plan),
-                  '일치' if same else '불일치'))
-        return self._commit(row, 'fc: mission upload %s (SHADEX)' % (name or 'unnamed'))
+                  '일치' if same else '불일치' if same is False else '실패 — **미확인** (응답 못 받음)'))
+        return self._commit(row, 'fc: mission upload %s (SHADEX)%s' % (name or 'unnamed', '' if same is not None
+                                                                         else ' - unverified'),
+                            paths=('missions/%s.plan' % name,) if name else ())
 
-    def _commit(self, row, msg, paths=('missions/',)):
-        """FC_CHANGELOG 표에 row 를 넣고 커밋 → push 대기열."""
+    def _commit(self, row, msg, paths=()):
+        """FC_CHANGELOG 표에 row 를 넣고 커밋 → push 대기열. 커밋에는 여기서 바꾼 경로만 들어간다
+        (index 에 다른 것이 올라가 있어도)."""
+        files = ['FC_CHANGELOG.md', *paths]
         try:
             insert_changelog_row(self.repo / 'FC_CHANGELOG.md', row)
-            for args in (['add', 'FC_CHANGELOG.md', *paths], ['commit', '-m', msg]):
+            for args in (['add', '--', *files], ['commit', '-m', msg, '--', *files]):
                 rc, out = self.git(args, self.repo)
                 if rc != 0:
                     raise RuntimeError('git %s: %s' % (args[0], out[-300:]))
@@ -432,7 +453,18 @@ class MissionService:
                     return 409, {'ok': False, 'error': 'armed'}
                 for n, v in values.items():
                     if abs(prev[n] - v) > 1e-4:
-                        ml.set_param(m, n, v, self.item_timeout, self.retries)
+                        try:
+                            ml.set_param(m, n, v, self.item_timeout, self.retries)
+                        except ml.MissionError:
+                            # 쓰기 응답(PARAM_VALUE)만 잃었을 수 있다 — 되읽어 바뀌었으면 들어간 것이다
+                            try:
+                                got = ml.read_param(m, n, self.item_timeout, self.retries)
+                            except ml.MissionError:
+                                got = None
+                            if got is None or abs(got - prev[n]) <= 1e-4:
+                                raise
+                            changed[n] = (prev[n], got)
+                            continue
                         changed[n] = (prev[n], v)
                 if not changed:
                     return 200, {'ok': True, 'values': prev, 'changed': []}

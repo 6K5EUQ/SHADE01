@@ -27,11 +27,13 @@ def serve(srv):
 
 
 PINS = []          # 가짜 트래커가 받은 /api/link 요청
+TSTATE = {}        # 가짜 트래커 /api/state 응답 — 비어 있으면 404 (트래커가 모른다)
 
 
 @pytest.fixture
 def tracker():
     PINS.clear()
+    TSTATE.clear()
 
     class T(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -45,6 +47,8 @@ def tracker():
                 body = {'logs': [{'name': 'a.ulg'}, {'name': 'b.ulg'}]}
             elif self.path == '/api/live/state':
                 body = {'d': {'armed': False}}
+            elif self.path.startswith('/api/state') and TSTATE:
+                body = dict(TSTATE)
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -84,7 +88,8 @@ def env(tmp_path, tracker):
                 preflight_cmd=lambda t: [sys.executable, '-c',
                                          'import time;print("{\\"a\\":1}",flush=True);time.sleep(0.5);print("{\\"b\\":2}")'],
                 linkctl='http://127.0.0.1:1', web='http://127.0.0.1:9')
-    S._web_logs.update(at=0.0, info={})
+    S._web_logs.update(at=None, info={})
+    S._tile_miss.clear()
     srv = serve(S.make_server(ctx, '127.0.0.1', 0))
     base = f'http://127.0.0.1:{srv.server_address[1]}'
     yield type('E', (), dict(base=base, ctx=ctx, clock=clock, sent=sent, runs=runs, state=state,
@@ -156,11 +161,12 @@ def test_heartbeat_watchdog():
 
 def test_alive_and_hb_endpoint(env):
     assert json.loads(get(env.base + '/api/hb')[1]) == {'sending': False, 'last_alive_age': None,
-                                                        'sent': 0}
+                                                        'sent': 0, 'last_sent_age': None,
+                                                        'thread_alive': False}
     assert post(env.base + '/api/alive')[0] == 200
     env.ctx.hb.tick()
     d = json.loads(get(env.base + '/api/hb')[1])
-    assert d['sending'] is True and d['sent'] == 1 and d['last_alive_age'] == 0
+    assert d['sending'] is True and d['sent'] == 1 and d['last_alive_age'] == 0 and d['last_sent_age'] == 0
     env.clock.t += 5
     assert json.loads(get(env.base + '/api/hb')[1])['sending'] is False
 
@@ -198,6 +204,8 @@ def test_tiles_cache_hit_and_offline(env):
 
     env.ctx.fetch = offline
     assert get(env.base + '/tiles/16/1/1')[0] == 404
+    env.ctx.fetch = fetch
+    assert get(env.base + '/tiles/16/1/1')[0] == 404 and len(calls) == 1     # 못 받은 타일은 60초 안 묻는다
     assert get(env.base + '/tiles/16/54000/25000')[0] == 200  # 캐시는 오프라인에도
     assert get(env.base + '/tiles/x/1/1')[0] == 404
 
@@ -615,3 +623,244 @@ def test_cam_live_streams_and_forwards(env):
         assert get(env.base + '/api/cam/live')[0] == 503
     finally:
         cam.shutdown()
+
+
+def test_heartbeat_thread_survives_broken_stderr(monkeypatch):
+    """보내기 오류 + stderr 쓰기 오류(끊긴 터미널)에도 하트비트 스레드는 산다."""
+    n = {'calls': 0}
+
+    def send():
+        n['calls'] += 1
+        if n['calls'] == 2:
+            raise OSError(101, 'Network is unreachable')
+
+    class BadErr:
+        def write(self, s):
+            raise OSError(5, 'Input/output error')
+
+        def flush(self):
+            pass
+
+    hb = S.Heartbeat(send)
+    stop = threading.Event()
+    monkeypatch.setattr(sys, 'stderr', BadErr())
+    t = threading.Thread(target=hb.run, args=(stop, 0.05), daemon=True)
+    t.start()
+    try:
+        for _ in range(10):
+            hb.alive()
+            time.sleep(0.05)
+        assert t.is_alive() and hb.running() and n['calls'] >= 4 and hb.sent_age() is not None
+    finally:
+        stop.set()
+        t.join(2)
+
+
+def test_tile_miss_expires():
+    clock = Clock()
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        raise OSError('offline')
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        assert S.get_tile(d, 3, 1, 1, fetch, clock) is None
+        assert S.get_tile(d, 3, 1, 1, fetch, clock) is None and len(calls) == 1
+        clock.t += S.TILE_MISS_S + 1
+        assert S.get_tile(d, 3, 1, 1, lambda u: b'J', clock) == b'J'
+
+
+def test_peer_entry_retries_until_tailscale_up(env, monkeypatch):
+    """Tailscale 주소가 없어도(Pi5 재부팅 직후) 죽지 않고 다시 시도해 입구를 연다."""
+    ips = iter([None, None, '127.0.0.1'])
+    monkeypatch.setattr(S, 'tailscale_ip', lambda: next(ips))
+    env.ctx.peers = {'127.0.0.1'}
+    stop = threading.Event()
+    out = []
+    t = threading.Thread(target=lambda: out.append(S.peer_entry(env.ctx, 0, stop, period=0.02)), daemon=True)
+    t.start()
+    t.join(5)
+    psrv = out[0]
+    try:
+        assert _get(f'http://127.0.0.1:{psrv.server_address[1]}/api/hb', {'X-SHADEX': '1'})[0] == 200
+    finally:
+        psrv.shutdown()
+
+
+def test_peer_entry_bind_fail_not_fatal(env, monkeypatch):
+    """주소는 있는데 포트를 못 열어도 예외 없이 다시 시도하고, stop 이면 내린다."""
+    busy = socket.socket()
+    busy.bind(('127.0.0.1', 0))
+    busy.listen()
+    monkeypatch.setattr(S, 'tailscale_ip', lambda: '127.0.0.1')
+    stop = threading.Event()
+    out = []
+    t = threading.Thread(target=lambda: out.append(S.peer_entry(env.ctx, busy.getsockname()[1], stop, period=0.02)),
+                         daemon=True)
+    t.start()
+    time.sleep(0.2)
+    assert t.is_alive()
+    stop.set()
+    t.join(2)
+    busy.close()
+    assert out == [None]
+
+
+def test_action_gets_refuse_other_sites(env):
+    """항적 지우기·링크 고정·캠 — <img>·fetch 로도 부르는 GET 이라 Sec-Fetch-Site 로 남의 사이트를 막는다."""
+    for path in ('/api/reset', '/api/link?pin=USB', '/api/cam/live'):
+        for site in ('cross-site', 'same-site'):
+            assert _get(env.base + path, {'Sec-Fetch-Site': site})[0] == 403, (path, site)
+    assert PINS == []
+    assert _get(env.base + '/api/link?pin=USB', {'Sec-Fetch-Site': 'same-origin'})[0] == 200
+    assert _get(env.base + '/api/link?pin=auto', {'Sec-Fetch-Site': 'none'})[0] == 200
+    assert _get(env.base + '/api/link?pin=ELRS', {})[0] == 200
+    assert len(PINS) == 3
+    assert _get(env.base + '/api/reset', {'Host': 'evil.example:4500'})[0] == 403
+    assert _get(env.base + '/api/hb', {'Sec-Fetch-Site': 'cross-site'})[0] == 200    # 읽기만 하는 GET 은 그대로
+
+
+def test_fc_control_off_refuses_fc_routes(env):
+    """SHADEX_FC_CONTROL=0 (Pi5): FC 미션·파라미터는 403, 저장된 .plan 목록은 된다."""
+    env.ctx.fc_control = False
+    for path in ('/api/mission', '/api/mission/params'):
+        code, body = _get(env.base + path, {'X-SHADEX': '1'})[:2]
+        assert code == 403 and json.loads(body)['error'] == 'rim3 에서만'
+    for path in ('/api/mission/upload', '/api/mission/params'):
+        code, body = post(env.base + path, b'{"items":[], "values":{"X":1}}')
+        assert code == 403 and json.loads(body)['error'] == 'rim3 에서만'
+    assert get(env.base + '/api/missions')[0] == 200
+
+
+def test_fc_control_off_reaches_remote_app(env, tmp_path):
+    """ku·gram 앱은 Pi5 로 넘기므로 같은 403 을 받는다."""
+    env.ctx.fc_control = False
+    psrv, pb = _peer(env)
+    rctx = S.Ctx(static=tmp_path, role='remote', master=pb, cache=tmp_path / 'rt', fetch=lambda u: b'')
+    rsrv = serve(S.make_server(rctx, '127.0.0.1', 0))
+    try:
+        code, body = post(f'http://127.0.0.1:{rsrv.server_address[1]}/api/mission/upload', b'{"items":[]}')
+        assert code == 403 and json.loads(body)['error'] == 'rim3 에서만'
+    finally:
+        rsrv.shutdown(); psrv.shutdown()
+
+
+def test_armed_honors_live(env):
+    assert env.ctx.armed() is None                                   # 트래커가 모른다
+    TSTATE.update(live=True, d={'armed': True})
+    assert env.ctx.armed() is True
+    TSTATE.update(live=False)
+    assert env.ctx.armed() is None                                   # 링크 끊김 — 마지막 값은 믿지 않는다
+    TSTATE.update(live=True, d={'armed': False})
+    assert env.ctx.armed() is False
+
+
+def test_logs_delete_refused_while_armed(env):
+    got = []
+
+    class LS:
+        def delete(self, name, flight, lab=True):
+            got.append(name)
+            return 200, {'ok': True}
+    env.ctx.logsync = LS()
+    TSTATE.update(live=True, d={'armed': True})
+    code, body = post(env.base + '/api/logs/delete', b'{"name":"log_1_2026-1-1-1-1-1.ulg"}')
+    assert code == 409 and json.loads(body)['error'] == '비행 중' and got == []
+    TSTATE.update(live=True, d={'armed': False})
+    assert post(env.base + '/api/logs/delete', b'{"name":"log_1_2026-1-1-1-1-1.ulg"}')[0] == 200 and got
+
+
+def test_web_logs_first_call_fetches(env, monkeypatch):
+    """프로세스가 막 떠서 monotonic 이 TTL 보다 작아도 첫 호출은 웹에 묻는다."""
+    hits = []
+
+    class Web(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            b = json.dumps([{'name': 'a.ulg', 'badge': 'flight'}]).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+    web = serve(ThreadingHTTPServer(('127.0.0.1', 0), Web))
+    try:
+        env.ctx.web = f'http://127.0.0.1:{web.server_address[1]}'
+        monkeypatch.setattr(S.time, 'monotonic', lambda: 5.0)
+        assert S.web_log_info(env.ctx) == {'a.ulg': {'badge': 'flight'}} and len(hits) == 1
+        assert S.web_log_info(env.ctx) and len(hits) == 1                # 그 뒤는 묵혀 쓴다
+    finally:
+        web.shutdown()
+
+
+@pytest.fixture
+def camsvc():
+    """가짜 캠 — 쉬지 않고 흘린다. busy=True 면 409."""
+    st = {'open': 0, 'closed': 0, 'busy': False}
+
+    class C(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if st['busy']:
+                b = b'{"error":"busy"}'
+                self.send_response(409)
+                self.send_header('Content-Length', str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+                return
+            st['open'] += 1
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f')
+            self.end_headers()
+            try:
+                while True:
+                    self.wfile.write(b'--f\r\n' + b'a' * 30000 + b'\r\n')
+                    self.wfile.flush()
+                    time.sleep(0.01)
+            except OSError:
+                st['closed'] += 1
+
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), C)
+    srv.daemon_threads = True
+    serve(srv)
+    st['url'] = f'http://127.0.0.1:{srv.server_address[1]}'
+    yield st
+    srv.shutdown()
+
+
+def test_cam_live_busy_and_head(env, camsvc):
+    env.ctx.cam = camsvc['url']
+    camsvc['busy'] = True
+    code, body = get(env.base + '/api/cam/live')
+    assert code == 409 and json.loads(body) == {'error': 'busy'}
+    camsvc['busy'] = False
+    req = urllib.request.Request(env.base + '/api/cam/live', method='HEAD')
+    try:
+        urllib.request.urlopen(req, timeout=3)
+        code = 200
+    except urllib.error.HTTPError as e:
+        code = e.code
+    assert code == 405 and camsvc['open'] == 0                         # HEAD 는 캠을 안 연다
+
+
+def test_cam_live_stalled_client_closes_upstream(env, camsvc, monkeypatch):
+    """앱이 안 받아 가는(멈춘·반쯤 끊긴) 연결은 PIPE_WRITE_TIMEOUT 뒤 끊고 캠 쪽도 닫는다."""
+    monkeypatch.setattr(S, 'PIPE_WRITE_TIMEOUT', 0.3)
+    env.ctx.cam = camsvc['url']
+    c = socket.socket()
+    c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    c.connect(('127.0.0.1', int(env.base.rsplit(':', 1)[1])))
+    c.sendall(b'GET /api/cam/live HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n')
+    try:
+        for _ in range(200):
+            if camsvc['closed']:
+                break
+            time.sleep(0.05)
+        assert camsvc['open'] == 1 and camsvc['closed'] == 1
+    finally:
+        c.close()

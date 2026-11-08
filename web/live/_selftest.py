@@ -8,7 +8,7 @@ FC 도 백팩도 필요 없다 — 전부 합성이다. **FAIL 0 이어야 배�
 여기 있는 것은 전부 실기에서 한 번씩 물렸던 것들이다:
   - 경로 중재 (둘 다 살아 있으면 USB, 죽으면 폴백, 돌아오면 복귀)
   - 백팩 AP 를 껐다 켰다 해도 소켓이 따라오는가 (**fd 누수**)
-  - 기록 보존 규칙 (야외 + 1MB)
+  - 기록 보존 규칙 (경로마다 파일 · USB 야외 + 1MB · LTE/ELRS 는 ARM 이면 무조건)
   - 오래된 기록 청소
 """
 
@@ -256,7 +256,8 @@ def _record(gps_seq, target_bytes, link='USB'):
 
 def t_recording():
     OUT, IN = {'fix': 3, 'sats': 9}, {'fix': 1, 'sats': 2}
-    check('야외 + 2MB → 남긴다', _record([OUT], 2_000_000), 1)
+    # 🔴 2026-11-08: USB 는 블랙박스에 안 적는다 (지상 작업)
+    check('USB 야외 + 2MB → 안 적는다', _record([OUT], 2_000_000), 0)
     check('야외 + 0.2MB → 지운다 (너무 작다)', _record([OUT], 200_000), 0)
     check('실내 + 2MB → 지운다 (GPS 없음)', _record([IN], 2_000_000), 0)
     check('실내 + 0.2MB → 지운다', _record([IN], 200_000), 0)
@@ -267,18 +268,163 @@ def t_recording():
     #    실측 최소가 92초 0.1MB 이므로 그 아래(0.2MB)도 남아야 한다.
     check('ELRS 야외 + 0.2MB → 남긴다', _record([OUT], 200_000, 'ELRS'), 1)
     check('ELRS 야외 + 0.1MB → 남긴다', _record([OUT], 100_000, 'ELRS'), 1)
-    # 백팩이 안 붙으면 바이트가 아예 안 쌓인다 — 실측 19~40초에 0.0MB.
-    # 그 지상 arm 은 낮아진 문턱으로도 계속 걸러져야 한다.
-    check('ELRS 야외 + 0.01MB → 지운다 (링크가 안 흘렀다)',
-          _record([OUT], 10_000, 'ELRS'), 0)
+    # 🔴 2026-11-08: LTE·ELRS 는 ARM 중에 적었으면 크기와 상관없이 남긴다 (비행은 전부, 지우는 것은 사용자).
+    check('ELRS ARM + 0.01MB → 남긴다 (블랙박스)', _record([OUT], 10_000, 'ELRS'), 1)
     # USB 는 1MB 문턱을 지킨다 — 낮춘 것은 ELRS 뿐이다.
     check('USB 야외 + 0.2MB → 여전히 지운다', _record([OUT], 200_000, 'USB'), 0)
     # 🔴 블랙박스 (2026-11-07): LTE·ELRS 는 GPS 없이도 남긴다 — GPS 고장 추락. LTE 문턱은 50KB
     check('LTE 실내(GPS 없음) + 0.2MB → 남긴다', _record([IN], 200_000, 'LTE'), 1)
-    check('LTE 0.01MB → 지운다 (링크가 안 흘렀다)', _record([OUT], 10_000, 'LTE'), 0)
+    check('LTE ARM + 0.01MB → 남긴다 (블랙박스)', _record([IN], 10_000, 'LTE'), 1)
+    check('USB 실내 0.01MB → 지운다', _record([IN], 10_000, 'USB'), 0)
     check('ELRS GPS 없음 + 0.2MB → 남긴다', _record([IN], 200_000, 'ELRS'), 1)
     # 🔴 fix 가 늦게 잡혀도 남아야 하고, **이륙 순간이 파일에 있어야** 한다.
-    check('늦게 fix → 남긴다', _record([IN] * 2000 + [OUT], 2_000_000), 1)
+    check('ELRS 늦게 fix → 남긴다', _record([IN] * 2000 + [OUT], 2_000_000, 'ELRS'), 1)
+
+
+def _sink_kept(kind, nbytes, armed, outdoor=False):
+    """_Sink 하나를 직접 닫아 남았나 본다 — ARM 을 못 본 파일은 Recorder 로는 못 만든다."""
+    d = tempfile.mkdtemp()
+    try:
+        sk = M._Sink(d, kind)
+        sk.open(time.time())
+        sk.armed, sk.outdoor = armed, outdoor
+        sk.write(b'x' * max(1, nbytes - 8))
+        return sk.close() is not None
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def t_recording_unarmed_floor():
+    check('LTE ARM 못 봄 + 0.01MB → 지운다 (문턱)', _sink_kept('LTE', 10_000, False), False)
+    check('ELRS ARM 못 봄 + 0.01MB → 지운다 (문턱)', _sink_kept('ELRS', 10_000, False), False)
+    check('LTE ARM 못 봄 + 0.1MB → 남긴다', _sink_kept('LTE', 100_000, False), True)
+    check('USB ARM + 야외 + 0.2MB → 지운다 (1MB 문턱)', _sink_kept('USB', 200_000, True, True), False)
+
+
+def t_recording_split():
+    """한 비행에서 USB·LTE·ELRS 를 받으면 파일이 셋, 판정은 파일마다."""
+    d = tempfile.mkdtemp()
+    try:
+        r = M.Recorder(d, enabled=True)
+        r.on_arm(True)
+        frame = b'\xfd' + b'x' * 200
+        IN = {'fix': 1, 'sats': 2}
+        for _ in range(500):                       # 약 0.1MB 씩
+            for k in ('USB', 'LTE', 'ELRS'):
+                r.write(frame, k, IN)
+        check('적는 중 경로 — USB 는 안 적는다', r.status()['kinds'], ['ELRS', 'LTE'])
+        check('LTE·ELRS 가 있으면 실내대기 아님', r.status()['waiting'], False)
+        r.on_arm(False)
+        r._closing_at = time.monotonic() - 1
+        r.tick()
+        names = sorted(f for f in os.listdir(d) if f.endswith('.tlog'))
+        # USB 는 실내라 버려지고 LTE·ELRS 는 남는다 — 파일마다 따로 판정
+        check('LTE·ELRS 만 남는다', [n.rsplit('_', 1)[1] for n in names], ['ELRS.tlog', 'LTE.tlog'])
+        open(os.path.join(d, names[0].replace('_ELRS', '_USB')), 'wb').write(b'x')
+        old = os.path.join(d, '2026-09-05_18-24-03_KST_FC.tlog')
+        open(old, 'wb').write(b'x')
+        open(os.path.join(d, '2026-09-05_18-24-03_KST_ELRS.tlog'), 'wb').write(b'x')
+        g = M.list_recordings(d)
+        check('목록: 새 이름은 한 비행으로', g[0]['kinds'], ['ELRS', 'LTE', 'USB'])
+        check('목록: 옛 _FC 도 읽는다', g[1]['kinds'], ['ELRS', 'FC'])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _free_port(kind):
+    import socket
+    sk = socket.socket(socket.AF_INET, kind)
+    sk.bind(('127.0.0.1', 0))
+    port = sk.getsockname()[1]
+    sk.close()
+    return port
+
+
+def t_recording_sigterm():
+    """systemd stop(SIGTERM) 도 Ctrl-C 처럼 기록을 닫고 판정한다 — 진짜 main() 을 띄워 본다.
+
+    🔴 포트는 빈 것을 골라 쓴다 — 돌고 있는 트래커(4400·14550~)를 건드리지 않는다.
+    """
+    import signal
+    import socket
+    import subprocess
+    d = tempfile.mkdtemp()
+    try:
+        udp, http = _free_port(socket.SOCK_DGRAM), _free_port(socket.SOCK_STREAM)
+        # serve_forever 직전에 ARM 한 기록 둘(LTE·USB 실내)을 열어 두고 신호를 기다린다
+        code = (
+            'import sys; sys.path.insert(0, %r); import mav_live as M\n'
+            'orig = M.ThreadingHTTPServer.serve_forever\n'
+            'def sf(self, *a):\n'
+            '    if self.address_family != M.socket.AF_INET:\n'   # ::1 쪽 서버도 serve_forever 를 부른다
+            '        return orig(self, *a)\n'
+            '    r = M.Handler.st.rec\n'
+            '    with M.Handler.st.lock:\n'
+            '        r.on_arm(True)\n'
+            '        r.write(b"x" * 300, "LTE", {})\n'
+            '        r.write(b"x" * 300, "USB", {})\n'
+            '    print("ready", flush=True)\n'
+            '    return orig(self, *a)\n'
+            'M.ThreadingHTTPServer.serve_forever = sf\n'
+            'sys.argv = ["mav_live", "--listen", "127.0.0.1:%d", "--http", "%d", "--rec-dir", %r]\n'
+            'M.main()\n'
+            % (os.path.dirname(os.path.abspath(__file__)), udp, http, d))
+        env = dict(os.environ, LIVE_BACKPACK_AUTOBIND='0', SHADE_PB_CACHE=os.path.join(d, 'cache'))
+        p = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, env=env, text=True)
+        try:
+            for line in p.stdout:
+                if line.strip() == 'ready':
+                    break
+            time.sleep(0.2)
+            p.send_signal(signal.SIGTERM)
+            p.wait(10)
+        finally:
+            if p.poll() is None:
+                p.kill()
+        names = sorted(f for f in os.listdir(d) if f.endswith('.tlog'))
+        check('SIGTERM: LTE 는 남고 USB(실내)는 지운다', [n.rsplit('_', 1)[1] for n in names], ['LTE.tlog'])
+        check('SIGTERM: 끝까지 디스크에', os.path.getsize(os.path.join(d, names[0])) if names else 0, 308)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def t_playback_cache_truncated():
+    """잘린 .json.gz 캐시는 EOFError — 지우고 새로 굽는다."""
+    import gzip
+    import playback
+    d = tempfile.mkdtemp()
+    real = playback.load_flight
+    try:
+        log = os.path.join(d, 'a.ulg')
+        open(log, 'wb').write(b'x')
+        pb = M.Playback(os.path.join(d, 'cache'))
+        os.makedirs(pb.cache_dir)
+        stt = os.stat(log)
+        cf = os.path.join(pb.cache_dir, 'a.ulg.%s.%d.%d.json.gz' % (pb.fp, stt.st_size, int(stt.st_mtime)))
+        full = gzip.compress(b'{"ok": 1, "pad": "' + b'z' * 5000 + b'"}')
+        open(cf, 'wb').write(full[:len(full) // 2])
+        playback.load_flight = lambda path: {'rebuilt': True}
+        try:
+            got = pb._bake('a.ulg', log)
+        except Exception as e:                     # noqa: BLE001
+            got = repr(e)
+        check('잘린 캐시 → 다시 굽는다', got, {'rebuilt': True})
+        with gzip.open(cf, 'rt') as fh:
+            check('캐시가 새것으로 바뀐다', fh.read(), '{"rebuilt": true}')
+    finally:
+        playback.load_flight = real
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def t_rc_time():
+    st = M.State()
+    msg = _M('RC_CHANNELS', rssi=255, chancount=8,
+             **{'chan%d_raw' % i: 1500 for i in range(1, 19)})
+    t0 = time.time()
+    M.handle(msg, st)
+    check('rc_t = RC_CHANNELS 받은 시각', abs(st.d.get('rc_t', 0) - t0) < 1.0, True)
+    check('rc_chan 은 그대로', st.d['rc_chan'], [1500] * 8)
 
 
 def t_recording_keeps_takeoff():
@@ -289,7 +435,7 @@ def t_recording_keeps_takeoff():
         frame = b'\xfd' + b'x' * 200
         n = 9600
         for i in range(n):
-            r.write(frame, 'USB',
+            r.write(frame, 'ELRS',
                     {'fix': 1, 'sats': 2} if i < 3000 else {'fix': 3, 'sats': 9})
         r.on_arm(False)
         r._closing_at = time.monotonic() - 1
@@ -357,7 +503,9 @@ def t_message_delta():
 
 if __name__ == '__main__':
     for fn in (t_arbitration, t_gps_coords, t_battery_removed, t_battery_pct, t_parse, t_toggle, t_recording,
-               t_recording_keeps_takeoff, t_recording_flush, t_prune, t_message_delta):
+               t_recording_unarmed_floor, t_recording_split, t_recording_sigterm,
+               t_recording_keeps_takeoff, t_recording_flush, t_prune, t_message_delta,
+               t_playback_cache_truncated, t_rc_time):
         fn()
     print('\n%d PASS · %d FAIL' % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

@@ -50,3 +50,25 @@ def test_other_component_heartbeat_does_not_disarm():
     gimbal = M.MAVLink(None, srcSystem=1, srcComponent=154)
     other = gimbal.heartbeat_encode(M.MAV_TYPE_GIMBAL, M.MAV_AUTOPILOT_INVALID, 0, 0, 4).pack(gimbal)
     assert ids(f.feed(other + odo())) == [0]
+
+
+def test_batch_packs_whole_frames_only():
+    """묶어 보내기 — 데이터그램마다 온전한 프레임만 (프레임이 데이터그램 경계에 걸려 잘리지 않는다)."""
+    f = B.PeerFilter(set())                          # 거를 것 없어도 프레임으로 가른다
+    stream = b''.join(hb(False) + att() + odo() for _ in range(60))
+    segs = []
+    for i in range(0, len(stream), 333):             # 시리얼 읽기 조각은 프레임과 무관하다
+        segs += f.segments(stream[i:i + 333])
+    grams = B.pack(segs)
+    assert len(grams) > 1 and all(len(g) <= B.PEER_BATCH_MAX for g in grams)
+    assert b''.join(grams) == stream
+    for g in grams:                                  # 데이터그램 하나만으로 다 풀린다
+        p = M.MAVLink(None)
+        p.robust_parsing = True
+        msgs = p.parse_buffer(g) or []
+        assert msgs and all(m.get_type() != 'BAD_DATA' for m in msgs)
+    assert sum(len(ids(g)) for g in grams) == 180
+
+
+def test_pack_long_garbage_still_split():
+    assert [len(g) for g in B.pack([b'\x00' * 2500, b'\x01' * 10], 1200)] == [1200, 1200, 110]

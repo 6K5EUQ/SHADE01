@@ -632,3 +632,88 @@ def test_mission_push_verify_failures(tmp_path):
     assert '  🟡 착륙 항목이 없다 — MIS_TKO_LAND_REQ=2 면 FC 가 거부한다\n' in p.stdout
     assert '  이륙 있음 / 착륙 없음 / 항목 2개\n' in p.stdout
     assert p.stderr.strip() == '🔴 검사 실패 — 올리지 마라'
+
+
+# ── 응답 손실 · 커밋 범위 (2026-11-08 감사) ────────────────────────────────
+def _drop_final_ack(f):
+    """업로드는 받아들이되 마지막 MISSION_ACK 를 잃는다 (ELRS 하행 손실)."""
+    tx = f._tx
+
+    def lossy(msg):
+        if msg.get_type() == 'MISSION_ACK' and msg.type == MAV.MAV_MISSION_ACCEPTED:
+            return
+        tx(msg)
+    f._tx = lossy
+
+
+def test_upload_lost_final_ack_readback_success(repo, fc, tmp_path):
+    _drop_final_ack(fc)
+    new = [API3[0], dict(API3[1], params=[8.0, 0, 0, None]), API3[2]]
+    code, d = svc(repo, fc, tmp_path, retries=1).upload(new, '03-ack-lost')
+    assert code == 200 and d['ok'] and d['readback_ok'], d
+    assert fc.items[1].param1 == 8.0
+    assert git(repo, 'log', '-1', '--format=%s') == 'fc: mission upload 03-ack-lost (SHADEX)'
+    assert '되읽기 일치' in (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+
+
+def test_upload_lost_ack_and_readback_unverified(repo, fc, tmp_path):
+    _drop_final_ack(fc)
+    handle = fc._handle
+
+    def no_list(m):                       # 올린 뒤의 되읽기도 안 된다
+        if m.get_type() == 'MISSION_REQUEST_LIST' and 'MISSION_COUNT' in fc.rx_types:
+            return
+        handle(m)
+    fc._handle = no_list
+    code, d = svc(repo, fc, tmp_path, retries=1).upload(API3, None)
+    assert code == 502 and not d['ok'] and d['unverified'] and '들어갔을 수 있다' in d['note']
+    assert d['commit']                                      # 시도는 기록한다
+    log = (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+    assert '미확인' in log
+    assert git(repo, 'log', '-1', '--format=%s') == 'fc: mission upload unnamed (SHADEX) - unverified'
+
+
+def test_upload_rejected_keeps_old_no_record(repo, fc, tmp_path):
+    handle = fc._handle
+
+    def deny(m):
+        if m.get_type() == 'MISSION_COUNT':
+            fc.rx_types.append('MISSION_COUNT')
+            return fc._tx(fc.mav.mission_ack_encode(250, 190, MAV.MAV_MISSION_ERROR, 0))
+        handle(m)
+    fc._handle = deny
+    code, d = svc(repo, fc, tmp_path).upload(API3, None)
+    assert code == 502 and 'unverified' not in d and 'ACK' in d['error']
+    assert git(repo, 'rev-list', '--count', 'HEAD') == '1'
+
+
+def test_set_param_lost_echo_verified_by_read(repo, fc, tmp_path):
+    tx = fc._tx
+    handle = fc._handle
+    state = {'set': False}
+
+    def h(m):
+        state['set'] = m.get_type() == 'PARAM_SET'
+        handle(m)
+
+    def lossy(msg):                        # PARAM_SET 에 대한 응답만 잃는다 — 값은 들어갔다
+        if msg.get_type() == 'PARAM_VALUE' and state['set']:
+            return
+        tx(msg)
+    fc._handle, fc._tx = h, lossy
+    code, d = svc(repo, fc, tmp_path, retries=1).set_params({'RTL_RETURN_ALT': 30.0})
+    assert code == 200 and d['changed'] == ['RTL_RETURN_ALT'] and d['readback_ok'] and d['commit'], d
+    assert fc.params['RTL_RETURN_ALT'] == 30.0
+    assert '`RTL_RETURN_ALT` | `20` → **`30`**' in (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+
+
+def test_commit_only_own_paths(repo, fc, tmp_path):
+    (repo / 'other.txt').write_text('staged by someone else\n')
+    git(repo, 'add', 'other.txt')
+    (repo / 'missions' / 'README.md').write_text('edited\n')
+    git(repo, 'add', 'missions/README.md')
+    code, d = svc(repo, fc, tmp_path).upload(API3, '03-own')
+    assert code == 200 and d['commit']
+    assert set(git(repo, 'show', '--name-only', '--format=', 'HEAD').split()) == \
+        {'FC_CHANGELOG.md', 'missions/03-own.plan'}
+    assert set(git(repo, 'diff', '--cached', '--name-only').split()) == {'other.txt', 'missions/README.md'}

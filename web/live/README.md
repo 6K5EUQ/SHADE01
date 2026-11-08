@@ -36,7 +36,7 @@ Claude Code 용 절차는 [`skills/shade01-live`](../../skills/shade01-live/SKIL
 
 - 폴백(2초)은 `LINK_TIMEOUT`(3초)보다 짧다 — 「링크 끊김」이 뜨기 전에 갈아탄다.
 - 🔴 **두 경로의 프레임을 같은 `st.d` 에 섞지 않는다.** 갱신 주기가 달라 고도·자세가 튄다.
-  아래 경로도 기록기는 경로별로 따로 적는다(`_ELRS`/`_FC`).
+  아래 경로도 기록기는 경로별로 따로 적는다(`_LTE`/`_ELRS`). 🔴 USB 는 안 적는다 (2026-11-08, 지상 작업).
 - 소켓 하나를 못 열어도 죽지 않는다. 하나도 못 열었을 때만 죽는다.
 
 ## 화면
@@ -141,20 +141,24 @@ systemctl --user status shade-playback     # 랩서버에서
 야외에서 ARM 하면 링크로 받은 바이트를 `.tlog`(QGC 표준 형식)로 적는다. 파일은 rim3 의 `logs/live/` 에만 쓴다.
 
 ```
+logs/live/2026-09-05_18-24-03_KST_USB.tlog      USB 직결로 받은 것 (2026-11-08 부터 안 적는다)
+logs/live/2026-09-05_18-24-03_KST_LTE.tlog      LTE(Pi5)로 받은 것
 logs/live/2026-09-05_18-24-03_KST_ELRS.tlog     ELRS 로 받은 것
-logs/live/2026-09-05_18-24-03_KST_FC.tlog       USB 로 받은 것
 ```
 
+2026-11-08 이전의 `_FC` 는 USB·LTE 를 한 파일에 적은 옛 이름이다. 목록·재생은 그대로 된다.
+
 - **`.ulg` 의 대체가 아니다.** 텔레메트리로 나온 것만 있다 — 「그때 링크가 무엇을 봤나」를 남긴다.
-- **블랙박스** — ARM 하면 연다. LTE·ELRS 는 GPS 와 상관없이 남긴다 (GPS 고장 추락도 남게, 2026-11-07).
-  USB 직결만 **야외** 판정(`fix_type >= 3`, 위성 6기 이상 `REC_MIN_FIX`/`REC_MIN_SATS`)을 한 번이라도 넘어야 남긴다.
+- **블랙박스** — ARM 하면 연다. LTE·ELRS 는 ARM 중에 적은 것이면 GPS·크기와 상관없이 **전부** 남긴다
+  (GPS 고장 추락도 남게 2026-11-07, 비행은 전부 남기고 지우는 것은 사용자 2026-11-08). USB 직결만 **야외** 판정(`fix_type >= 3`, 위성 6기 이상 `REC_MIN_FIX`/`REC_MIN_SATS`)을 한 번이라도 넘어야 남긴다.
   1초마다 디스크에 쓴다 — 링크가 다 끊겨 파일이 열린 채여도 받은 데까지는 있다.
 - 파일명은 **KST**, ARM 마다 새 파일. DISARM 뒤 10초(`REC_TAIL_S`) 더 적고 닫는다. 꼬리 중 다시 ARM 하면 이어 쓴다.
 - **경로마다 파일이 갈린다.** 같은 비행은 같은 세션 시각을 달고, 목록이 90초(`REC_GROUP_S`) 안의 것을 한 줄로 묶는다.
-- **크기 문턱은 링크마다 다르다** (`REC_MIN_KEEP_BYTES`): ELRS·LTE **50 KB**, USB **1 MB**. 같은 문턱이면 ELRS 비행이
-  전부 버려진다. 30일 지나면 지운다.
+- **크기 문턱은 링크마다 다르다** (`REC_MIN_KEEP_BYTES`): USB **1 MB**, ELRS·LTE **50 KB**(ARM 을 못 본 파일에만).
+  판정은 파일마다 따로 한다. 30일 지나면 지운다.
+- `systemctl stop/restart`(SIGTERM)도 Ctrl-C 와 같이 열린 파일을 fsync 하고 닫고 판정한다.
 - 버릴 때는 이유를 찍는다: `journalctl --user -u shade-live | grep 기록` → `기록 시작` / `기록 종료` / `기록 버림 (…)`.
-- 하단 바: `REC ELRS+FC` 적는 중 · `실내대기` ARM 했지만 야외 판정 미달 · `기록 오류` 디스크 문제.
+- 하단 바: `REC ELRS+LTE` 적는 중 · `실내대기` ARM 했지만 야외 판정 미달 · `기록 오류` 디스크 문제.
 - 디스크가 차도 트래킹은 계속된다. `--no-record` 로 끄고, `--rec-dir`·`LIVE_TLOG_DIR` 로 옮긴다.
 - `logs/live/` 는 `.gitignore` 된다.
 

@@ -13,12 +13,15 @@
 
 127.0.0.1 에만 연다. 앱은 Pi5 백엔드(/api/cam/live)를 거친다.
   GET /status  {camera, rec, file, viewers}
-  GET /live    multipart/x-mixed-replace JPEG
+  GET /live    multipart/x-mixed-replace JPEG — 한 명만 (먼저 온 쪽). 보는 중이면 409 {"error":"busy"}
+
+녹화 파일은 REC_KEEP_DAYS 지나면 지운다 (켤 때와 한 시간마다).
 """
 
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import threading
@@ -36,6 +39,10 @@ FRAME = W * H * 3 // 2
 VIEW_GRACE_S = 5.0          # 마지막 시청자가 나가고 이만큼 뒤 카메라를 끈다 (재접속에 끄고 켜지 않게)
 LOST_STOP_S = 600.0         # 시동 상태를 모른 채 이만큼 지나면 녹화를 끝낸다
 POLL_S = 0.5
+REC_RETRY_S = 10.0          # 녹화 ffmpeg 가 죽으면 이만큼 뒤에 다시 (디스크가 찼을 때 0.5초마다 띄우지 않게)
+REC_KEEP_DAYS = 30
+REC_NAME = re.compile(r'^\d{8}_\d{6}(_\d+)?\.mp4$')
+LIVE_WRITE_TIMEOUT = 5.0    # 시청자에게 한 장 쓰는 데 이보다 오래 걸리면(멈춘·반쯤 끊긴 연결) 끊는다
 
 CAM_ARGV = ['rpicam-vid', '-n', '-t', '0', '--codec', 'yuv420', '--width', str(W), '--height', str(H),
             '--framerate', str(FPS), '--mode', '1640:1232:10', '-o', '-']
@@ -96,10 +103,31 @@ class Feed:
         kill(self.p)
 
     def close(self):
-        self.q.put(None)
+        """절대 막히지 않는다 — 잠금을 쥔 채 불러도 된다. 쌓인 프레임은 버리고 끝 표시만 넣는다."""
+        while True:
+            try:
+                self.q.get_nowait()
+            except queue.Empty:
+                break
+        try:
+            self.q.put_nowait(None)
+        except queue.Full:
+            pass
+        threading.Thread(target=self._reap, daemon=True).start()
+
+    def _reap(self):
+        """쓰기에서 멈춘 채(ffmpeg 가 안 읽는다) 끝 표시를 못 보면 죽인다."""
+        try:
+            self.p.wait(10)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
 
     def alive(self):
         return self.p.poll() is None
+
+
+class Busy(Exception):
+    """이미 다른 시청자가 보고 있다."""
 
 
 class Cam:
@@ -114,6 +142,7 @@ class Cam:
         self.viewers = 0
         self.left_at = 0.0          # 마지막 시청자가 나간 시각
         self.want_rec = False
+        self.rec_retry_at = 0.0     # 녹화가 죽었으면 이 시각(monotonic)까지 다시 안 띄운다
 
     # --- 카메라 ---
     def _cam_on(self):
@@ -130,10 +159,21 @@ class Cam:
             return
         try:
             os.killpg(p.pid, signal.SIGTERM)
-            p.wait(5)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
+        except ProcessLookupError:
             pass
+        threading.Thread(target=self._reap_cam, args=(p,), daemon=True).start()   # 잠금을 쥔 채 기다리지 않는다
         log('camera off')
+
+    @staticmethod
+    def _reap_cam(p):
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
 
     def _read(self, p):
         n = 0
@@ -158,11 +198,23 @@ class Cam:
             n += 1
 
     # --- 녹화 ---
-    def _rec_on(self):
+    def _rec_on(self, now):
         if self.rec and self.rec.alive():
             return
+        if self.rec:                # 녹화 ffmpeg 가 죽었다 (디스크 가득 등)
+            self.rec.close()
+            self.rec = None
+            self.rec_retry_at = now + REC_RETRY_S
+            log('rec died', self.rec_file.name, '- retry in %.0f s' % REC_RETRY_S)
+        if now < self.rec_retry_at:
+            return
         REC_DIR.mkdir(parents=True, exist_ok=True)
-        self.rec_file = REC_DIR / time.strftime('%Y%m%d_%H%M%S.mp4')
+        stem = time.strftime('%Y%m%d_%H%M%S')
+        f, k = REC_DIR / (stem + '.mp4'), 0
+        while f.exists():           # 같은 초에 다시 띄웠다 — 덮지 않는다 (ffmpeg 는 묻느라 멈춘다)
+            k += 1
+            f = REC_DIR / ('%s_%d.mp4' % (stem, k))
+        self.rec_file = f
         self.rec = Feed(REC_ARGV, str(self.rec_file))
         log('rec start', self.rec_file.name)
 
@@ -176,6 +228,8 @@ class Cam:
     def _live_on(self):
         if self.live and self.live.alive():
             return
+        if self.live:
+            self.live.close()
         self.live = Feed(LIVE_ARGV)
         threading.Thread(target=self._jpegs, args=(self.live,), daemon=True).start()
 
@@ -211,7 +265,7 @@ class Cam:
             if self.want_rec or watching:
                 self._cam_on()
             if self.want_rec:
-                self._rec_on()
+                self._rec_on(now)
             else:
                 self._rec_off()
             if self.viewers > 0:
@@ -228,11 +282,13 @@ class Cam:
                     'file': self.rec_file.name if self.rec and self.rec_file else None, 'viewers': self.viewers}
 
     def watch(self):
-        """시청자 한 명 — JPEG 가 올 때마다 낸다."""
+        """시청자 한 명 — JPEG 가 올 때마다 낸다. 이미 보는 사람이 있으면 첫 next() 에서 Busy."""
         with self.lock:
+            if self.viewers:
+                raise Busy()
             self.viewers += 1
-        self.apply()
         try:
+            self.apply()
             seen = 0
             while True:
                 with self.lock:
@@ -270,20 +326,72 @@ def arm_loop(cam, stop, read=tracker_armed, clock=time.monotonic, sleep=time.sle
     """시동이면 녹화. 모르는 동안은 지금 상태를 이어 가되 LOST_STOP_S 넘으면 끝낸다."""
     known_at = clock()
     while not stop.is_set():
-        live, armed = read()
-        now = clock()
-        if live:
-            known_at = now
-            cam.want_rec = armed
-        elif cam.want_rec and now - known_at > LOST_STOP_S:
-            cam.want_rec = False
-        cam.apply(now)
+        try:
+            live, armed = read()
+            now = clock()
+            if live:
+                known_at = now
+                cam.want_rec = armed
+            elif cam.want_rec and now - known_at > LOST_STOP_S:
+                cam.want_rec = False
+            cam.apply(now)
+        except Exception as e:      # 한 번의 실패(Popen·디스크)로 시동 감시가 멈추면 안 된다
+            log('arm_loop error', repr(e))
         sleep(POLL_S)
+
+
+def prune(d=None, now=None, days=REC_KEEP_DAYS):
+    """REC_DIR 의 녹화(이 이름꼴 *.mp4 만) 중 days 일 지난 것을 지운다. 지운 이름 목록."""
+    d = Path(d or REC_DIR)
+    now = time.time() if now is None else now
+    gone = []
+    try:
+        files = list(d.glob('*.mp4'))
+    except OSError:
+        return gone
+    for f in files:
+        try:
+            if REC_NAME.match(f.name) and f.is_file() and now - f.stat().st_mtime > days * 86400:
+                f.unlink()
+                gone.append(f.name)
+        except OSError as e:
+            log('prune failed', f.name, e)
+    if gone:
+        log('pruned %d recordings older than %d days' % (len(gone), days))
+    return gone
+
+
+def prune_loop(stop, period=3600.0):
+    while True:
+        try:
+            prune()
+        except Exception as e:
+            log('prune error', repr(e))
+        if stop.wait(period):
+            return
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def do_HEAD(self):
+        """머리만 — 카메라를 켜거나 시청자를 차지하지 않는다."""
+        if self.path in ('/status', '/live'):
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json' if self.path == '/status'
+                             else 'multipart/x-mixed-replace; boundary=f')
+        else:
+            self.send_response(404)
+        self.end_headers()
+
+    def _busy(self):
+        b = b'{"error":"busy"}'
+        self.send_response(409)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
 
     def do_GET(self):
         if self.path == '/status':
@@ -294,17 +402,35 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(b)
         if self.path == '/live':
-            self.send_response(200)
-            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f')
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
+            g = cam.watch()
             try:
-                for jpg in cam.watch():
+                try:
+                    first = next(g)
+                except Busy:
+                    return self._busy()
+                except StopIteration:   # 카메라가 10초 동안 한 장도 못 냈다
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                # 멈춘·반쯤 끊긴 연결이 쓰기에서 영영 막혀 카메라를 쥐지 않게
+                self.connection.settimeout(LIVE_WRITE_TIMEOUT)
+                self.send_response(200)
+                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                jpg = first
+                while True:
                     self.wfile.write(b'--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n' % len(jpg)
                                      + jpg + b'\r\n')
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                    jpg = next(g, None)
+                    if jpg is None:
+                        break
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
                 pass
+            finally:
+                g.close()
+            self.close_connection = True
             return
         self.send_response(404)
         self.end_headers()
@@ -316,6 +442,7 @@ cam = Cam()
 def main():
     stop = threading.Event()
     threading.Thread(target=arm_loop, args=(cam, stop), daemon=True).start()
+    threading.Thread(target=prune_loop, args=(stop,), daemon=True).start()
     srv = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     srv.daemon_threads = True
 

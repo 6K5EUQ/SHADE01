@@ -5,7 +5,7 @@ SHADE01 데스크톱 지상국 앱. 실행·CLI 는 [README.md](README.md). **�
 - 웹(shade01.shade-signals.com)은 **읽기 전용**이다. 제어(미션 업로드·RTL)는 SHADEX 앱만 한다.
 - 화면은 웹과 같은 콕핏(`web/public/cockpit.*`)이고 `?app=1` 일 때만 미션 편집·공유·하트비트·로그 업로드가 켜진다.
   미션 탭은 웹에도 있지만 보기만 한다.
-- rim3 앱(master)이 기체와 붙는다. ku·gram 앱(remote)은 같은 화면에서 rim3 백엔드를 거친다 — [README](README.md#kugram-원격-앱).
+- rim3 앱(master)이 기체와 붙는다. ku·gram 앱(remote)은 같은 화면에서 기체 Pi5 백엔드를 거친다 (FC 미션·값 쓰기는 rim3 만, 2026-11-08) — [README](README.md#kugram-원격-앱).
 
 | 항목 | 결정 (2026-10-15) |
 |---|---|

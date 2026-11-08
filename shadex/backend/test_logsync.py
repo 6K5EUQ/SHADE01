@@ -67,6 +67,7 @@ class FakeT:
         self.holder_forever = holder_forever
         self.verdict = verdict
         self.inputs = {}
+        self.sizes = {'08_35_03.ulg': 2340000, '09_00_00.ulg': 5000000}
 
     def fc_present(self):
         return True
@@ -100,8 +101,8 @@ class FakeT:
                            '      09_00_00.ulg              5.00M\n      09_10_00.ulg              0.50M\n')
             return 0, '[x] err=0  0개\n'
         if args[:2] == ('fcfetch.py', 'get'):
-            with open(args[3], 'wb') as f:
-                f.write(b'x')
+            with open(args[3], 'wb') as f:          # 목록 크기 그대로 (성긴 파일)
+                f.truncate(self.sizes.get(os.path.basename(args[2]), 1))
             return 0, 'ok err=0'
         if args[0] == 'fclist.py':
             with open(args[2], 'w') as f:
@@ -130,7 +131,7 @@ class FakeT:
             return 0, 'RENAME\t2026-10-13_09_00_00.ulg\tlog_76_2026-10-13-18-00-00.ulg\n'
         return 0, ''
 
-    def put(self, paths, remote_dir):
+    def put(self, paths, remote_dir, abort=None):
         self.calls.append(('put', [os.path.basename(p) for p in paths], remote_dir))
         return True
 
@@ -293,12 +294,27 @@ def test_http_master(tmp_path):
         srv.shutdown()
 
 
-def test_http_master_tracker_down_is_unknown(tmp_path):
-    srv, base = _serve(tmp_path)        # 실제 LogSync — 트래커가 없으니 시동 상태를 모른다
+def test_http_master_tracker_down_is_unknown(tmp_path, monkeypatch):
+    # 실제 LogSync — 트래커가 없으니 시동 상태를 모른다. FC 가 있으면 거절 (진짜 전송은 안 만든다)
+    monkeypatch.setattr(L, 'Transport', lambda c: FakeT(tmp_path))
+    monkeypatch.setattr(L, 'read_conf', lambda: {})
+    srv, base = _serve(tmp_path)
     try:
         assert _req(base + '/api/logs/sync', 'POST', b'{}')[1]['reason'] == '상태 불명'
     finally:
         srv.shutdown()
+
+
+def test_unknown_without_fc_uploads_prefetched(tmp_path):
+    """Pi5: FC 를 끄면 트래커가 못 들어 시동 상태를 모른다 — FC 가 없으니 받아 둔 것만 올린다."""
+    t = FakeT(tmp_path)
+    t.fc_present = lambda: False
+    (tmp_path / 'log_1.ulg').write_bytes(b'x')
+    ran = []
+    s = L.LogSync(armed=lambda: None, transport=t, conf={}, local_dir=tmp_path,
+                  runner=lambda *a, **k: ran.append(1))
+    st = s.start(wait=True)
+    assert ran and st['reason'] != '상태 불명'
 
 
 def test_logsync_fc_present_real_class(tmp_path, monkeypatch):
@@ -306,10 +322,14 @@ def test_logsync_fc_present_real_class(tmp_path, monkeypatch):
     assert L.LogSync(armed=lambda: False, transport=FakeT(tmp_path)).fc_present() is True
     dev = tmp_path / 'ttyAMA0'
     monkeypatch.setattr(L, 'FC_DEVICES', f'{dev}@921600')
+    live = [True]
+    monkeypatch.setattr(L, 'tracker_live', lambda: live[0])
     ls = L.LogSync(armed=lambda: False)
     assert ls.fc_present() is False
     dev.write_text('')
     assert ls.fc_present() is True
+    live[0] = False                       # Pi5: UART 노드는 늘 있다 — 트래커가 FC 를 못 들으면 「없음」
+    assert ls.fc_present() is False
 
 
 def test_sync_free_path_keeps_bridge(tmp_path):
@@ -444,3 +464,142 @@ def test_delete_log_local_only_and_bad_name(tmp_path):
     for bad in ('../x.ulg', 'log_1_2026-1-1-1-1-1.ulg; rm -rf ~', '2026-11-06_07_43_03.ulg'):
         with pytest.raises(L.SyncError, match='이름'):
             L.delete_log(t, CONF, bad, None, [tmp_path], log=lambda m: None)
+
+
+# ---------- 2026-11-08 감사 ----------
+
+def test_fc_present_usb_unchanged_uart_needs_tracker(monkeypatch):
+    monkeypatch.setattr(L.glob, 'glob', lambda p: ['/dev/serial/by-id/x'])
+    assert L.fc_present([(None, None)], live=lambda: False)            # rim3: USB 가 있으면 있다
+    monkeypatch.setattr(L.glob, 'glob', lambda p: [])
+    assert not L.fc_present([(None, None)], live=lambda: True)
+    assert not L.fc_present([('/dev/null', 921600)], live=lambda: False)
+    assert L.fc_present([('/dev/null', 921600)], live=lambda: True)
+
+
+def test_pi_without_fc_uploads_prefetched_only(tmp_path, monkeypatch):
+    """Pi5 에 FC 가 없으면(UART 는 있어도 트래커가 못 듣는다) 미리 받은 것만 올린다 — 브리지는 안 건드린다."""
+    monkeypatch.setattr(L, 'tracker_live', lambda: False)
+    d = tmp_path / 'logs'
+    d.mkdir()
+    (d / '2026-10-13_09_00_00.ulg').write_bytes(b'x' * 10)
+    t = FakeT(tmp_path)
+    t.fc_present = lambda: L.fc_present([('/dev/null', 921600)])
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert not [c for c in t.calls if c[0] in ('fc', 'bridge')]
+
+
+def test_sync_aborts_when_armed_mid_sync(tmp_path):
+    t = FakeT(tmp_path)
+    armed = [False]
+    real = t.fc
+
+    def fc(*a, **k):
+        if a[:2] == ('fcfetch.py', 'get'):
+            armed[0] = True                   # 받는 중에 시동
+            assert k.get('abort') and k['abort']()
+            t.calls.append(('fc',) + a)
+            return 130, 'aborted'
+        return real(*a, **k)
+    t.fc = fc
+    with pytest.raises(L.SyncError, match='비행 중 — 중단'):
+        L.run_sync(t, CONF, tmp_path / 'logs', log=lambda m: None, sleep=lambda s: None, abort=lambda: armed[0])
+    assert len([c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]) == 1     # 다시 받지 않는다
+    assert t.bridge_on and t.calls[-1] == ('bridge', 'start')
+    assert not [c for c in t.calls if c[0] == 'put']
+    assert not (tmp_path / 'logs' / L.BRIDGE_MARKER).exists()
+    assert not list((tmp_path / 'logs').glob('*.part'))
+
+
+def test_logsync_armed_while_waiting_for_fc_lock(tmp_path):
+    armed = [False]
+    t = FakeT(tmp_path)
+    s = L.LogSync(armed=lambda: armed[0], transport=t, conf=CONF, local_dir=tmp_path)
+    s.fc_lock.acquire()                       # 미리 받기가 돌고 있다
+    s.start()
+    armed[0] = True
+    s.fc_lock.release()
+    s.thread.join(10)
+    assert s.status()['reason'] == '비행 중 — 중단'
+    assert ('bridge', 'stop') not in t.calls
+
+
+def test_bridge_marker_recovered_on_startup(tmp_path):
+    t = FakeT(tmp_path)
+    t.bridge_on = False
+    (tmp_path / L.BRIDGE_MARKER).write_text('1')          # 앞선 백엔드가 세운 채 죽었다
+    L.LogSync(armed=lambda: False, transport=t, conf=CONF, local_dir=tmp_path)
+    assert t.bridge_on and not (tmp_path / L.BRIDGE_MARKER).exists()
+    t2 = FakeT(tmp_path)
+    L.LogSync(armed=lambda: False, transport=t2, conf=CONF, local_dir=tmp_path)
+    assert t2.calls == []                                   # 표시가 없으면 손대지 않는다
+
+
+def test_bridge_marker_written_before_stop(tmp_path):
+    t = FakeT(tmp_path)
+    seen = []
+    real = t.bridge
+
+    def bridge(verb):
+        if verb == 'stop':
+            seen.append((tmp_path / 'logs' / L.BRIDGE_MARKER).exists())
+        return real(verb)
+    t.bridge = bridge
+    run(t, tmp_path)
+    assert seen == [True] and not (tmp_path / 'logs' / L.BRIDGE_MARKER).exists()
+
+
+def _prefetch_fc(get):
+    class P(FakeT):
+        free = 1
+
+        def fc(self, *a, **k):
+            if a[:2] == ('fcfetch.py', 'get'):
+                self.calls.append(('fc',) + a)
+                return get(a)
+            return FakeT.fc(self, *a, **k)
+    return P
+
+
+def test_prefetch_rc0_without_file_skips_and_continues(tmp_path):
+    """fcfetch 는 MAVFTP 오류에도 0 으로 끝난다 — 파일이 없으면 그것만 건너뛴다."""
+    def get(a):
+        if a[2].endswith('09_00_00.ulg'):
+            return 0, 'x  0.00 MB  0초  err=2'
+        with open(a[3], 'wb') as f:
+            f.truncate(2340000)
+        return 0, 'ok err=0'
+    t = _prefetch_fc(get)(tmp_path)
+    r = L.prefetch(t, tmp_path / 'logs', abort=lambda: False, log=lambda m: None)
+    assert r['files'] == 1
+    assert sorted(p.name for p in (tmp_path / 'logs').glob('*.ulg')) == ['2026-10-13_08_35_03.ulg']
+
+
+def test_prefetch_partial_file_deleted_not_renamed(tmp_path):
+    def get(a):
+        with open(a[3], 'wb') as f:
+            f.truncate(1000000)                 # 잘렸다
+        return 0, 'ok err=None'
+    t = _prefetch_fc(get)(tmp_path)
+    assert L.prefetch(t, tmp_path / 'logs', abort=lambda: False, log=lambda m: None)['files'] == 0
+    assert list((tmp_path / 'logs').iterdir()) == []
+
+
+def test_sync_partial_file_not_uploaded(tmp_path):
+    t = FakeT(tmp_path)
+    t.sizes['09_00_00.ulg'] = 123
+    r = run(t, tmp_path)
+    assert r['uploaded'] == 0 and not [c for c in t.calls if c[0] == 'put']
+    assert len([c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]) == 3       # 다시 해 봤다
+    assert not list((tmp_path / 'logs').glob('*'))
+
+
+def test_start_non_syncerror_does_not_stick_running(tmp_path, monkeypatch):
+    import subprocess
+
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired('bash', 10)
+    monkeypatch.setattr(L, 'read_conf', boom)
+    s = L.LogSync(armed=lambda: False, local_dir=tmp_path)
+    assert s.start() == {'state': 'error', 'uploaded': 0, 'reason': '오류'}
+    assert s.start()['state'] == 'error'

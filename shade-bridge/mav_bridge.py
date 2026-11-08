@@ -107,9 +107,14 @@ class PeerFilter:
         self.armed = False
 
     def feed(self, data):
+        return b"".join(self.segments(data))
+
+    def segments(self, data):
+        """feed 와 같되 조각 목록으로 — 한 조각은 온전한 프레임 하나이거나 프레임이 아닌 바이트 덩어리다.
+        묶어 보낼 때(pack) 프레임이 데이터그램 경계에 걸려 잘리지 않게 한다."""
         b = self.buf
         b += data
-        out = bytearray()
+        out = []
         i = 0
         n = len(b)
         while i < n:
@@ -130,7 +135,7 @@ class PeerFilter:
                 j = i + 1
                 while j < n and b[j] not in (0xFD, 0xFE):
                     j += 1
-                out += b[i:j]
+                out.append(bytes(b[i:j]))
                 i = j
                 continue
             if n - i < total:
@@ -139,13 +144,30 @@ class PeerFilter:
                 # HEARTBEAT: custom_mode(4) type autopilot base_mode … — v2 는 끝의 0 을 잘라 보낸다
                 self.armed = ln > 6 and bool(b[pay + 6] & 0x80)
             if not (self.armed and msgid in self.drop):
-                out += b[i:i + total]
+                out.append(bytes(b[i:i + total]))
             i += total
         del b[:i]
         if len(b) > self.MAX_FRAME:          # 길이 바이트가 쓰레기였다 — 들고 있지 말고 흘린다
-            out += b
+            out.append(bytes(b))
             b.clear()
-        return bytes(out)
+        return out
+
+
+def pack(segments, size=PEER_BATCH_MAX):
+    """조각들을 size 이하 데이터그램으로 묶는다. 조각은 쪼개지 않는다 — size 보다 긴 조각
+    (프레임이 아닌 바이트 덩어리만 그럴 수 있다)만 잘라 보낸다."""
+    out, cur = [], bytearray()
+    for seg in segments:
+        if cur and len(cur) + len(seg) > size:
+            out.append(bytes(cur))
+            cur.clear()
+        while len(seg) > size:
+            out.append(bytes(seg[:size]))
+            seg = seg[size:]
+        cur += seg
+    if cur:
+        out.append(bytes(cur))
+    return out
 
 
 def log(msg):
@@ -417,14 +439,15 @@ def main():
 
     # 최근에 패킷을 보내온 GCS. {(ip, port): 마지막 수신 시각}
     peers = {}
-    pfilter = PeerFilter(PEER_DROP_ARMED) if PEER_DROP_ARMED else None
-    pend = bytearray()      # peer 로 보낼 바이트 — PEER_BATCH_S 동안 모아 한 데이터그램으로
+    # 묶어 보낼 때도 프레임 단위로 갈라야 데이터그램이 프레임 중간에서 끊기지 않는다 (거를 것이 없어도)
+    pfilter = PeerFilter(PEER_DROP_ARMED) if PEER_DROP_ARMED or PEER_BATCH_S else None
+    pend = []               # peer 로 보낼 조각 — PEER_BATCH_S 동안 모아 데이터그램으로 (pack)
+    pend_len = 0
     pend_since = 0.0
 
     def flush_peers(now):
-        nonlocal pend_since
-        for i in range(0, len(pend), PEER_BATCH_MAX):
-            chunk = bytes(pend[i:i + PEER_BATCH_MAX])
+        nonlocal pend_since, pend_len
+        for chunk in pack(pend):
             for addr in peers:
                 if now - peers[addr] > PEER_TIMEOUT or addr in fixed:
                     continue          # 고정 대상은 따로 원본을 받는다
@@ -433,9 +456,10 @@ def main():
                 except OSError:
                     pass
         pend.clear()
+        pend_len = 0
         pend_since = 0.0
 
-    if pfilter:
+    if PEER_DROP_ARMED:
         log("mav_bridge: 시동 중 peer 로 안 보내는 메시지: " + ",".join(map(str, sorted(PEER_DROP_ARMED))))
 
     ser = None
@@ -592,8 +616,10 @@ def main():
                 continue
 
             if data:
-                pend += pfilter.feed(data) if pfilter else data
-                if not PEER_BATCH_S or len(pend) >= PEER_BATCH_MAX:
+                segs = pfilter.segments(data) if pfilter else [data]
+                pend += segs
+                pend_len += sum(map(len, segs))
+                if not PEER_BATCH_S or pend_len >= PEER_BATCH_MAX:
                     flush_peers(now)
                 elif not pend_since:
                     pend_since = now

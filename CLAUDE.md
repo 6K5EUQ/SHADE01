@@ -21,7 +21,8 @@ ARM·모드변경·미션업로드가 실기에 들어간다 — 그래서 기�
 rim3 링크 서비스·트래커는 셋을 다 받고 **USB → LTE → ELRS** 순으로 하나만 쓴다 — 비행 중엔 촘촘한 LTE, 끊기면 ELRS.
 미션·명령도 같은 순서의 링크로, 하트비트·RTL 은 살아 있는 링크 전부로 나간다. Pi5 브리지는 rim3 만 받는다.
 **웹은 읽기 전용, 제어는 SHADEX 앱만** — rim3·ku·gram (앱으로 붙는 PC 는 제어도 한다, 2026-11-08). ku·gram 앱(remote)은 **Pi5 백엔드**를 거친다.
-웹 중계(`shade-livepush`)는 Pi5 가 하고, rim3 앱의 「공유」 버튼이 그것을 켜고 끈다. [`pi/`](pi/README.md).
+웹 중계(`shade-livepush`)는 Pi5 가 하고, rim3 앱의 「공유」 버튼이 그것을 켜고 끈다 — 기본 꺼짐, rim3 의 옛 중계는 껐다. [`pi/`](pi/README.md).
+🔴 **FC 미션 읽기·업로드·FC 값 쓰기는 rim3 앱만** (2026-11-08) — ku·gram 앱은 Pi5 백엔드에서 403 이다. 웹은 보기만 (캠·미션 없음).
 브리지·트래커·링크 서비스는 localhost(Pi5 브리지는 Tailscale 주소)에만 열려 있고, 앱 백엔드·링크 서비스는 CSRF 를 거부한다.
 
 🔴 **SHADEX 앱은 이 저장소의 [`shadex/`](shadex/README.md) 다.** 웹과 앱은 같은 콕핏

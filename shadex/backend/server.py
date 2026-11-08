@@ -29,6 +29,10 @@ TILE_URL = ('https://services.arcgisonline.com/ArcGIS/rest/services/'
             'World_Imagery/MapServer/tile/{z}/{y}/{x}')
 SHARE_UNIT = 'shade-livepush'
 ALIVE_TIMEOUT = 3.0
+TILE_TIMEOUT = 3.0          # 타일 하나를 기다리는 시간 — 인터넷이 나쁠 때 요청이 쌓이지 않게
+TILE_MISS_S = 60.0          # 못 받은 타일은 이만큼 다시 안 묻는다
+PIPE_WRITE_TIMEOUT = 5.0    # 캠 실시간 — 앱이 이만큼 안 받아 가면 끊고 위(카메라)도 끊는다
+PEER_RETRY_S = 5.0          # Tailscale 입구를 못 열면 이 간격으로 다시
 
 # ── 원격 앱 (ku·gram) ──
 # rim3(master) 가 기체와 붙는다. ku·gram(remote) 의 앱은 같은 화면을 띄우고, 화면이 부르는 /api/* 를
@@ -64,7 +68,9 @@ class Heartbeat:
         self._send = send
         self._clock = clock
         self._last_alive = None
+        self._last_sent = None
         self.sent = 0
+        self.thread = None
         self._lock = threading.Lock()
 
     def alive(self):
@@ -79,19 +85,33 @@ class Heartbeat:
         age = self.age()
         return age is not None and age <= ALIVE_TIMEOUT
 
+    def sent_age(self):
+        """마지막으로 보낸 지 몇 초. 한 번도 못 보냈으면 None."""
+        with self._lock:
+            return None if self._last_sent is None else self._clock() - self._last_sent
+
+    def running(self):
+        return bool(self.thread and self.thread.is_alive())
+
     def tick(self):
         if not self.sending():
             return False
         self._send()
         self.sent += 1
+        with self._lock:
+            self._last_sent = self._clock()
         return True
 
     def run(self, stop, period=1.0):
+        self.thread = threading.current_thread()
         while not stop.wait(period):
             try:
                 self.tick()
             except Exception as e:  # 소켓 오류가 스레드를 죽이면 안 된다
-                print('heartbeat error:', e, file=sys.stderr)
+                try:                # stderr 가 닫혀 있어도 (끊긴 터미널·파이프) 스레드는 산다
+                    print('heartbeat error:', e, file=sys.stderr)
+                except Exception:
+                    pass
 
 
 def udp_gcs_sender(host='127.0.0.1', port=14561):
@@ -156,23 +176,33 @@ def share_set(on, run=_run):
 
 # ---------- 타일 ----------
 
-def http_fetch(url, timeout=8):
+def http_fetch(url, timeout=TILE_TIMEOUT):
     req = urllib.request.Request(url, headers={'User-Agent': 'SHADEX/1'})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 
 
-def get_tile(cache, z, x, y, fetch=http_fetch):
-    """캐시 → 없으면 받아 저장. 못 받으면 None."""
+_tile_miss = {}             # 파일 경로 → 못 받은 시각 (monotonic)
+
+
+def get_tile(cache, z, x, y, fetch=http_fetch, clock=time.monotonic):
+    """캐시 → 없으면 받아 저장. 못 받으면 None — 그 타일은 TILE_MISS_S 동안 다시 안 묻는다."""
     f = Path(cache) / str(z) / str(x) / f'{y}.jpg'
     if f.is_file():
         return f.read_bytes()
+    miss = _tile_miss.get(f)
+    if miss is not None and clock() - miss < TILE_MISS_S:
+        return None
     try:
         data = fetch(TILE_URL.format(z=z, x=x, y=y))
     except Exception:
-        return None
+        data = None
     if not data:
+        if len(_tile_miss) > 10000:
+            _tile_miss.clear()
+        _tile_miss[f] = clock()
         return None
+    _tile_miss.pop(f, None)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + f'.{os.getpid()}.{threading.get_ident()}.tmp')
     tmp.write_bytes(data)
@@ -350,9 +380,11 @@ class Ctx:
                  hb_send=None, rtl_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
-                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None):
+                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True):
         # role: master = rim3 (FC 와 붙는다) · remote = ku·gram (화면은 같고 /api 는 rim3 로 넘긴다)
         self.role = role
+        # 🔴 FC 미션·파라미터는 rim3 에서만 (SHADEX_FC_CONTROL=0 — Pi5 백엔드). ku·gram 은 Pi5 로 넘기므로 같이 막힌다
+        self.fc_control = fc_control
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
         self.cam = os.environ.get('SHADEX_CAM', DEFAULT_CAM).rstrip('/')   # 캠 실시간 — share_via 가 있으면 그쪽으로 넘긴다
@@ -395,10 +427,13 @@ class Ctx:
         return None
 
     def armed(self):
-        """트래커가 보는 시동 상태. 트래커가 없으면 None (모른다)."""
+        """트래커가 보는 시동 상태. 트래커가 없거나 링크가 끊겼으면(live=false) None (모른다)."""
         try:
             with urllib.request.urlopen(self.tracker + '/api/state?track=0', timeout=2) as r:
-                return bool((json.loads(r.read()).get('d') or {}).get('armed'))
+                d = json.loads(r.read())
+            if not d.get('live'):
+                return None
+            return bool((d.get('d') or {}).get('armed'))
         except Exception:
             return None
 
@@ -575,11 +610,18 @@ def make_handler(ctx, peer=False):
                 ctx.pf_lock.release()
 
         def _pipe(self, url, hdr=None):
-            """캠 실시간(multipart JPEG)을 그대로 흘린다. 앱이 끊으면 위로도 끊겨 카메라 송출이 멈춘다."""
+            """캠 실시간(multipart JPEG)을 그대로 흘린다. 앱이 끊으면 위로도 끊겨 카메라 송출이 멈춘다.
+            앱이 PIPE_WRITE_TIMEOUT 동안 안 받아 가도(멈춘·반쯤 끊긴 연결) 끊는다. 위의 오류 코드(409 busy)는 그대로."""
+            if self.command == 'HEAD':
+                return self._send(405, {'error': 'GET only'})
             try:
                 up = urllib.request.urlopen(urllib.request.Request(url, headers=hdr or {}), timeout=15)
+            except urllib.error.HTTPError as e:
+                e.close()
+                return self._send(e.code, {'error': 'busy' if e.code == 409 else 'cam error %d' % e.code})
             except Exception:
                 return self._send(503, {'error': 'cam unavailable'})
+            self.connection.settimeout(PIPE_WRITE_TIMEOUT)
             self.send_response(200)
             self.send_header('Content-Type', up.headers.get('Content-Type', 'application/octet-stream'))
             self.send_header('Cache-Control', 'no-store')
@@ -620,7 +662,7 @@ def make_handler(ctx, peer=False):
             if p == '/api/alive':
                 return self._send(200, {'ok': True})   # 이 창의 alive 는 어디로도 안 간다 — 하트비트는 rim3 창만
             if p == '/api/role':
-                return self._send(200, {'role': ctx.role, 'master': ctx.master})
+                return self._send(200, {'role': ctx.role, 'master': ctx.master, 'nonce': NONCE})
             if p == '/api/links':
                 return self._send(200, {'links': link_bars(None, ctx.lte.state() if ctx.lte else None)})
             try:
@@ -671,8 +713,10 @@ def make_handler(ctx, peer=False):
             finally:
                 up.close()
 
-        def _guard(self, write):
+        def _guard(self, write, action=False):
             """이 창(127.0.0.1:4500)에서 온 요청만 받는다. 거부했으면 True.
+            action: 무언가를 하는 GET (항적 지우기·링크 고정·캠 켜기) — <img>·fetch 가 X-SHADEX 를 못 붙이니
+            Sec-Fetch-Site 로 남의 사이트를 막는다 (없음·same-origin·none 만 받는다).
 
             🔴 rim3 브라우저에 열린 남의 페이지가 이 포트로 요청을 보낼 수 있다(CSRF). 미션 업로드는
                기체까지 간다. Host 로 DNS 재바인딩을, Origin·Content-Type·X-SHADEX 로 남의 페이지를 막는다
@@ -694,6 +738,8 @@ def make_handler(ctx, peer=False):
                     return False
             elif not local_host(self.headers.get('Host')):
                 bad = 'host'
+            elif action and (self.headers.get('Sec-Fetch-Site') or 'none') not in ('same-origin', 'none'):
+                bad = 'site'
             elif write and not local_origin(self.headers.get('Origin')):
                 bad = 'origin'
             elif write and self.headers.get('X-SHADEX') != '1':
@@ -712,12 +758,14 @@ def make_handler(ctx, peer=False):
             u = urllib.parse.urlparse(self.path)
             p = u.path
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
-            if self._guard(write=p in ('/api/mission', '/api/mission/params')):
+            if self._guard(write=p in FC_ROUTES, action=p in ACTION_GETS):
                 return
             if ctx.role == 'remote' and p.startswith('/api/'):
                 return self._remote(u)
             if p == '/api/role':
-                return self._send(200, {'role': ctx.role})
+                return self._send(200, {'role': ctx.role, 'nonce': NONCE})
+            if p in FC_ROUTES and not ctx.fc_control:
+                return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
             if p == '/api/share':
                 if ctx.share_via:
                     return self._via(ctx.share_via, '/api/share')
@@ -730,10 +778,12 @@ def make_handler(ctx, peer=False):
                     return self._pipe(ctx.share_via + '/api/cam/live', {'X-SHADEX': '1'})
                 return self._pipe(ctx.cam + '/live')
             if p == '/api/hb':
-                age = ctx.hb.age()
+                age, sent_age = ctx.hb.age(), ctx.hb.sent_age()
                 return self._send(200, {'sending': ctx.hb.sending(),
                                         'last_alive_age': None if age is None else round(age, 2),
-                                        'sent': ctx.hb.sent})
+                                        'sent': ctx.hb.sent,
+                                        'last_sent_age': None if sent_age is None else round(sent_age, 2),
+                                        'thread_alive': ctx.hb.running()})
             if p == '/api/logs':
                 return self._logs(u.query)
             if p == '/api/logs/sync':
@@ -774,6 +824,9 @@ def make_handler(ctx, peer=False):
                 return
             if ctx.role == 'remote':
                 return self._remote(u)
+            if u.path in FC_ROUTES and not ctx.fc_control:
+                self._body()
+                return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
             if u.path == '/api/logs/sync':
                 d = self._json()
                 base = ctx.logsync_base()
@@ -785,6 +838,8 @@ def make_handler(ctx, peer=False):
                 d = self._json()
                 if not isinstance(d, dict) or not ctx.logsync:
                     return self._send(400, {'ok': False, 'error': 'need json'})
+                if ctx.armed() is True:
+                    return self._send(409, {'ok': False, 'error': '비행 중'})
                 code, r = ctx.logsync.delete(d.get('name'), d.get('flight'), lab=not d.get('local'))
                 if code == 200 and ctx.logsync_via and not d.get('local'):
                     try:
@@ -846,6 +901,10 @@ def make_handler(ctx, peer=False):
 
 
 LOCAL_NAMES = ('127.0.0.1', 'localhost', '[::1]')
+# FC 와 미션·파라미터를 주고받는 길 — SHADEX_FC_CONTROL=0 이면 거부한다 (저장된 .plan 목록·읽기는 된다)
+FC_ROUTES = ('/api/mission', '/api/mission/params', '/api/mission/upload')
+ACTION_GETS = ('/api/reset', '/api/link', '/api/cam/live')
+NONCE = os.environ.get('SHADEX_NONCE', '')   # 앱이 띄운 자식인지 — /api/role 이 돌려준다
 
 
 def local_host(host):
@@ -871,7 +930,7 @@ def make_server(ctx, host='127.0.0.1', port=4500, peer=False):
 
 WEB_LOG_KEYS = ('badge', 'auto', 'duration', 'alt_max', 'speed_max', 'cur_max', 'flight', 'armed', 'corrupt', 'error')
 WEB_LOG_TTL = 300.0
-_web_logs = {'at': 0.0, 'info': {}}
+_web_logs = {'at': None, 'info': {}}      # None — 첫 호출은 늘 받는다
 _web_logs_lock = threading.Lock()
 
 
@@ -884,7 +943,7 @@ def web_log_info(ctx):
 
 def _web_log_fetch(ctx):
     now = time.monotonic()
-    if now - _web_logs['at'] < WEB_LOG_TTL:
+    if _web_logs['at'] is not None and now - _web_logs['at'] < WEB_LOG_TTL:
         return _web_logs['info']
     _web_logs['at'] = now
     try:
@@ -909,6 +968,47 @@ def tailscale_ip():
         return None
 
 
+def peer_entry(ctx, port, stop, period=PEER_RETRY_S):
+    """Tailscale 입구(ku·gram 앱)를 연다. 주소가 없거나 못 열면 period 초마다 다시 — 절대 죽지 않는다.
+    (Pi5 가 재부팅되면 tailscaled 보다 먼저 떠서 주소가 없다 — 그때 한 번만 보고 포기하면 ku·gram 이 영영 못 붙는다.)"""
+    said = False
+    while not stop.is_set():
+        ip = tailscale_ip()
+        try:
+            if not ip:
+                raise OSError('Tailscale 주소 없음')
+            psrv = make_server(ctx, ip, port, peer=True)
+        except Exception as e:
+            if not said:
+                print(f'peer entry: {e} — {period:g}초마다 다시 (ku·gram 원격 앱은 아직 못 붙는다)',
+                      file=sys.stderr, flush=True)
+                said = True
+            stop.wait(period)
+            continue
+        threading.Thread(target=psrv.serve_forever, daemon=True).start()
+        print(f'SHADEX peer entry http://{ip}:{psrv.server_address[1]} ← {",".join(sorted(ctx.peers))}', flush=True)
+        return psrv
+    return None
+
+
+def exit_with_parent():
+    """앱(Electron)이 stdin 파이프를 쥐고 있다 — 앱이 죽으면 EOF 가 오고 백엔드도 내린다 (하트비트가 남지 않게).
+    fd 0 은 /dev/null 로 바꿔 자식(ssh·preflight)이 이 파이프를 물려받지 않게 한다."""
+    fd = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+
+    def watch():
+        try:
+            while os.read(fd, 4096):
+                pass
+        except OSError:
+            pass
+        os._exit(0)
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=4500)
@@ -927,6 +1027,8 @@ def main():
     ap.add_argument('--peers', default=os.environ.get('SHADEX_PEERS', ','.join(DEFAULT_PEERS)))
     ap.add_argument('--web', default=os.environ.get('SHADEX_WEB', DEFAULT_WEB))
     a = ap.parse_args()
+    if os.environ.get('SHADEX_STDIN_WATCH') == '1':
+        exit_with_parent()
     master = a.role == 'master'
     fc_host, _, fc_port = a.fc_udp.rpartition(':') if a.fc_udp else ('127.0.0.1', '', str(a.hb_port))
     fc_port = int(fc_port)
@@ -935,7 +1037,8 @@ def main():
     ctx = Ctx(tracker=a.tracker, cache=a.cache, linkctl=a.linkctl, role=a.role, master=a.master,
               peers=[x for x in a.peers.split(',') if x], web=a.web, lte=probe,
               hb_send=udp_gcs_sender(fc_host, fc_port) if master else None,
-              rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None)
+              rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None,
+              fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0')
     # 🔴 웹 중계는 기체 Pi5 가 한다 (2026-11-06) — rim3 의 「공유」 버튼은 Pi5 의 shade-livepush 를 켜고 끈다
     ctx.share_via = os.environ.get('SHADEX_SHARE_VIA', lte_url if master else '') or None
     # 로그 올리기도 같다 — rim3 에 FC USB 가 없으면 Pi5 백엔드가 한다 (SHADEX_LOGSYNC_VIA 로 늘 넘기게 할 수도 있다)
@@ -947,17 +1050,11 @@ def main():
     from logsync import PREFETCH
     if PREFETCH and ctx.logsync:   # 기체 Pi5 — 시동 꺼지면 FC 로그를 USB 로 미리 받아 둔다
         threading.Thread(target=ctx.logsync.watch, args=(stop,), daemon=True).start()
+    srv = make_server(ctx, '127.0.0.1', a.port)       # 로컬 입구 먼저 — Tailscale 입구는 실패해도 치명적이지 않다
+    print(f'SHADEX backend http://127.0.0.1:{a.port} ({a.role})', flush=True)
     if master:                     # 🔴 지상국 하트비트는 rim3 만
         threading.Thread(target=ctx.hb.run, args=(stop,), daemon=True).start()
-        ip = tailscale_ip()
-        if ip:
-            psrv = make_server(ctx, ip, a.port, peer=True)
-            threading.Thread(target=psrv.serve_forever, daemon=True).start()
-            print(f'SHADEX peer entry http://{ip}:{a.port} ← {",".join(sorted(ctx.peers))}', flush=True)
-        else:
-            print('Tailscale 주소 없음 — ku·gram 원격 앱은 붙지 못한다', file=sys.stderr, flush=True)
-    srv = make_server(ctx, '127.0.0.1', a.port)
-    print(f'SHADEX backend http://127.0.0.1:{a.port} ({a.role})', flush=True)
+        threading.Thread(target=peer_entry, args=(ctx, a.port, stop), daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -16,6 +16,7 @@ import contextlib
 import datetime as dt
 import glob
 import io
+import json
 import os
 import re
 import shlex
@@ -60,9 +61,28 @@ _DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 _SRV_DAY = re.compile(r'log_\d+_(\d{4})-(\d{1,2})-(\d{1,2})-')
 
 
-def fc_present(devs=None):
-    """이 PC 에서 FC 가 보이나 — 설정한 경로(UART·USB) 중 하나라도 있으면."""
-    return any(os.path.exists(p) if p else glob.glob(FC_DEV) for p, _ in (devs or parse_devices(FC_DEVICES)))
+TRACKER = os.environ.get('SHADEX_TRACKER', 'http://127.0.0.1:4400')
+BRIDGE_MARKER = '.bridge-stopped'     # local_dir 안 — 올리기가 브리지를 세웠다 (되살리기 전에 죽으면 다음 기동이 살린다)
+ABORTED = '비행 중 — 중단'
+
+
+def tracker_live(url=TRACKER):
+    """이 PC 트래커가 FC 링크를 받고 있나. 못 물으면 False."""
+    try:
+        with urllib.request.urlopen(url + '/api/state?track=0', timeout=2) as r:
+            return bool(json.loads(r.read()).get('live'))
+    except Exception:
+        return False
+
+
+def fc_present(devs=None, live=None):
+    """이 PC 에서 FC 가 보이나. USB(by-id)는 장치가 있으면. UART(/dev/ttyAMA0 등)는 장치 노드가 늘 있어
+    그것만으로는 모른다 — 트래커가 FC 링크를 받고 있을 때만 (Pi5: 브리지가 UART 로 FC 를 듣는다)."""
+    live = live or tracker_live
+    devs = devs or parse_devices(FC_DEVICES)
+    if any(not p and glob.glob(FC_DEV) for p, _ in devs):
+        return True
+    return any(p and os.path.exists(p) for p, _ in devs) and live()
 
 
 class SyncError(Exception):
@@ -179,12 +199,14 @@ class Transport:
                          ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=60', '-o', 'ServerAliveInterval=30',
                           self.c['SERVER'], cmd], input=input, timeout=timeout)
 
-    def put(self, paths, remote_dir):
+    def put(self, paths, remote_dir, abort=None):
         dest = '%s:%s/' % (self.c['SERVER'], remote_dir)
         # --ignore-existing 은 안전장치다 — 다시 받은 사본이 정본을 덮으면 안 된다
-        rc, _ = self._run(['rsync', '-a', '--ignore-existing'] + [str(p) for p in paths] + [dest], timeout=1800)
+        rc, _ = self._run(['rsync', '-a', '--ignore-existing'] + [str(p) for p in paths] + [dest], timeout=1800,
+                          abort=abort)
         if rc == 127:
-            rc, _ = self._run(['scp', '-q', '-o', 'BatchMode=yes'] + [str(p) for p in paths] + [dest], timeout=1800)
+            rc, _ = self._run(['scp', '-q', '-o', 'BatchMode=yes'] + [str(p) for p in paths] + [dest], timeout=1800,
+                              abort=abort)
         return rc == 0
 
     def health(self):
@@ -295,11 +317,40 @@ awk -F'\t' '!seen[$1]++' {judged} > /tmp/shade_j.new && mv /tmp/shade_j.new {jud
 '''
 
 
-def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sleep, clock=time.monotonic):
-    """한 번 돈다. 반환 {'uploaded': n, 'want': [...]}. 실패는 SyncError(짧은 사유)."""
+def fetch_one(t, d, name, mb, dest, abort=None):
+    """FC 로그 하나를 dest 로. `.part` 로 받아 FC 목록 크기와 맞을 때만 이름을 바꾼다 — fcfetch 는 MAVFTP
+    오류에도 0 으로 끝날 수 있다 (파일 없음·잘린 파일). 맞지 않으면 지우고 False."""
+    part = dest.with_name(dest.name + '.part')
+    rc, _ = t.fc('fcfetch.py', 'get', '/fs/microsd/log/%s/%s' % (d, name), str(part), abort=abort)
+    try:
+        size = part.stat().st_size if rc == 0 else None
+    except OSError:
+        size = None
+    # 목록은 MB 소수 둘째 자리(%.2fM)로 반올림돼 있다
+    if size is not None and abs(size / 1e6 - float(mb or 0)) <= 0.0051:
+        part.rename(dest)
+        return True
+    part.unlink(missing_ok=True)
+    return False
+
+
+def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sleep, clock=time.monotonic,
+             abort=lambda: False):
+    """한 번 돈다. 반환 {'uploaded': n, 'want': [...]}. 실패는 SyncError(짧은 사유).
+    abort() 가 참이 되면(시동) 단계 사이·긴 받기 중에 멈추고 브리지를 바로 되살린다 → SyncError(ABORTED)."""
     logs, srv = rq(c['SERVER_LOGS']), c['SERVER']
     local_dir = Path(local_dir)
     stopped = False
+
+    def chk():
+        if abort():
+            raise SyncError(ABORTED)
+
+    def fc(*a, **k):
+        r = t.fc(*a, abort=abort, **k)
+        chk()
+        return r
+    chk()
     scratch = tempfile.mkdtemp(prefix='shadex-sync.')
     free = t.free_dev()
     if free is None and not t.fc_present():
@@ -311,13 +362,14 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         if dry:
             shutil.rmtree(scratch, ignore_errors=True)
             return {'uploaded': 0, 'want': want}
-        return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want)
+        return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort)
+    marker = local_dir / BRIDGE_MARKER
     try:
         # 1 FC 준비 — 아무도 안 쥔 경로가 있으면 브리지를 그대로 두고 그 경로로 받는다 (Pi5: 브리지는 UART, 받기는 USB)
         root, ok = (None, False)
         if free is not None:
             t.only = free
-            root, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', timeout=60), lambda r: 'err=0' in r[1], n=1, sleep=sleep)
+            root, ok = _retry(lambda: fc('fcfetch.py', 'ls', timeout=60), lambda r: 'err=0' in r[1], n=1, sleep=sleep)
             if ok:
                 log('브리지 그대로 — 빈 경로로 받는다')
             else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지를 세우고 전 경로로
@@ -326,17 +378,21 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         if not ok:
             # 브리지가 포트를 놓을 때까지 (상한 15초)
             if t.bridge('is-active'):
+                local_dir.mkdir(parents=True, exist_ok=True)
+                marker.write_text(str(os.getpid()))   # 세우기 전에 — 되살리기 전에 죽어도 다음 기동이 안다
+                stopped = True
                 if not t.bridge('stop'):
                     raise SyncError('링크 점유')
-                stopped = True
                 log('브리지 정지')
             t0 = clock()
             while t.port_holder():
+                chk()
                 if clock() - t0 >= 15:
                     raise SyncError('링크 점유')
                 sleep(1)
+            chk()
             # 2 FC 목록
-            root, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', timeout=120), lambda r: 'err=0' in r[1], sleep=sleep)
+            root, ok = _retry(lambda: fc('fcfetch.py', 'ls', timeout=120), lambda r: 'err=0' in r[1], sleep=sleep)
         if not ok:
             raise SyncError('FC 없음')
         # 2 FC 목록 ↔ 랩서버 대조
@@ -352,7 +408,7 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
                 dirs = recent
         lines, failed = [], 0
         for d in dirs:
-            r, ok = _retry(lambda: t.fc('fcfetch.py', 'ls', '/fs/microsd/log/' + d, timeout=120),
+            r, ok = _retry(lambda: fc('fcfetch.py', 'ls', '/fs/microsd/log/' + d, timeout=120),
                            lambda r: 'err=' in r[1], sleep=sleep)
             if not ok:
                 failed += 1
@@ -362,6 +418,7 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         if failed and not lines:          # 조회 실패를 「로그 없음」으로 바꾸지 않는다
             raise SyncError('FC 목록 실패')
         rc, pruned = t.srv('cat %s 2>/dev/null | cut -f1' % rq(c['PRUNED_FILE']), timeout=60)
+        chk()
         need_num = sum(1 for l in server_txt.splitlines()
                        if not l.startswith('log_') and not l.startswith('REF_'))
         missing = pick_missing(lines, server_txt + '\n', pruned if rc == 0 else '')
@@ -379,8 +436,11 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
             if dest.exists():
                 fetched.append(dest)
                 continue
-            r, ok = _retry(lambda: t.fc('fcfetch.py', 'get', '/fs/microsd/log/%s/%s' % (d, name), str(dest)),
-                           lambda r: r[0] == 0, sleep=sleep)
+            def get():
+                got = fetch_one(t, d, name, mb, dest, abort)
+                chk()
+                return got
+            _, ok = _retry(get, bool, sleep=sleep)
             if ok:
                 fetched.append(dest)
                 suspect.append(dest)
@@ -389,7 +449,7 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
                 log('받기 실패 %s' % dest.name)
         entries = os.path.join(scratch, 'entries.json')
         if fetched or need_num:
-            if t.fc('fclist.py', '--save', entries, timeout=300)[0] != 0 or not os.path.exists(entries):
+            if fc('fclist.py', '--save', entries, timeout=300)[0] != 0 or not os.path.exists(entries):
                 entries = None
                 log('엔트리 번호 못 받음')
         else:
@@ -402,11 +462,21 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
     finally:
         t.only = None
         if stopped:
-            ok = t.bridge('start')
-            log('브리지 복구' if ok else '브리지 복구 실패')
+            if restore_bridge(t, marker):
+                log('브리지 복구')
+            else:
+                log('브리지 복구 실패')
         if dry:
             shutil.rmtree(scratch, ignore_errors=True)
-    return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want)
+    return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort)
+
+
+def restore_bridge(t, marker):
+    """브리지를 다시 켠다. 되면 표시 파일을 지운다 — 안 되면 남겨 다음 기동이 다시 해 본다."""
+    ok = t.bridge('start')
+    if ok:
+        Path(marker).unlink(missing_ok=True)
+    return ok
 
 
 def _local_pending(t, c, local_dir, log):
@@ -431,12 +501,16 @@ def _local_pending(t, c, local_dir, log):
     return files, (str(ent) if ent.exists() else None), want
 
 
-def _upload(t, c, logs, fetched, entries, scratch, log, sleep, want):
+def _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort=lambda: False):
     try:
-        # 5 랩서버로 업로드
+        # 5 랩서버로 업로드 — 시동이면 올리지 않는다 (Pi5: LTE 상행은 비행 텔레메트리 몫)
         up = [p for p in fetched if p.exists()]
+        if abort():
+            raise SyncError(ABORTED)
         if up:
-            if t.srv('mkdir -p %s' % logs, timeout=60)[0] != 0 or not t.put(up, c['SERVER_LOGS']):
+            if t.srv('mkdir -p %s' % logs, timeout=60)[0] != 0 or not t.put(up, c['SERVER_LOGS'], abort=abort):
+                if abort():
+                    raise SyncError(ABORTED)
                 raise SyncError('업로드 실패')
             log('%d개 올렸다' % len(up))
         uploaded = {p.name for p in up}
@@ -518,15 +592,11 @@ def prefetch(t, local_dir, abort, log=print, clock=time.monotonic):
         want = [w for w in want if float(w[1] or 0) >= MIN_MB and not (local_dir / ('%s_%s' % (d, w[0]))).exists()]
         for name, size, _ in reversed(want):          # 방금 내린 비행이 먼저
             dest = local_dir / ('%s_%s' % (d, name))
-            part = dest.with_name(dest.name + '.part')
-            rc, _ = t.fc('fcfetch.py', 'get', '/fs/microsd/log/%s/%s' % (d, name), str(part), abort=abort)
-            if rc != 0:
-                part.unlink(missing_ok=True)
+            if not fetch_one(t, d, name, size, dest, abort):
                 if abort():
                     raise SyncError('시동 — 멈춤')
                 log('미리 받기 실패 %s' % dest.name)
                 continue
-            part.rename(dest)
             n += 1
             mb += float(size or 0)
             log('미리 받음 %s %sMB %.0f초' % (dest.name, size, clock() - t0))
@@ -589,6 +659,19 @@ class LogSync:
         self.pre = {}                     # 마지막 미리 받기 {'state', 'files', 'mb', 's', 'reason'}
         self._was_armed = False
         self._due = None
+        self._recover_bridge()
+
+    def _recover_bridge(self):
+        """앞선 백엔드가 올리기 중 브리지를 세운 채 죽었으면(표시 파일) 다시 켠다."""
+        marker = Path(self.local_dir) / BRIDGE_MARKER
+        if not marker.exists():
+            return
+        try:
+            t = self.transport or Transport(self.conf or {})
+            ok = restore_bridge(t, marker)
+        except Exception as e:
+            ok = repr(e)
+        print('logsync: 남은 브리지 정지 표시 — 다시 켬 %s' % ok, file=sys.stderr, flush=True)
 
     def status(self):
         with self.lock:
@@ -609,19 +692,24 @@ class LogSync:
             self.st = {'state': 'running', 'uploaded': 0, 'reason': ''}
         try:
             a = self.armed()
-            if a is None:
-                raise SyncError('상태 불명')
             if a:
                 raise SyncError('시동 중')
             c = self.conf or read_conf()
             t = self.transport or Transport(c)
-            if not t.fc_present() and not any(Path(self.local_dir).glob('*.ulg')):
+            fc = t.fc_present()
+            if a is None and fc:
+                raise SyncError('상태 불명')   # FC 는 있는데 시동을 모른다
+            if not fc and not any(Path(self.local_dir).glob('*.ulg')):
                 raise SyncError('FC 없음')     # FC 도 미리 받아 둔 것도 없다
+            self.thread = threading.Thread(target=self._run, args=(t, c, dry), daemon=True)
+            self.thread.start()
         except SyncError as e:
             self._set(state='error', reason=str(e))
             return self.status()
-        self.thread = threading.Thread(target=self._run, args=(t, c, dry), daemon=True)
-        self.thread.start()
+        except Exception as e:             # 무엇이 나든 'running' 에 머물지 않는다
+            print('logsync start error:', repr(e), file=sys.stderr, flush=True)
+            self._set(state='error', reason='오류')
+            return self.status()
         if wait:
             self.thread.join()
         return self.status()
@@ -676,7 +764,8 @@ class LogSync:
     def _run(self, t, c, dry):
         try:
             with self.fc_lock:
-                r = self.runner(t, c, self.local_dir, dry=dry, log=lambda m: print('logsync:', m, file=sys.stderr, flush=True))
+                r = self.runner(t, c, self.local_dir, dry=dry, abort=lambda: self.armed() is True,
+                                log=lambda m: print('logsync:', m, file=sys.stderr, flush=True))
             self._set(state='done', uploaded=r['uploaded'], reason='', **({'want': r['want']} if dry else {}))
         except SyncError as e:
             self._set(state='error', reason=str(e))
