@@ -2130,13 +2130,17 @@ function camInit() {
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
     if (!CAM.cur) return;
-    drag = { rs: e.target.tagName === 'I', x0: e.clientX, y0: e.clientY, b: { ...CAM.cur } };
+    drag = { c: e.target.tagName === 'I' ? e.target.dataset.c : '', x0: e.clientX, y0: e.clientY, b: { ...CAM.cur } };
     el.setPointerCapture(e.pointerId); e.preventDefault();
   });
   el.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, b = drag.b;
-    CAM.box = drag.rs ? { ...b, w: b.w + dx } : { ...b, x: b.x + dx, y: b.y + dy };
+    if (!drag.c) CAM.box = { ...b, x: b.x + dx, y: b.y + dy };
+    else {   // 네 모서리 — 잡은 모서리의 맞은편을 고정하고 폭으로 키운다 (16:9)
+      const w = Math.max(CAM_MIN, b.w + (drag.c[1] === 'e' ? dx : -dx));
+      CAM.box = { w, x: drag.c[1] === 'w' ? b.x + b.w - w : b.x, y: drag.c[0] === 'n' ? b.y + (b.w - w) * 9 / 16 : b.y };
+    }
     camPlace();
   });
   const end = () => { if (!drag) return; drag = null; CAM.box = CAM.cur; try { localStorage.setItem(CAM_KEY, JSON.stringify(CAM.cur)); } catch { /* 저장 불가 */ } };
@@ -2243,10 +2247,14 @@ function appInit() {
 #camView[hidden] { display: none; }
 #camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
 #camView.stall img { visibility: hidden; }
-#camView b { position: absolute; top: 8px; left: 8px; display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
+#camView b { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
 #camView.stall b { display: block; }
-#camView i { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; }
-#camView i::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 8px; height: 8px; border-right: 2px solid #fffa; border-bottom: 2px solid #fffa; }
+#camView i { position: absolute; width: 22px; height: 22px; }
+#camView i::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid #fffa; }
+#camView i[data-c=nw] { left: 0; top: 0; cursor: nwse-resize; } #camView i[data-c=nw]::after { left: 5px; top: 5px; border-left-width: 2px; border-top-width: 2px; }
+#camView i[data-c=ne] { right: 0; top: 0; cursor: nesw-resize; } #camView i[data-c=ne]::after { right: 5px; top: 5px; border-right-width: 2px; border-top-width: 2px; }
+#camView i[data-c=sw] { left: 0; bottom: 0; cursor: nesw-resize; } #camView i[data-c=sw]::after { left: 5px; bottom: 5px; border-left-width: 2px; border-bottom-width: 2px; }
+#camView i[data-c=se] { right: 0; bottom: 0; cursor: nwse-resize; } #camView i[data-c=se]::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; }
 #askM { position: fixed; inset: 0; z-index: 40; background: rgba(23,26,32,.35); display: grid; place-items: center; }
 #askM[hidden] { display: none; }
 #askM > div { background: var(--bg); border-radius: 12px; padding: 20px; width: min(360px, calc(100% - 32px)); display: grid; gap: 14px; }
@@ -2339,7 +2347,7 @@ function appInit() {
     appRender();
   });
   // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 fetch 를 끊어 송출이 멈춘다
-  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><b>멈춤</b><i></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><b>멈춤</b><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
   camInit();
   document.body.insertAdjacentHTML('beforeend', '<div id="askM" hidden><div><p></p><div class="r"><button type="button" data-a="0">취소</button><button type="button" class="p" data-a="1">확인</button></div></div></div>');
   $('askM').addEventListener('click', (e) => { const a = e.target.closest('[data-a]'); if (a) askDone(a.dataset.a === '1'); else if (e.target.id === 'askM') askDone(false); });

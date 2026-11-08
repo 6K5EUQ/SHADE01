@@ -214,3 +214,15 @@ def test_stalled_client_released(served, monkeypatch):
         assert wait_for(lambda: cam.viewers == 0, 30)                # 읽지 않는 상대 — 쓰기 시한으로 끊긴다
     finally:
         s.close()
+
+
+def test_adapt_steps_down_fast_and_up_slowly():
+    assert C.adapt(0, 5, 10, 0) == (1, 0)                    # 절반만 보냄 → 내린다
+    assert C.adapt(3, 1, 10, 0) == (3, 0)                    # 가장 낮은 단계 아래로는 안 간다
+    lv, g = 1, 0
+    for _ in range(C.ADAPT_UP_N - 1):
+        lv, g = C.adapt(lv, 10, 10, g)
+        assert lv == 1                                        # 한두 번 좋아서는 안 올린다
+    assert C.adapt(lv, 10, 10, g) == (0, 0)                  # 연속으로 좋으면 한 단계 올린다
+    assert C.adapt(1, 8, 10, 2) == (1, 0)                    # 애매하면 그대로, 연속은 처음부터
+    assert C.adapt(1, 0, 0, 1) == (1, 1)                     # 만든 게 없으면 판단 안 함

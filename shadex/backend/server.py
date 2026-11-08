@@ -32,6 +32,7 @@ ALIVE_TIMEOUT = 3.0
 TILE_TIMEOUT = 3.0          # 타일 하나를 기다리는 시간 — 인터넷이 나쁠 때 요청이 쌓이지 않게
 TILE_MISS_S = 60.0          # 못 받은 타일은 이만큼 다시 안 묻는다
 PIPE_WRITE_TIMEOUT = 5.0    # 캠 실시간 — 앱이 이만큼 안 받아 가면 끊고 위(카메라)도 끊는다
+PIPE_BUF = 64 * 1024        # 캠 실시간 소켓 버퍼
 PEER_RETRY_S = 5.0          # Tailscale 입구를 못 열면 이 간격으로 다시
 
 # ── 원격 앱 (ku·gram) ──
@@ -622,6 +623,12 @@ def make_handler(ctx, peer=False):
             except Exception:
                 return self._send(503, {'error': 'cam unavailable'})
             self.connection.settimeout(PIPE_WRITE_TIMEOUT)
+            # 버퍼를 작게 — 망이 밀린 것이 캠까지 바로 전해져야 화질을 내린다 (크면 지연만 쌓인다)
+            try:
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, PIPE_BUF)
+                up.fp.raw._sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, PIPE_BUF)
+            except (AttributeError, OSError):
+                pass
             self.send_response(200)
             self.send_header('Content-Type', up.headers.get('Content-Type', 'application/octet-stream'))
             self.send_header('Cache-Control', 'no-store')

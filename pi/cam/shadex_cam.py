@@ -23,6 +23,7 @@ import os
 import queue
 import re
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -52,8 +53,40 @@ REC_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-use_wallclock_as_t
             '-fps_mode', 'passthrough',
             # 조각 mp4 — 전원이 끊겨도 쓴 데까지 재생된다
             '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4']
-LIVE_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', *RAW_IN, '-framerate', str(FPS // LIVE_EVERY), '-i', '-',
-             '-vf', f'scale={LIVE_W}:{LIVE_H}', '-c:v', 'mjpeg', '-q:v', str(LIVE_Q), '-f', 'image2pipe', '-']
+# 실시간 화질 단계 (2026-11-08) — 망이 밀리면 내리고 여유가 생기면 올린다. (폭, 높이, mjpeg -q:v, 몇 장에 한 장)
+LIVE_LEVELS = [(LIVE_W, LIVE_H, LIVE_Q, LIVE_EVERY),   # 10 fps
+               (640, 360, 14, 4),                      # 7.5 fps
+               (480, 270, 16, 6),                      # 5 fps
+               (320, 180, 20, 10)]                     # 3 fps
+ADAPT_S = 3.0           # 이 간격마다 보낸 장수 / 만든 장수를 본다
+ADAPT_DOWN = 0.7        # 이보다 적게 보냈으면 한 단계 내린다
+ADAPT_UP = 0.98         # 이 이상을 ADAPT_UP_N 번 연속이면 한 단계 올린다
+ADAPT_UP_N = 3
+LIVE_SNDBUF = 64 * 1024  # 보내기 버퍼를 작게 — 망이 밀리면 바로 느끼게 (커지면 지연만 쌓인다)
+
+
+def live_argv(level):
+    w, h, q, every = LIVE_LEVELS[level]
+    return ['ffmpeg', '-hide_banner', '-loglevel', 'error', *RAW_IN, '-framerate', str(FPS // every), '-i', '-',
+            '-vf', f'scale={w}:{h}', '-c:v', 'mjpeg', '-q:v', str(q), '-f', 'image2pipe', '-']
+
+
+LIVE_ARGV = live_argv(0)
+
+
+def adapt(level, sent, made, good):
+    """(새 단계, 연속 좋음 횟수). sent/made = 이번 간격에 보낸/만든 장수."""
+    if made <= 0:
+        return level, good
+    r = sent / made
+    if r < ADAPT_DOWN:
+        return min(level + 1, len(LIVE_LEVELS) - 1), 0
+    if r >= ADAPT_UP:
+        good += 1
+        if good >= ADAPT_UP_N and level > 0:
+            return level - 1, 0
+        return level, good
+    return level, 0
 
 
 def log(*a):
@@ -140,6 +173,8 @@ class Cam:
         self.live = None            # Feed (실시간)
         self.jpg = None             # (seq, bytes)
         self.viewers = 0
+        self.level = 0              # 실시간 화질 단계 (LIVE_LEVELS)
+        self.made = 0               # 실시간 ffmpeg 가 낸 장수 (누적)
         self.left_at = 0.0          # 마지막 시청자가 나간 시각
         self.want_rec = False
         self.rec_retry_at = 0.0     # 녹화가 죽었으면 이 시각(monotonic)까지 다시 안 띄운다
@@ -193,7 +228,7 @@ class Cam:
                 rec, live = self.rec, self.live
             if rec:
                 rec.put(frame)
-            if live and n % LIVE_EVERY == 0:
+            if live and n % LIVE_LEVELS[self.level][3] == 0:
                 live.put(frame)
             n += 1
 
@@ -230,7 +265,7 @@ class Cam:
             return
         if self.live:
             self.live.close()
-        self.live = Feed(LIVE_ARGV)
+        self.live = Feed(live_argv(self.level))
         threading.Thread(target=self._jpegs, args=(self.live,), daemon=True).start()
 
     def _live_off(self):
@@ -253,6 +288,7 @@ class Cam:
                     break
                 seq += 1
                 with self.lock:
+                    self.made += 1
                     self.jpg = (seq, pend[:i + 2])
                     self.cond.notify_all()
                 pend = pend[i + 2:]
@@ -281,6 +317,17 @@ class Cam:
             return {'camera': bool(self.proc and self.proc.poll() is None), 'rec': bool(self.rec),
                     'file': self.rec_file.name if self.rec and self.rec_file else None, 'viewers': self.viewers}
 
+    def set_level(self, level):
+        """실시간 화질 단계를 바꾼다 — 실시간 ffmpeg 만 다시 띄운다 (녹화는 그대로)."""
+        with self.lock:
+            if level == self.level:
+                return
+            log('live level', self.level, '->', level, LIVE_LEVELS[level])
+            self.level = level
+            if self.live:
+                self._live_off()
+                self._live_on()
+
     def watch(self):
         """시청자 한 명 — JPEG 가 올 때마다 낸다. 이미 보는 사람이 있으면 첫 next() 에서 Busy."""
         with self.lock:
@@ -290,6 +337,7 @@ class Cam:
         try:
             self.apply()
             seen = 0
+            t0, made0, sent, good = time.monotonic(), self.made, 0, 0
             while True:
                 with self.lock:
                     self.cond.wait_for(lambda: self.jpg is not None and self.jpg[0] != seen, timeout=10)
@@ -297,7 +345,13 @@ class Cam:
                 if f is None or f[0] == seen:
                     return              # 10초 동안 한 장도 없다 — 끊어서 앱이 알게 한다
                 seen = f[0]
-                yield f[1]
+                yield f[1]              # 망이 밀리면 여기서 쓰기가 늦어지고 그사이 만든 장은 건너뛴다
+                sent += 1
+                now = time.monotonic()
+                if now - t0 >= ADAPT_S:
+                    lv, good = adapt(self.level, sent, self.made - made0, good)
+                    self.set_level(lv)
+                    t0, made0, sent = now, self.made, 0
         finally:
             with self.lock:
                 self.viewers -= 1
@@ -414,6 +468,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 # 멈춘·반쯤 끊긴 연결이 쓰기에서 영영 막혀 카메라를 쥐지 않게
                 self.connection.settimeout(LIVE_WRITE_TIMEOUT)
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, LIVE_SNDBUF)
                 self.send_response(200)
                 self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=f')
                 self.send_header('Cache-Control', 'no-store')
