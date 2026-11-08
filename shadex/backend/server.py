@@ -374,6 +374,85 @@ def dongle_status(base=DONGLE, pw=None, ttl=5.0):
     return _dongle['v']
 
 
+# ---------- 와이파이 (비행 전 끈다) ----------
+# 🔴 동글 와이파이·Pi5 와이파이는 ELRS 와 같은 2.4 GHz 다 — 비행 전에 끈다 (2026-11-08).
+#    동글이 Pi5 에 USB 로 붙어 LTE 가 될 때만 끈다. 아니면 Pi5 가 그 와이파이로 붙어 있어 끄는 순간 끊긴다.
+WIFI_IF = 'wlan0'
+_wifi_lock = threading.Lock()
+
+
+def _dongle_req(base, pw, cmd=None, data=None):
+    """동글 goform — 세션이 풀렸으면 한 번 로그인하고 다시. cmd 는 읽을 칸, data 는 설정 본문."""
+    import base64
+    import http.cookiejar
+    hdr = {'Referer': base + '/index.html'}
+    for attempt in (0, 1):
+        if _dongle['op'] is None:
+            _dongle['op'] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        op = _dongle['op']
+        q = base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=loginfo' + (',' + cmd if cmd else '')
+        with op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
+            d = json.loads(r.read())
+        if d.get('loginfo') == 'ok':
+            if data is None:
+                return d
+            with op.open(urllib.request.Request(base + '/goform/goform_set_cmd_process', headers=hdr,
+                                                data=data.encode()), timeout=15) as r:
+                return json.loads(r.read() or b'{}')
+        if attempt:
+            raise OSError('동글 로그인 실패')
+        op.open(urllib.request.Request(
+            base + '/goform/goform_set_cmd_process', headers=hdr,
+            data=('isTest=false&goformId=LOGIN&password=' + base64.b64encode(pw.encode()).decode()).encode()),
+            timeout=15).read()
+
+
+def lte_usb(net=Path('/sys/class/net')):
+    """동글이 USB(enx*)로 붙어 링크가 올라와 있나."""
+    try:
+        for p in net.glob('enx*'):
+            if (p / 'operstate').read_text().strip() == 'up':
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def pi_wifi_on(net=Path('/sys/class/net')):
+    try:
+        return (net / WIFI_IF / 'operstate').read_text().strip() == 'up'
+    except OSError:
+        return None
+
+
+def wifi_state(base=DONGLE, pw=None):
+    """{dongle: 켜짐 True·꺼짐 False·모름 None, pi: 같음, usb: 동글 USB 로 LTE}"""
+    pw = pw or os.environ.get('SHADEX_DONGLE_PW', 'admin')
+    try:
+        with _wifi_lock:
+            dongle = str(_dongle_req(base, pw, 'wifi_cur_state').get('wifi_cur_state')) == '1'
+    except Exception:
+        _dongle['op'] = None
+        dongle = None
+    return {'dongle': dongle, 'pi': pi_wifi_on(), 'usb': lte_usb()}
+
+
+def wifi_off(target, base=DONGLE, pw=None, run=_run):
+    """target 'dongle'|'pi' 를 끈다. 동글 USB 가 없으면 거절 (ValueError)."""
+    if not lte_usb():
+        raise ValueError('동글 USB 없음')
+    pw = pw or os.environ.get('SHADEX_DONGLE_PW', 'admin')
+    if target == 'dongle':
+        with _wifi_lock:
+            _dongle_req(base, pw, data='isTest=false&goformId=SET_WIFI_INFO&wifiEnabled=0')
+    elif target == 'pi':          # lte-failover 와 같은 방법 — LTE 가 5초 넘게 끊기면 그쪽이 다시 켠다
+        run(['sudo', '-n', 'systemctl', 'stop', 'netplan-wpa-wlan0.service'])
+        run(['sudo', '-n', 'ip', 'link', 'set', WIFI_IF, 'down'])
+    else:
+        raise ValueError('target')
+    return wifi_state(base, pw)
+
+
 # ---------- 서버 ----------
 
 class Ctx:
@@ -784,6 +863,10 @@ def make_handler(ctx, peer=False):
                 if ctx.share_via:
                     return self._pipe(ctx.share_via + '/api/cam/live', {'X-SHADEX': '1'})
                 return self._pipe(ctx.cam + '/live')
+            if p == '/api/wifi':
+                if ctx.share_via:
+                    return self._via(ctx.share_via, '/api/wifi')
+                return self._send(200, wifi_state())
             if p == '/api/hb':
                 age, sent_age = ctx.hb.age(), ctx.hb.sent_age()
                 return self._send(200, {'sending': ctx.hb.sending(),
@@ -891,6 +974,16 @@ def make_handler(ctx, peer=False):
                     return self._send(503, {'ok': False, 'error': 'no link'})
                 threading.Thread(target=rtl_burst, args=(ctx.rtl_send, RTL_REPEAT, RTL_GAP), daemon=True).start()
                 return self._send(200, {'ok': True})
+            if u.path == '/api/wifi':
+                d = self._json() or {}
+                if ctx.share_via:
+                    return self._via(ctx.share_via, '/api/wifi', json.dumps({'off': d.get('off')}).encode())
+                try:
+                    return self._send(200, wifi_off(d.get('off')))
+                except ValueError as e:
+                    return self._send(409, {'error': str(e)})
+                except Exception as e:
+                    return self._send(502, {'error': str(e)})
             if u.path == '/api/share':
                 try:
                     on = bool(json.loads(self._body() or b'{}')['on'])

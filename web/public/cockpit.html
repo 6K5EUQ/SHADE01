@@ -177,6 +177,10 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .pfl li b { font-weight: 700; }
 .pfl li.ok b { color: var(--ok); } .pfl li.warn b { color: var(--warn); } .pfl li.blk b { color: var(--bad); } .pfl li.info b { color: var(--dim); }
 .pfl li.ok button, .pfl li.warn button, .pfl li.blk button, .pfl li.info button { background: none; }
+.pfl .wf { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; }
+.pfl .wf .r { display: flex; align-items: center; gap: 8px; }
+.pfl .wfoff { border: 1px solid var(--bad); color: var(--bad); background: #fff; border-radius: 6px; font: inherit; font-size: 12px; font-weight: 700; padding: 2px 10px; cursor: pointer; }
+.pfl .wfoff:disabled { opacity: .5; cursor: default; }
 .pfb { padding: 2px 0 8px; }
 .pfb .it { display: grid; grid-template-columns: 16px 1fr; gap: 0 6px; font-size: 12px; padding: 3px 0; }
 .pfb .it i { font-style: normal; }

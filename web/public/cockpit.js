@@ -1332,11 +1332,27 @@ function pfBayLevels() {
   }
   pf.bayLevel = out;
 }
+// 🔴 와이파이(동글·Pi5) — ELRS 와 같은 2.4 GHz 라 비행 전에 끈다. 켜져 있으면 NO GO (앱만, 2026-11-08)
+let pfWifi = null;   // {dongle, pi: true 켜짐·false 꺼짐·null 모름, usb: 동글 USB 로 LTE}
+async function wifiLoad() {
+  try { const r = await misApi('/api/wifi'); pfWifi = r.status === 200 ? r.j : null; } catch { pfWifi = null; }
+  if (tab === 'pf' && APP) renderPf();
+}
+function wifiRows() {
+  if (!APP || !pfWifi) return '';
+  return [['dongle', '동글 와이파이'], ['pi', 'Pi5 와이파이']].map(([k, name]) => {
+    const v = pfWifi[k];
+    if (v === false) return `<li class="ok"><div class="wf"><span>${name}</span><b>꺼짐</b></div></li>`;
+    if (v == null) return `<li class="warn"><div class="wf"><span>${name}</span><b>모름</b></div></li>`;
+    return `<li class="blk"><div class="wf"><span>${name}</span>` + (pfWifi.usb
+      ? `<span class="r"><b>켜짐</b><button class="wfoff" data-wf="${k}">끄기</button></span>` : '<b>켜짐 · 동글 USB 없음</b>') + '</div></li>';
+  }).join('');
+}
 function renderPf() {
   const box = $('info');
   let h = '';
   if (pf.verdict) {
-    const go = pf.verdict === 'GO';
+    const go = pf.verdict === 'GO' && !(APP && pfWifi && (pfWifi.dongle || pfWifi.pi));
     h += `<div class="verdict ${go ? 'ok' : 'blk'}">${go ? 'GOOD TO GO' : 'NO GO'}</div>`;
   }
   if (pf.error) {
@@ -1355,13 +1371,21 @@ function renderPf() {
           : '<div class="it info"><span>항목 없음</span></div>') + '</div>';
       }
       return `<li class="${cls}" style="--pct:${r ? 100 : Math.round((p || 0) * 100)}%"><button data-g="${esc(g.name)}"><span>${esc(g.label)}</span><b>${right}</b></button>${body}</li>`;
-    }).join('') + '</ol>';
+    }).join('') + wifiRows() + '</ol>';
   }
   h += `<button class="pfgo" id="pfGo" ${pf.state === 'run' ? 'disabled' : ''}>${pf.state === 'run' ? '점검 중' : pf.verdict || pf.error ? '다시 점검' : '기체 점검'}</button>`;
   box.innerHTML = h;
   $('pfGo').onclick = () => pfRun();
 }
-$('info').addEventListener('click', (e) => {
+$('info').addEventListener('click', async (e) => {
+  const w = e.target.closest('[data-wf]');
+  if (w) {
+    w.disabled = true;
+    const r = await misApi('/api/wifi', { off: w.dataset.wf });
+    if (r.status === 200) pfWifi = r.j; else { pfWifi = { ...pfWifi }; w.disabled = false; w.classList.add('bad'); }
+    renderPf();
+    return;
+  }
   const g = e.target.closest('[data-g]');
   if (!g || !pf.res[g.dataset.g]) return;
   pf.open = pf.open === g.dataset.g ? null : g.dataset.g;
@@ -1399,6 +1423,8 @@ async function pfRun() {
   if (pf.state === 'run') return;
   if (!pfPw && !APP) { pfAsk(); return; }          // 앱(rim3 로컬 백엔드)은 암호가 없다
   Object.assign(pf, { state: 'run', groups: [], res: {}, prog: {}, verdict: null, error: null, open: null, bayLevel: {} });
+  pfWifi = null;
+  if (APP) wifiLoad();
   renderPf();
   try {
     const res = await fetch('/api/preflight/stream?t=' + PF_SECS, { method: 'POST', body: '{}',

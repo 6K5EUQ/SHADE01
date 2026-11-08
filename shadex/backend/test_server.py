@@ -864,3 +864,29 @@ def test_cam_live_stalled_client_closes_upstream(env, camsvc, monkeypatch):
         assert camsvc['open'] == 1 and camsvc['closed'] == 1
     finally:
         c.close()
+
+
+def test_wifi_off_needs_dongle_usb(tmp_path, monkeypatch):
+    """동글이 USB 로 안 붙었으면 와이파이를 끄지 않는다 — Pi5 가 그 와이파이로 붙어 있다."""
+    net = tmp_path / 'net'
+    (net / 'wlan0').mkdir(parents=True)
+    (net / 'wlan0' / 'operstate').write_text('up\n')
+    assert S.pi_wifi_on(net) is True
+    assert S.lte_usb(net) is False
+    (net / 'enx0').mkdir()
+    (net / 'enx0' / 'operstate').write_text('up\n')
+    assert S.lte_usb(net) is True
+    monkeypatch.setattr(S, 'lte_usb', lambda net=None: False)
+    with pytest.raises(ValueError):
+        S.wifi_off('pi', run=lambda a, timeout=10: (0, ''))
+    ran = []
+    monkeypatch.setattr(S, 'lte_usb', lambda net=None: True)
+    monkeypatch.setattr(S, 'wifi_state', lambda *a, **k: {'pi': False})
+    assert S.wifi_off('pi', run=lambda a, timeout=10: ran.append(a) or (0, '')) == {'pi': False}
+    assert ['sudo', '-n', 'ip', 'link', 'set', 'wlan0', 'down'] in ran
+
+
+def test_wifi_post_refused_without_usb(env, monkeypatch):
+    monkeypatch.setattr(S, 'lte_usb', lambda net=None: False)
+    code, body = post(env.base + '/api/wifi', b'{"off":"dongle"}')
+    assert code == 409 and json.loads(body)['error'] == '동글 USB 없음'
