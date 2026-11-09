@@ -219,7 +219,8 @@ def test_stalled_client_released(served, monkeypatch):
 
 def test_adapt_steps_down_fast_and_up_slowly():
     assert C.adapt(0, 5, 10, 0) == (1, 0)                    # 절반만 보냄 → 내린다
-    assert C.adapt(3, 1, 10, 0) == (3, 0)                    # 가장 낮은 단계 아래로는 안 간다
+    low = len(C.LIVE_LEVELS) - 1
+    assert C.adapt(low, 1, 10, 0) == (low, 0)                    # 가장 낮은 단계 아래로는 안 간다
     lv, g = 1, 0
     for _ in range(C.ADAPT_UP_N - 1):
         lv, g = C.adapt(lv, 10, 10, g)
