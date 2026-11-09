@@ -42,7 +42,7 @@ PORT = int(os.environ.get('CAM_PORT', '8092'))
 TRACKER = os.environ.get('CAM_TRACKER', 'http://127.0.0.1:4400')
 REC_DIR = Path(os.environ.get('CAM_REC_DIR', str(Path.home() / 'shade-cam' / 'rec')))
 W, H, FPS = 1280, 720, 30
-LIVE_W, LIVE_H, LIVE_EVERY, LIVE_Q = 1280, 720, 3, 9     # 10 fps, mjpeg -q:v (작을수록 좋고 크다)
+LIVE_W, LIVE_H, LIVE_EVERY, LIVE_Q = 1280, 720, 2, 14    # 15 fps, mjpeg -q:v (작을수록 좋고 크다)
 FRAME = W * H * 3 // 2
 VIEW_GRACE_S = 5.0          # 마지막 시청자가 나가고 이만큼 뒤 카메라를 끈다 (재접속에 끄고 켜지 않게)
 LOST_STOP_S = 600.0         # 시동 상태를 모른 채 이만큼 지나면 녹화를 끝낸다
@@ -65,7 +65,7 @@ REC_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-use_wallclock_as_t
             # 조각 mp4 — 전원이 끊겨도 쓴 데까지 재생된다
             '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4']
 # 실시간 화질 단계 (2026-11-08) — 망이 밀리면 내리고 여유가 생기면 올린다. (폭, 높이, mjpeg -q:v, 몇 장에 한 장)
-LIVE_LEVELS = [(LIVE_W, LIVE_H, LIVE_Q, LIVE_EVERY),   # 10 fps
+LIVE_LEVELS = [(LIVE_W, LIVE_H, LIVE_Q, LIVE_EVERY),   # 15 fps
                (640, 360, 9, 3),                       # 10 fps
                (640, 360, 14, 4),                      # 7.5 fps
                (480, 270, 16, 6),                      # 5 fps

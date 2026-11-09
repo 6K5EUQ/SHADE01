@@ -14,7 +14,7 @@ LTE 링크·카메라 녹화·로그 미리 받기·웹 중계를 하고, ku·gr
 | FC 연결 | 메인 **GPS2 UART** — Pi 8(TX)→GPS2 3, Pi 10(RX)←GPS2 2, Pi 6 GND→GPS2 6. `/dev/ttyAMA0` **921600**. 서브 USB(`/dev/ttyACM0`) |
 | FC 브리지 | `shade-bridge` (system 서비스, [`shade-bridge.service`](shade-bridge.service)) — UART 메인, 5초 끊기면 USB, 30초마다 메인 복귀 확인. UDP `127.0.0.1:14550`(상행) → `127.0.0.1:14551`(읽기 전용) |
 | 상태 기록 | [`ups-log`](ups-log.py) (system 서비스) — 1초마다 UPS 전압·잔량·외부 전원(GPIO6)·CPU 온도/사용률·RAM → `/var/log/shade-ups/YYYY-MM-DD.csv`, 지난 날은 gz, 7일 뒤 삭제. 잔량은 칩 추정이 틀어질 때가 있어 판단은 전압으로 |
-| 카메라 | [`shadex-cam`](cam/shadex_cam.py) (user 서비스) — IMX219. **시동 중 720p 30fps H.264 녹화** → `~/shade-cam/rec/YYYYMMDD_HHMMSS.mp4` (조각 mp4, 약 1코어). 앱 캠 버튼을 누른 동안만 1280×720 10fps MJPEG (망이 밀리면 자동으로 낮춤) 를 Pi5 백엔드 `/api/cam/live` 로 낸다 — 시동 꺼진 채로 보면 송출만. 링크가 끊겨 시동 상태를 모르면 10분 더 녹화. **30일 뒤 자동 삭제.** 실시간은 한 번에 한 PC(먼저 켠 쪽)만, 앱이 사라지면 5초 안에 끊는다. 예전 폰용 `shade-cam`(`~/SHADE_APP/cam`)은 카메라를 같이 못 잡아 껐다 (2026-11-08) |
+| 카메라 | [`shadex-cam`](cam/shadex_cam.py) (user 서비스) — IMX219. **시동 중 720p 30fps H.264 녹화** → `~/shade-cam/rec/YYYYMMDD_HHMMSS.mp4` (조각 mp4, 약 1코어). 앱 캠 버튼을 누른 동안만 1280×720 15fps MJPEG (망이 밀리면 자동으로 낮춤) 를 Pi5 백엔드 `/api/cam/live` 로 낸다 — 시동 꺼진 채로 보면 송출만. 링크가 끊겨 시동 상태를 모르면 10분 더 녹화. **30일 뒤 자동 삭제.** 실시간은 한 번에 한 PC(먼저 켠 쪽)만, 앱이 사라지면 5초 안에 끊는다. 예전 폰용 `shade-cam`(`~/SHADE_APP/cam`)은 카메라를 같이 못 잡아 껐다 (2026-11-08) |
 | Python | `~/shade-venv` (pymavlink·pyserial) |
 | 저장소 | `~/SHADE01` — rim3 에서 `git push ssh://shade01@100.113.82.108/home/shade01/SHADE01 main` |
 
