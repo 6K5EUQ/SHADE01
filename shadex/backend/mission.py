@@ -41,6 +41,9 @@ NAME_RE = re.compile(r'[^\W_][\w.-]{0,63}')
 NUM_RE = re.compile(r'^(\d+)-')
 # 미션 세팅의 FC 값 — 이름: (최소, 최대). 둘 다 float. 순항 속도 상한은 MPC_XY_VEL_MAX(8) 이다.
 FC_PARAMS = {'RTL_RETURN_ALT': (5.0, 120.0), 'MPC_XY_CRUISE': (1.0, 8.0)}
+PITOT_PARAM = 'SENS_DPRES_OFF'
+PITOT_START_S = 8.0                  # 보정 시작 응답을 기다리는 시간
+PITOT_TIMEOUT = 90.0                 # FC 쪽 제한(측정 30초 + 불기 약 30초)보다 넉넉히
 DEF_ALT_KEY = 'shadexDefaultAlt'     # .plan mission 안 — 편집기에서 새 지점의 고도
 
 
@@ -168,6 +171,7 @@ class MissionService:
         self.yaw_unspecified = yaw_unspecified
         self._op = threading.Lock()   # FC 와 미션을 주고받는 일은 한 번에 하나
         self.publish = publish        # publish_fc_mission — 읽기·올리기 결과를 트래커에 알린다
+        self._pitot = {'state': 'idle'}
 
     @property
     def missions_dir(self):
@@ -481,6 +485,111 @@ class MissionService:
         res = {'ok': True, 'values': back, 'changed': sorted(changed), 'readback_ok': same}
         res.update(self._params_record(changed, same))
         return 200, res
+
+    # ── 피토 보정 ── FC 표준 절차(MAV_CMD_PREFLIGHT_CALIBRATION param6=2). 🔴 FC 값을 바꾼다.
+    #    FC 는 실패·불기 시간 초과면 SENS_DPRES_OFF 를 0 으로 지운다 — 이전 값으로 되돌린다.
+    def pitot_state(self):
+        return 200, dict(self._pitot)
+
+    def pitot_start(self):
+        if not self._op.acquire(blocking=False):
+            return 409, {'ok': False, 'error': 'busy'}
+        self._pitot = {'state': 'start'}
+        threading.Thread(target=self._pitot_run, daemon=True).start()
+        return 200, dict(self._pitot)
+
+    def _pitot_run(self):
+        st = self._pitot
+        try:
+            m, hb = self._open()
+            try:
+                self._pitot_do(m, hb, st)
+            finally:
+                m.close()
+        except Exception as e:
+            st.update(state='failed', error=str(e) or 'error')
+        finally:
+            self._op.release()
+
+    def _pitot_do(self, m, hb, st):
+        if ml.is_armed(hb):
+            st.update(state='failed', error='armed', restored=True)
+            return
+        prev = ml.read_param(m, PITOT_PARAM, self.item_timeout, self.retries)
+        last = ml.last_fc_heartbeat(m)
+        if last is not None and ml.is_armed(last):
+            st.update(state='failed', error='armed', restored=True)
+            return
+        st['prev'] = prev
+        m.mav.command_long_send(m.target_system, m.target_component, ml.MAV.MAV_CMD_PREFLIGHT_CALIBRATION, 0,
+                                0, 0, 0, 0, 0, 2, 0)
+        t0, started, end = time.monotonic(), False, None
+        while end is None:
+            now = time.monotonic() - t0
+            if now > (PITOT_TIMEOUT if started else PITOT_START_S):
+                end = 'timeout'
+                break
+            msg = ml._recv(m, ['STATUSTEXT', 'SCALED_PRESSURE', 'COMMAND_ACK'], 0.3)
+            if msg is None:
+                continue
+            t = msg.get_type()
+            if t == 'SCALED_PRESSURE':
+                if msg.temperature_press_diff:
+                    st['temp'] = round(msg.temperature_press_diff / 100, 1)
+            elif t == 'COMMAND_ACK':
+                if (msg.command == ml.MAV.MAV_CMD_PREFLIGHT_CALIBRATION and not started
+                        and msg.result not in (ml.MAV.MAV_RESULT_ACCEPTED, ml.MAV.MAV_RESULT_IN_PROGRESS)):
+                    end = 'denied'
+            else:
+                end, started = self._pitot_text(str(msg.text), st, started)
+        if end == 'done':
+            time.sleep(0.5)                  # FC 가 값을 쓰고 저장할 틈
+            new = ml.read_param(m, PITOT_PARAM, self.item_timeout, self.retries)
+            st.update(state='done', new=new)
+            self._pitot_record(prev, new, st.get('temp'))
+            return
+        restored = not started or self._pitot_restore(m, prev)
+        st.update(state='failed', error=end, restored=restored)
+
+    @staticmethod
+    def _pitot_text(text, st, started):
+        """STATUSTEXT 한 줄 → (끝난 이유 또는 None, 시작됐나). 문구는 PX4 airspeed_calibration.cpp."""
+        if 'calibration started' in text:
+            st['state'] = 'measure'
+            return None, True
+        if 'calibration done' in text:
+            return 'done', started
+        if 'calibration failed' in text or 'calibration cancelled' in text:
+            return 'failed', started
+        if 'Blow into front' in text:
+            st['state'] = 'blow'
+        p = re.search(r'progress <(\d+)>', text)
+        if p:
+            st['progress'] = int(p.group(1))
+        p = re.search(r'got (-?\d+)', text)
+        if p:
+            st['pressure'] = int(p.group(1))
+        return None, started
+
+    def _pitot_restore(self, m, prev):
+        try:
+            cur = ml.read_param(m, PITOT_PARAM, self.item_timeout, self.retries)
+            if abs(cur - prev) > 1e-4:
+                ml.set_param(m, PITOT_PARAM, prev, self.item_timeout, self.retries)
+                ml.save_params(m, self.item_timeout, self.retries)
+            return abs(ml.read_param(m, PITOT_PARAM, self.item_timeout, self.retries) - prev) <= 1e-4
+        except ml.MissionError:
+            return False
+
+    def _pitot_record(self, prev, new, temp):
+        """FC_CHANGELOG 에 한 줄 — 커밋·푸시는 안 한다 (사용자 결정, 2026-11-09)."""
+        fmt = lambda v: ('%.4f' % v).rstrip('0').rstrip('.')
+        try:
+            insert_changelog_row(self.repo / 'FC_CHANGELOG.md', '| %s | `%s` | %s (SHADEX) | `%s` | `%s` → **`%s`** | 피토 보정%s |' % (
+                datetime.now(KST).strftime('%Y-%m-%d %H:%M'), self.hostname, self.link_kind(), PITOT_PARAM,
+                fmt(prev), fmt(new), ', 센서 %.1f °C' % temp if temp is not None else ''))
+        except (OSError, RuntimeError) as e:
+            self._pitot['log_error'] = str(e)
 
     def _params_record(self, changed, same):
         fmt = lambda v: ('%.2f' % v).rstrip('0').rstrip('.')

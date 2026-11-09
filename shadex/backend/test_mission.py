@@ -717,3 +717,84 @@ def test_commit_only_own_paths(repo, fc, tmp_path):
     assert set(git(repo, 'show', '--name-only', '--format=', 'HEAD').split()) == \
         {'FC_CHANGELOG.md', 'missions/03-own.plan'}
     assert set(git(repo, 'diff', '--cached', '--name-only').split()) == {'other.txt', 'missions/README.md'}
+
+
+class _PitotMsg:
+    def __init__(self, typ, **kw):
+        self._t = typ
+        self.__dict__.update(kw)
+
+    def get_type(self):
+        return self._t
+
+
+class _PitotM:
+    """STATUSTEXT 를 차례로 돌려주는 가짜 연결 — FC 없이 절차만 본다."""
+    target_system = target_component = 1
+
+    def __init__(self):
+        self.sent, self.closed = [], False
+        self.mav = self
+
+    def command_long_send(self, *a):
+        self.sent.append(a)
+
+    def close(self):
+        self.closed = True
+
+
+def _pitot(monkeypatch, repo, tmp_path, texts, reads, armed=False):
+    """reads: read_param 이 차례로 낼 값. 끝나면 (서비스, 연결, set_param 호출)."""
+    m, msgs, reads, sets = _PitotM(), [_PitotMsg('STATUSTEXT', text=t) for t in texts], list(reads), []
+    svc_ = M.MissionService(repo=repo, mav='link', backup_dir=tmp_path / 'b', tracker='http://127.0.0.1:9',
+                            hostname='testhost', item_timeout=0.1, retries=0)
+    monkeypatch.setattr(svc_, '_open', lambda: (m, object()))
+    monkeypatch.setattr(M.ml, 'is_armed', lambda hb: armed)
+    monkeypatch.setattr(M.ml, 'last_fc_heartbeat', lambda m: None)
+    monkeypatch.setattr(M.ml, 'read_param', lambda *a: reads.pop(0))
+    monkeypatch.setattr(M.ml, 'set_param', lambda m, n, v, *a: sets.append((n, v)) or v)
+    monkeypatch.setattr(M.ml, 'save_params', lambda *a: sets.append('save'))
+    monkeypatch.setattr(M.ml, '_recv', lambda *a: msgs.pop(0) if msgs else None)
+    monkeypatch.setattr(M, 'PITOT_START_S', 0.3)
+    monkeypatch.setattr(M, 'PITOT_TIMEOUT', 0.5)
+    assert svc_.pitot_start()[0] == 200
+    t0 = time.time()
+    while svc_.pitot_state()[1]['state'] not in ('done', 'failed') and time.time() - t0 < 5:
+        time.sleep(0.02)
+    assert svc_._op.acquire(timeout=2)
+    svc_._op.release()
+    return svc_, m, sets
+
+
+def test_pitot_done_records_without_commit(repo, tmp_path, monkeypatch):
+    log0 = subprocess.run(['git', 'log', '--oneline'], cwd=repo, capture_output=True, text=True).stdout
+    s, m, sets = _pitot(monkeypatch, repo, tmp_path, ['[cal] calibration started: 2 airspeed', '[cal] progress <40>',
+                                                     '[cal] Blow into front of pitot without touching',
+                                                     '[cal] Create air pressure! (got 23, wanted: 50 Pa)',
+                                                     '[cal] calibration done: airspeed'], [-3.0643, -1.92])
+    st = s.pitot_state()[1]
+    assert (st['state'], st['prev'], st['new'], st['progress'], st['pressure']) == ('done', -3.0643, -1.92, 40, 23)
+    assert m.sent[0][2] == 241 and m.sent[0][9] == 2 and m.closed and not sets      # param6=2, 되돌리지 않는다
+    text = (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+    assert '`SENS_DPRES_OFF` | `-3.0643` → **`-1.92`** | 피토 보정' in text
+    assert subprocess.run(['git', 'log', '--oneline'], cwd=repo, capture_output=True, text=True).stdout == log0
+
+
+def test_pitot_failure_restores(repo, tmp_path, monkeypatch):
+    before = (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8')
+    s, m, sets = _pitot(monkeypatch, repo, tmp_path, ['[cal] calibration started: 2 airspeed',
+                                                     '[cal] calibration failed: airspeed'], [-3.0643, 0.0, -3.0643])
+    st = s.pitot_state()[1]
+    assert (st['state'], st['restored'], sets) == ('failed', True, [('SENS_DPRES_OFF', -3.0643), 'save'])
+    assert (repo / 'FC_CHANGELOG.md').read_text(encoding='utf-8') == before
+
+
+def test_pitot_no_response_touches_nothing(repo, tmp_path, monkeypatch):
+    s, m, sets = _pitot(monkeypatch, repo, tmp_path, [], [-3.0643])
+    assert (s.pitot_state()[1]['state'], s.pitot_state()[1]['restored'], sets) == ('failed', True, [])
+
+
+def test_pitot_refused_when_armed(repo, tmp_path, monkeypatch):
+    s, m, sets = _pitot(monkeypatch, repo, tmp_path, [], [], armed=True)
+    assert (s.pitot_state()[1]['error'], m.sent, sets) == ('armed', [], [])
+

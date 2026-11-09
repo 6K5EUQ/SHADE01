@@ -1101,6 +1101,8 @@ def make_handler(ctx, peer=False):
                 return self._send(*ctx.mission.get_mission())
             if p == '/api/mission/params':
                 return self._send(*ctx.mission.get_params())
+            if p == '/api/pitot':
+                return self._send(*ctx.mission.pitot_state())
             if p == '/api/missions':
                 return self._send(*ctx.mission.list_missions())
             if p.startswith('/api/missions/'):
@@ -1161,6 +1163,9 @@ def make_handler(ctx, peer=False):
             if u.path == '/api/preflight/stream':
                 self._body()
                 return self._preflight(u.query)
+            if u.path == '/api/pitot':
+                self._body()
+                return self._send(*ctx.mission.pitot_start())
             if u.path in ('/api/mission/params', '/api/missions/delete', '/api/missions/rename'):
                 d = self._json()
                 if not isinstance(d, dict):
@@ -1218,7 +1223,7 @@ def make_handler(ctx, peer=False):
 
 LOCAL_NAMES = ('127.0.0.1', 'localhost', '[::1]')
 # FC 와 미션·파라미터를 주고받는 길 — SHADEX_FC_CONTROL=0 이면 거부한다 (저장된 .plan 목록·읽기는 된다)
-FC_ROUTES = ('/api/mission', '/api/mission/params', '/api/mission/upload')
+FC_ROUTES = ('/api/mission', '/api/mission/params', '/api/mission/upload', '/api/pitot')
 ACTION_GETS = ('/api/reset', '/api/link', '/api/cam/live')
 NONCE = os.environ.get('SHADEX_NONCE', '')   # 앱이 띄운 자식인지 — /api/role 이 돌려준다
 

@@ -1100,6 +1100,7 @@ const dist = (m) => m == null ? ['—', ''] : m >= 1000 ? [(m / 1000).toFixed(2)
 const TILES = {
   // 점검 — 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
   pf: (d) => [
+    ['air', '대기속도', num(d.airspeed, 1), 'm/s'],
     ['sat', '위성', num(d.sats), '기', lvl(d.sats, 8, 5)],
     ['pin', '위치 오차', num(d.eph, 1), 'm', lvl(d.eph, 3, 6, false)],
     ['hdg', '헤딩', num(d.hdg), '°'],
@@ -1350,9 +1351,27 @@ function wifiRows() {
   if (!APP || !pfWifi) return '';
   return [['dongle', '동글 와이파이'], ['pi', 'Pi5 와이파이']].map(([k, name]) => {
     if (wifiOk(k)) return `<li class="ok"><div class="wf"><span>${name}</span><b>GO</b></div></li>`;
-    return `<li class="blk"><div class="wf"><span>${name}</span>` + (pfWifi[k] && pfWifi.usb
-      ? `<span class="r"><b>NO GO</b><button class="wfoff" data-wf="${k}">끄기</button></span>` : '<b>NO GO</b>') + '</div></li>';
+    return `<li class="blk"><div class="wf"><span>${name}</span>` + (wfBusy[k] ? '<span class="r"><i class="wfspin"></i><b>NO GO</b></span>' : pfWifi[k] && pfWifi.usb
+      ? `<span class="r"><button class="wfoff" data-wf="${k}">OFF</button><b>NO GO</b></span>` : '<b>NO GO</b>') + '</div></li>';
   }).join('');
+}
+// 끄기 명령 직후엔 아직 켜져 있을 수 있다 — 꺼질 때까지 1초마다 다시 읽는다 (최대 20초)
+const wfBusy = {};
+async function wifiOff(k) {
+  wfBusy[k] = true;
+  renderPf();
+  try {
+    let r = await misApi('/api/wifi', { off: k });
+    if (r.status === 200) {
+      pfWifi = r.j;
+      for (let i = 0; i < 20 && !wifiOk(k); i++) {
+        await new Promise((ok) => setTimeout(ok, 1000));
+        try { r = await misApi('/api/wifi'); if (r.status === 200) pfWifi = r.j; } catch { /* 다음 주기 */ }
+      }
+    }
+  } catch { /* 아래에서 OFF 로 되돌린다 */ }
+  delete wfBusy[k];
+  if (tab === 'pf') renderPf();
 }
 function renderPf() {
   const box = $('info');
@@ -1385,13 +1404,7 @@ function renderPf() {
 }
 $('info').addEventListener('click', async (e) => {
   const w = e.target.closest('[data-wf]');
-  if (w) {
-    w.disabled = true;
-    const r = await misApi('/api/wifi', { off: w.dataset.wf });
-    if (r.status === 200) pfWifi = r.j; else { pfWifi = { ...pfWifi }; w.disabled = false; w.classList.add('bad'); }
-    renderPf();
-    return;
-  }
+  if (w) { wifiOff(w.dataset.wf); return; }
   const g = e.target.closest('[data-g]');
   if (!g || !pf.res[g.dataset.g]) return;
   pf.open = pf.open === g.dataset.g ? null : g.dataset.g;
@@ -2399,10 +2412,68 @@ async function camRun() {
   CAM.retry = setTimeout(camRun, 3000);
 }
 
+// 피토 보정 — rim3 앱의 점검 탭. 시작하면 FC 표준 절차가 돌고 상태만 읽는다
+const PT = { step: 'idle', s: null, timer: 0 };
+const ptFmt = (v) => v == null ? '—' : `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)} Pa`;
+const ptRow = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+function pitotRender() {
+  const el = $('pitot');
+  const show = tab === 'pf' && !REMOTE && (PT.step !== 'idle' || (S.live && !D().armed && !pb.on));
+  el.hidden = !show;
+  if (!show) return;
+  const s = PT.s || {}, st = PT.step === 'run' ? s.state : PT.step;
+  const box = (m, body = '', cls = '') => `<div class="t">Pitot Cal</div><div class="m ${cls}">${m}</div>${body}`;
+  const bar = (p) => `<div class="pb"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></div>`;
+  let h, card = true;
+  if (st === 'idle') { h = '<button data-p="open">Pitot Cal</button>'; card = false; }
+  else if (st === 'cover') h = box('Cover pitot', '<div class="g"><button data-p="go">Start</button><button class="sub" data-p="close">Cancel</button></div>');
+  else if (st === 'blow') h = box('Blow into inlet', ptRow('Pressure', `${s.pressure ?? 0} / 50 Pa`) + bar((s.pressure ?? 0) * 2));
+  else if (st === 'done') h = box('Done', ptRow('Previous', ptFmt(s.prev)) + ptRow('New', ptFmt(s.new)) + (s.temp != null ? ptRow('Sensor', `${s.temp.toFixed(1)} °C`) : '') + '<button data-p="close">Close</button>', 'ok');
+  else if (st === 'failed') h = box(s.restored === false ? 'Failed · Not restored' : 'Failed · Restored', (s.prev != null ? ptRow('Value', ptFmt(s.prev)) : '') + '<button data-p="close">Close</button>', 'bad');
+  else h = box('Measuring', bar((s.progress ?? 0) / 0.8));
+  el.classList.toggle('card', card);
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }
+}
+async function pitotPoll() {
+  try { const r = await misApi('/api/pitot'); if (r.status === 200) PT.s = r.j; } catch { /* 다음 주기 */ }
+  if (PT.step !== 'run') return;
+  if (PT.s?.state === 'done' || PT.s?.state === 'failed') { clearInterval(PT.timer); PT.timer = 0; }
+  pitotRender();
+}
+async function pitotStart() {
+  PT.s = { state: 'start' }; PT.step = 'run'; pitotRender();
+  let r = null;
+  try { r = await misApi('/api/pitot', {}); } catch { /* 아래에서 실패로 */ }
+  if (r?.status !== 200) { PT.s = { state: 'failed', error: r?.j.error }; pitotRender(); return; }
+  clearInterval(PT.timer);
+  PT.timer = setInterval(pitotPoll, 300);
+}
+function pitotInit() {
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="pitot" hidden></div>');
+  $('pitot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-p]')?.dataset.p;
+    if (a === 'open') PT.step = 'cover';
+    else if (a === 'close') { PT.step = 'idle'; PT.s = null; }
+    else if (a === 'go') return pitotStart();
+    else return;
+    pitotRender();
+  });
+}
+
 function appInit() {
   const st = document.createElement('style');
   st.textContent = `
 #pushSt[hidden] { display: none; }
+#pitot { position: absolute; top: 100px; right: 18px; width: 230px; z-index: 3; font-size: 13px; color: var(--ink); }
+#pitot[hidden] { display: none; }
+#pitot.card { background: #f4f4f6ee; border-radius: 12px; padding: 14px 16px; box-shadow: 0 2px 10px #0002; }
+#pitot button { display: block; width: 100%; background: #fff; border: 0; border-radius: 10px; padding: 10px; font: inherit; font-size: 14px; font-weight: 700; color: var(--ink); cursor: pointer; box-shadow: 0 1px 4px #0002; }
+#pitot .kv + button { margin-top: 8px; }
+#pitot .t { font-weight: 700; color: var(--dim); margin-bottom: 6px; }
+#pitot .m { font-size: 20px; font-weight: 800; } #pitot .m.ok { color: var(--ok); } #pitot .m.bad { color: var(--bad); }
+#pitot .g { display: flex; gap: 8px; margin-top: 10px; } #pitot .g .sub { color: var(--dim); }
+#pitot .kv { display: flex; justify-content: space-between; padding: 4px 0; } #pitot .kv b { font-weight: 700; font-variant-numeric: tabular-nums; }
+#pitot .pb { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; } #pitot .pb i { display: block; height: 100%; background: var(--acc); }
 #shareSt, #camSt { cursor: pointer; }
 #camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
 #camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
@@ -2497,6 +2568,7 @@ function appInit() {
   document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b id="lostT">LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="LTE">LTE<span></span></a><a data-m="ELRS">ELRS<span></span></a></div>');
+  pitotInit();
   $('linkSt').insertAdjacentHTML('afterbegin', '<span id="linkBars"></span>');
   $('linkSt').addEventListener('click', async (e) => {
     const a = e.target.closest('#linkMenu a');
@@ -2883,6 +2955,7 @@ function appRender() {
   txt('lostT', lost);
   $('lost').hidden = !lost;
   camShow();
+  pitotRender();
   $('linkSt').classList.toggle('off', !LINK.active);
   // 살아 있는 링크마다 이름 + 막대 5칸 (2칸 주황, 1칸 빨강)
   html('linkBars', (APP_ST.links || []).map((l) =>
