@@ -2201,6 +2201,9 @@ function camInit() {
   new ResizeObserver(camPlace).observe(el.parentElement);
   $('camSt').addEventListener('click', () => camSet(!CAM.on));
   el.querySelector('video').muted = true;
+  const im = el.querySelector('img');   // 못 그린 장은 깨진 그림 표시 대신 검게
+  im.addEventListener('error', () => { im.style.visibility = 'hidden'; });
+  im.addEventListener('load', () => { im.style.visibility = ''; });
 }
 // 무대 안, 상단 줄·탭 아래에 둔다. 기본은 오른쪽 아래(하단 칸 위). 16:9 유지
 function camPlace() {
