@@ -1274,13 +1274,13 @@ let globe = null, globeLoading = null;
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=9')
+  globeLoading = import('/cockpit-globe.js?v=10')
     .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
 // [globe] 항적·미션 — 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 보낸다(뷰 재진입·모듈 준비 직후).
 // 기체·자세는 기체 화면 그대로라 보낼 것이 없다. 재생 중 항적은 꼬리 궤적(trailStep)이 그린다.
-let gRtlSig = '', gTrkN = 0, gTrkReset = false, gMisSig = '', gForce = false, gTrk0 = null, gTrkL = null, gTrkH = NaN;
+let gCur = null, gRtlSig = '', gTrkN = 0, gTrkReset = false, gMisSig = '', gForce = false, gTrk0 = null, gTrkL = null, gTrkH = NaN;
 function globeFeed() {
   if (!globe || viewMode !== 'geo3d') return;
   const force = gForce; gForce = false;
@@ -1298,12 +1298,14 @@ function globeFeed() {
     gTrkN = n; gTrk0 = track[0]; gTrkL = track[n - 1]; gTrkH = homeAmsl; gTrkReset = false;
   }
   // 재생 중에는 지금 FC·미션 탭의 것이 아니라 그 비행의 미션·RTL
-  const mv = (pb.on ? (pb.fl?.mission || []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2], cmd: m[3], alt: m[4], frame: m[5] })) : misView()).filter(misPos);
+  const mv = (pb.on ? (pb.fl?.mission || []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2], cmd: m[3], alt: m[4], frame: m[5] })) : misView()).map((it, i) => ({ ...it, n: i + 1 })).filter(misPos);
   const misSig = `${homeAmsl == null ? 'x' : homeAmsl.toFixed(1)}|` + mv.map((it) => `${it.seq},${it.lat},${it.lon},${it.alt},${it.cmd}`).join(';');
   if (force || misSig !== gMisSig) {
     gMisSig = misSig;
-    globe.setMission(mv.map((it) => [it.lat, it.lon, misAmsl(it, homeAmsl)]).filter((p) => p[2] != null));
+    globe.setMission(mv.map((it) => { const h = misAmsl(it, homeAmsl); return [it.lat, it.lon, h, it.seq, it.cmd, it.n, h == null || homeAmsl == null ? null : Math.round(h - homeAmsl)]; }).filter((p) => p[2] != null));
   }
+  const wp = D().wp_seq ?? null;
+  if (force || wp !== gCur) { gCur = wp; globe.setCur(wp); }
   const rt = pb.on && homeAmsl != null ? pb.fl?.rtl || [] : [];
   const rtSig = `${homeAmsl == null ? 'x' : homeAmsl.toFixed(1)}|${JSON.stringify(rt)}`;
   if (force || rtSig !== gRtlSig) { gRtlSig = rtSig; globe.setRtl(rt.map((g) => g.map((p) => [p[0], p[1], homeAmsl + p[2]]))); }

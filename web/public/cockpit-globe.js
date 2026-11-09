@@ -116,22 +116,214 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     bG.matrix.multiplyMatrices(toWorld, enu.invert());
     bG.matrixWorldNeedsUpdate = true;
     trkWrite(0);
-    if (misPts) setMission(misPts);
-    if (rtlSegs) setRtl(rtlSegs);
+    draw();
   }
 
   // 항적·미션 — 해발 점 [lat, lon, h]
   const trkLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8fb0ff }));
   trkLine.frustumCulled = false; root.add(trkLine);
-  const misLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcf4d }));
-  const misDots = new THREE.Points(misLine.geometry, new THREE.PointsMaterial({ color: 0xffcf4d, size: 7, sizeAttenuation: false }));
-  misLine.frustumCulled = misDots.frustumCulled = false; root.add(misLine, misDots);
-  let misPts = null;
-  // 로그 재생의 RTL 경로 — 구간이 여럿일 수 있어 선분으로
-  const rtlLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff7a59 }));
-  const rtlDots = new THREE.Points(rtlLine.geometry, new THREE.PointsMaterial({ color: 0xff7a59, size: 7, sizeAttenuation: false }));
-  rtlLine.frustumCulled = rtlDots.frustumCulled = false; root.add(rtlLine, rtlDots);
-  let rtlSegs = null;
+  // 미션·RTL — 경로는 화면 픽셀 두께의 띠, 번호 표지는 화면 크기 일정. 건물에 가린 구간은 점선으로 비쳐 보인다
+  // 색·표지는 앱과 같다 — --acc·--warn·--ink2, 2D 지도 표지(.mk)
+  const ACC = 0x3e6ae1, ACC_DONE = 0xa7b9ef, WARN = 0xd99a06, INK2 = '#383838';
+  const FONT = '"Inter", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+  const rgb = (c) => [c >> 16, c >> 8 & 255, c & 255].map((x) => x / 255);
+  const lineU = { res: { value: new THREE.Vector2(1, 1) }, pr: { value: 1 } };
+  const lineMat = (hidden) => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, depthFunc: hidden ? THREE.GreaterDepth : THREE.LessEqualDepth,
+    uniforms: { ...lineU, hidden: { value: hidden ? 1 : 0 } },
+    vertexShader: `
+      attribute vec3 b; attribute vec2 e, o, f; attribute vec4 c;
+      uniform vec2 res; uniform float pr;
+      varying vec2 pA, pB, vf; varying vec4 vc;
+      void main() {
+        mat4 m = projectionMatrix * modelViewMatrix;
+        vec4 A = m * vec4(position, 1.), B = m * vec4(b, 1.);
+        if (A.w < .06 && B.w < .06) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        if (A.w < .06) A = mix(A, B, (.06 - A.w) / (B.w - A.w));
+        else if (B.w < .06) B = mix(B, A, (.06 - B.w) / (A.w - B.w));
+        B.xy += o * 2. / res * B.w;
+        pA = (A.xy / A.w * .5 + .5) * res; pB = (B.xy / B.w * .5 + .5) * res;
+        vec2 d = pB - pA; float L = length(d); d = L > .001 ? d / L : vec2(1., 0.);
+        float h = (f.x > 0. ? 11. : c.a + 2.5) * pr;
+        vec4 P = e.x < .5 ? A : B;
+        P.xy += (d * (e.x * 2. - 1.) + vec2(-d.y, d.x) * e.y) * h * 2. / res * P.w;
+        gl_Position = P; vc = c; vf = f;
+      }`,
+    fragmentShader: `
+      uniform float pr, hidden;
+      varying vec2 pA, pB, vf; varying vec4 vc;
+      void main() {
+        vec2 ab = pB - pA, p = gl_FragCoord.xy - pA; float L = length(ab); vec2 d = L > .001 ? ab / L : vec2(1., 0.);
+        float t = dot(p, d), v = dot(p, vec2(-d.y, d.x)), q = length(vec2(t - clamp(t, 0., L), v)), hw = vc.a * pr, cs = 1.5 * pr;
+        if (hidden < .5 && vf.y > 0. && mod(t, vf.y * 2. * pr) > vf.y * pr) q = hw + cs + 2.;   // RTL 은 끊어 그린다
+        float a = 1. - smoothstep(hw + cs - .7, hw + cs + .7, q);
+        vec3 col = mix(vc.rgb, vec3(1.), smoothstep(hw - .7, hw + .7, q));
+        bool head = false;
+        if (vf.x > 0. && L > 40. * pr && t > 0. && t < L) {   // 진행 방향
+          float n = max(1., floor(L / (96. * pr))), w = L / n, u = (fract(t / w) - .5) * w;
+          float s = max(-(u + 5. * pr), abs(v) - (7. * pr - u) * .62);
+          col = mix(vec3(1.), col, smoothstep(cs - .7, cs + .7, s));
+          col = mix(vc.rgb, col, smoothstep(-.7, .7, s));
+          a = max(a, 1. - smoothstep(cs - .7, cs + .7, s));
+          head = s < cs;
+        }
+        if (hidden > .5) { if (!head && mod(t, 12. * pr) > 6. * pr) discard; a *= .7; }
+        if (a < .01) discard;
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  const matSeen = lineMat(false), matHid = lineMat(true);
+  function ribbon(list, order) {
+    const P = [], B = [], E = [], C = [], F = [], O = [], I = [];
+    list.forEach(({ a, b, w, c, arrow = 0, dash = 0 }, i) => {
+      for (const [x, y] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+        P.push(a.x, a.y, a.z); B.push(b.x, b.y, b.z); E.push(x, y); F.push(arrow, dash); O.push(0, 0); C.push(...rgb(c), w);
+      }
+      const k = i * 4; I.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    for (const [n, v, z] of [['b', B, 3], ['e', E, 2], ['f', F, 2], ['c', C, 4], ['o', O, 2]]) g.setAttribute(n, new THREE.Float32BufferAttribute(v, z));
+    g.setIndex(I);
+    for (const mat of [matHid, matSeen]) { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = order; ov.add(m); }
+    return g;
+  }
+  const tex = (w, h, paint) => {
+    const c = document.createElement('canvas'); c.width = w * 3; c.height = h * 3;
+    const g = c.getContext('2d'); g.scale(3, 3); g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    paint(g);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const css = (c) => `#${c.toString(16).padStart(6, '0')}`;
+  // 2D 지도 표지와 같은 원 — 흰 바탕·강조색 테두리, 수행 중이면 강조색 바탕. 아래 글자도 같은 모양
+  const markTex = (n, label, cur) => tex(44, label == null ? 44 : 56, (g) => {
+    g.beginPath(); g.arc(22, 22, 12, 0, Math.PI * 2);
+    if (cur) { g.strokeStyle = 'rgba(62,106,225,.3)'; g.lineWidth = 10; g.stroke(); }
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = cur ? css(ACC) : '#fff'; g.fill();
+    g.strokeStyle = css(ACC); g.lineWidth = 2; g.stroke();
+    g.fillStyle = cur ? '#fff' : INK2; g.font = `700 13px ${FONT}`; g.fillText(n, 22, 22.5);
+    if (label != null) {
+      g.font = `600 11px ${FONT}`;
+      const w = g.measureText(label).width + 8;
+      g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.roundRect(22 - w / 2, 38, w, 16, 4); g.fill();
+      g.fillStyle = INK2; g.fillText(label, 22, 46.5);
+    }
+  });
+  const rtlTex = () => tex(44, 26, (g) => {
+    g.beginPath(); g.roundRect(4, 3, 36, 20, 10);
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = '#fff'; g.fill();
+    g.strokeStyle = css(WARN); g.lineWidth = 2; g.stroke();
+    g.fillStyle = INK2; g.font = `700 11px ${FONT}`; g.fillText('RTL', 22, 13.5);
+  });
+  const ringTex = (c) => tex(64, 64, (g) => {
+    g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2);
+    g.strokeStyle = '#fff'; g.lineWidth = 10; g.stroke();
+    g.strokeStyle = css(c); g.lineWidth = 5; g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 5.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = css(c); g.beginPath(); g.arc(32, 32, 3.5, 0, Math.PI * 2); g.fill();
+  });
+  const ringAcc = ringTex(ACC), ringWarn = ringTex(WARN);
+  const ringGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const ov = new THREE.Group(); root.add(ov);
+  const stamp = new THREE.Object3D(); ov.add(stamp);   // 콕핏 화면 비교가 보는 값 — 표시가 바뀌면 올린다
+  let misPts = null, rtlSegs = null, curSeq = null, marks = [], rings = [], leaders = null, texs = [];
+  const isUp = (c) => c === 22 || c === 84, isDown = (c) => c === 21 || c === 85;
+
+  function draw() {
+    if (!base) return;
+    for (const o of [...ov.children]) {
+      if (o === stamp) continue;
+      ov.remove(o);
+      if (o.isSprite || o.geometry === ringGeo) o.material.dispose(); else o.geometry.dispose();
+    }
+    for (const t of texs) t.dispose();
+    texs = []; marks = []; rings = []; stamp.position.x++;
+    const at = (lat, lon, h) => local(lat, lon, h, new THREE.Vector3());
+    const gnd = (lat, lon, h) => { const g = demAt(lat, lon), v = at(lat, lon, g == null ? h : g); v.y += FLOOR; return v; };
+    const mark = (p, t, w, h, cy, r, order) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthTest: false, transparent: true, toneMapped: false }));
+      s.position.copy(p); s.renderOrder = order; s.frustumCulled = false; ov.add(s); texs.push(t);
+      marks.push({ p, s, w, h, cy: 1 - cy / h, r, ox: 0, oy: 0 });
+    };
+    const ring = (p, map = ringAcc) => {
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false }));
+      m.position.copy(p); m.renderOrder = 3; m.frustumCulled = false; ov.add(m); rings.push(m);
+    };
+    const route = [], stems = [];
+    let prev = null;
+    for (const [lat, lon, h, seq, cmd, n, alt] of misPts || []) {
+      const cur = seq === curSeq, done = curSeq != null && seq < curSeq, g = gnd(lat, lon, h), top = at(lat, lon, h), z = cur ? 12 : 10;
+      const leg = (a, b) => route.push({ a, b, w: cur ? 3.5 : 2.5, c: done ? ACC_DONE : ACC, arrow: done ? 0 : 1 });
+      if (isDown(cmd)) {   // 앞 고도 그대로 와서 그 자리에서 내린다
+        if (prev) { const over = top.clone(); over.y = prev.y; leg(prev, over); leg(over, g); }
+        ring(g); mark(g, markTex(n, '착륙', cur), 44, 56, 22, 24, z);
+        prev = g;
+        continue;
+      }
+      if (prev) leg(prev, top); else if (isUp(cmd)) leg(g, top);
+      if (isUp(cmd)) { ring(g); mark(top, markTex(n, '이륙', cur), 44, 56, 22, 24, z); }
+      else {
+        stems.push({ a: top, b: g, w: 1, c: ACC }); ring(g);
+        mark(top, markTex(n, alt == null ? null : `${alt} m`, cur), 44, alt == null ? 44 : 56, 22, alt == null ? 18 : 24, z);
+      }
+      prev = top;
+    }
+    const back = [];
+    for (const seg of rtlSegs || []) {
+      if (!seg.length) continue;
+      const pts = seg.map((p) => at(p[0], p[1], p[2])), e = seg[seg.length - 1];
+      pts.slice(1).forEach((b, i) => back.push({ a: pts[i], b, w: 2.5, c: WARN, arrow: 1, dash: 9 }));
+      mark(pts[0], rtlTex(), 44, 26, 13, 20, 9);
+      ring(gnd(e[0], e[1], e[2]), ringWarn);
+    }
+    if (stems.length) ribbon(stems, 4);
+    if (back.length) ribbon(back, 5);
+    if (route.length) ribbon(route, 6);
+    leaders = marks.length ? ribbon(marks.map((m) => ({ a: m.p, b: m.p, w: 1, c: ACC })), 8) : null;
+  }
+
+  // 매 프레임 — 표지·땅 표시를 화면 크기 일정으로, 가까운 표지는 서로 밀어 겹치지 않게 (밀린 만큼 연결선)
+  const sz = new THREE.Vector2(), lv = new THREE.Vector3();
+  function layout() {
+    renderer.getDrawingBufferSize(lineU.res.value);
+    lineU.pr.value = renderer.getPixelRatio();
+    renderer.getSize(sz);
+    const k = 2 / (camera.projectionMatrix.elements[5] * sz.y);
+    for (const r of rings) {
+      lv.copy(r.position).applyMatrix4(root.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      r.scale.setScalar(Math.max(0.001, 38 * k * -lv.z));
+    }
+    const live = [];
+    for (const m of marks) {
+      lv.copy(m.p).applyMatrix4(root.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      m.ox = m.oy = 0;
+      m.s.scale.set(m.w * k, m.h * k, 1);
+      if (lv.z >= 0) continue;
+      lv.applyMatrix4(camera.projectionMatrix);
+      m.x = (lv.x + 1) * sz.x / 2; m.y = (lv.y + 1) * sz.y / 2; live.push(m);
+    }
+    for (let n = 0; n < 10; n++) for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j], min = a.r + b.r;
+      let dx = b.x + b.ox - a.x - a.ox, dy = b.y + b.oy - a.y - a.oy, d = Math.hypot(dx, dy);
+      if (d >= min) continue;
+      if (d < 0.01) { dx = 1; dy = 0; d = 1; }
+      const f = (min - d) / 2 / d;
+      a.ox -= dx * f; a.oy -= dy * f; b.ox += dx * f; b.oy += dy * f;
+    }
+    const o = leaders && leaders.attributes.o, pr = lineU.pr.value;
+    let moved = false;
+    marks.forEach((m, i) => {
+      m.s.center.set(0.5 - m.ox / m.w, m.cy - m.oy / m.h);
+      if (o && (Math.abs(o.getX(i * 4) - m.ox * pr) > 0.25 || Math.abs(o.getY(i * 4) - m.oy * pr) > 0.25)) {
+        moved = true;
+        for (let v = 0; v < 4; v++) o.setXY(i * 4 + v, m.ox * pr, m.oy * pr);
+      }
+    });
+    if (moved) o.needsUpdate = true;
+  }
   // 항적은 뒤에 붙이기만 한다 — 버퍼를 넉넉히 잡아 두고 새 점만 바꿔 쓴다. 다 차면 두 배로
   const trkPts = [], trkV = new THREE.Vector3();
   let trkA = new THREE.BufferAttribute(new Float32Array(3 * 4096), 3).setUsage(THREE.DynamicDrawUsage);
@@ -150,22 +342,14 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     if (n > from) trkA.needsUpdate = true;
     trkLine.geometry.setDrawRange(0, n);
   }
-  function fill(line, pts) {
-    const a = new Float32Array(pts.length * 3), v = new THREE.Vector3();
-    pts.forEach((p, i) => { local(p[0], p[1], p[2], v); a.set([v.x, v.y, v.z], i * 3); });
-    line.geometry.setAttribute('position', new THREE.BufferAttribute(a, 3));
-    line.geometry.setDrawRange(0, pts.length);
-  }
   function setTrack(pts) { trkPts.length = 0; trkPts.push(...pts); trkWrite(0); }
   function addTrack(pts) { const k = trkPts.length; trkPts.push(...pts); trkWrite(k); }
-  function setMission(pts) { misPts = pts; if (base) fill(misLine, pts); }
-  function setRtl(segs) {
-    rtlSegs = segs;
-    if (base) fill(rtlLine, segs.flatMap((g) => g.length > 1 ? g.slice(1).flatMap((p, i) => [g[i], p]) : [g[0], g[0]]));
-  }
+  function setMission(pts) { misPts = pts; draw(); }
+  function setRtl(segs) { rtlSegs = segs; draw(); }
+  function setCur(seq) { curSeq = seq ?? null; draw(); }
 
   return {
-    setTrack, addTrack, setMission, setRtl,
+    setTrack, addTrack, setMission, setRtl, setCur,
     showTrack(on) { trkLine.visible = on; },
     // 끌 때 — 받은 건물은 두고, 줄 서 있거나 받는·푸는 중인 것만 버린다. 켤 때는 한 번 다시 순회
     setActive(on) {
@@ -194,6 +378,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
       if (bG.visible !== show) { bG.visible = show; for (const m of layers) m.visible = show; }
       tiles.setResolutionFromRenderer(camera, renderer);
       tiles.update();
+      layout();
     },
   };
 }
