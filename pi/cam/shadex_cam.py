@@ -57,7 +57,7 @@ FILE_WRITE_TIMEOUT = 30.0   # /rec 받는 쪽이 이만큼 안 받아 가면 끊
 LIVE_WRITE_TIMEOUT = 5.0    # 시청자에게 한 장 쓰는 데 이보다 오래 걸리면(멈춘·반쯤 끊긴 연결) 끊는다
 
 CAM_ARGV = ['rpicam-vid', '-n', '-t', '0', '--codec', 'yuv420', '--width', str(W), '--height', str(H),
-            '--framerate', str(FPS), '--mode', '1640:1232:10', '-o', '-']
+            '--framerate', str(FPS), '--mode', '1640:1232:10', '--rotation', '180', '-o', '-']   # 거꾸로 달렸다
 RAW_IN = ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', f'{W}x{H}']
 REC_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-use_wallclock_as_timestamps', '1', *RAW_IN, '-i', '-',
             '-c:v', 'libx264', '-preset', 'superfast', '-crf', '23', '-g', str(FPS * 2), '-threads', '2',

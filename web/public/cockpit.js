@@ -2161,23 +2161,43 @@ function camInit() {
   try { const b = JSON.parse(localStorage.getItem(CAM_KEY)); if (b && b.w > 0) CAM.box = b; } catch { /* 없음 */ }
   const el = $('camView');
   let drag = null;
+  const pts = new Map();   // 두 손가락 — 벌리면 커지고 오므리면 작아진다 (가운데 고정)
+  const pinch = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+  const zoom = (b, w) => { w = Math.max(CAM_MIN, w); return { w, x: b.x + (b.w - w) / 2, y: b.y + (b.w - w) * 9 / 32 }; };
+  const save = () => { CAM.box = CAM.cur; try { localStorage.setItem(CAM_KEY, JSON.stringify(CAM.cur)); } catch { /* 저장 불가 */ } };
   el.addEventListener('pointerdown', (e) => {
     if (!CAM.cur) return;
-    drag = { c: e.target.tagName === 'I' ? e.target.dataset.c : '', x0: e.clientX, y0: e.clientY, b: { ...CAM.cur } };
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) drag = { p: pinch().d, b: { ...CAM.cur } };
+    else if (pts.size === 1) drag = { c: e.target.tagName === 'I' ? e.target.dataset.c : '', x0: e.clientX, y0: e.clientY, b: { ...CAM.cur } };
     el.setPointerCapture(e.pointerId); e.preventDefault();
   });
   el.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!drag || !pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0, b = drag.b;
-    if (!drag.c) CAM.box = { ...b, x: b.x + dx, y: b.y + dy };
+    if (drag.p) { if (pts.size < 2) return; CAM.box = zoom(b, b.w * pinch().d / drag.p); }
+    else if (!drag.c) CAM.box = { ...b, x: b.x + dx, y: b.y + dy };
     else {   // 네 모서리 — 잡은 모서리의 맞은편을 고정하고 폭으로 키운다 (16:9)
       const w = Math.max(CAM_MIN, b.w + (drag.c[1] === 'e' ? dx : -dx));
       CAM.box = { w, x: drag.c[1] === 'w' ? b.x + b.w - w : b.x, y: drag.c[0] === 'n' ? b.y + (b.w - w) * 9 / 16 : b.y };
     }
     camPlace();
   });
-  const end = () => { if (!drag) return; drag = null; CAM.box = CAM.cur; try { localStorage.setItem(CAM_KEY, JSON.stringify(CAM.cur)); } catch { /* 저장 불가 */ } };
+  const end = (e) => {
+    pts.delete(e.pointerId);
+    if (!drag || pts.size) return;   // 한 손가락이 남으면 다 뗄 때까지 기다린다
+    drag = null; save();
+  };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  let wt = 0;   // 터치패드 핀치 — Chromium 은 ctrl+휠로 준다
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !CAM.cur || drag) return;
+    e.preventDefault();
+    CAM.box = zoom(CAM.cur, CAM.cur.w * Math.exp(-e.deltaY / 100));
+    camPlace();
+    clearTimeout(wt); wt = setTimeout(save, 300);
+  }, { passive: false });
   new ResizeObserver(camPlace).observe(el.parentElement);
   $('camSt').addEventListener('click', () => camSet(!CAM.on));
   el.querySelector('video').muted = true;
