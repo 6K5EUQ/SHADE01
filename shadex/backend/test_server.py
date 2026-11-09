@@ -476,18 +476,18 @@ def test_link_bars():
     lte = {'ok': True, 'rtt': 180, 'rsrp': -95}
     assert S.link_bars(st, lte) == [{'kind': 'LTE', 'q': 3}, {'kind': 'ELRS', 'q': 3}]
     st['links']['USB']['up'] = True
-    assert S.link_bars(st, {'ok': True, 'rtt': 2500, 'rsrp': -70})[:2] == [{'kind': 'USB', 'q': 5}, {'kind': 'LTE', 'q': 1}]
+    assert S.link_bars(st, {'ok': True, 'rtt': 2500, 'rsrp': -70}) == [{'kind': 'USB', 'q': 5}]   # USB 면 USB 하나만
     assert S.link_bars(None, {'ok': True, 'rtt': 100, 'rsrp': None}) == [{'kind': 'LTE', 'q': 5}]   # 원격 앱
     assert S.link_bars(None, {'ok': False}) == []
     # FC 가 Pi5 에 USB 로 꽂힘 — LTE 가 살아 있을 때만 USB 표시
     pi = {'ok': True, 'rtt': 100, 'rsrp': None, 'fc_usb': True}
-    assert S.link_bars(None, pi) == [{'kind': 'USB', 'q': 5}, {'kind': 'LTE', 'q': 5}]
+    assert S.link_bars(None, pi) == [{'kind': 'USB', 'q': 5}]
     assert S.link_bars(None, dict(pi, ok=False)) == []
     assert S.link_bars(None, dict(pi, fc_usb=False)) == [{'kind': 'LTE', 'q': 5}]
     st2 = {'links': {'USB': {'up': False}, 'LTE': {'up': False}, 'ELRS': {'up': True, 'dbm': -60}}}
     assert S.link_bars(st2, pi) == [{'kind': 'ELRS', 'q': 5}]
     st2['links']['LTE']['up'] = True
-    assert [b['kind'] for b in S.link_bars(st2, pi)] == ['USB', 'LTE', 'ELRS']
+    assert [b['kind'] for b in S.link_bars(st2, pi)] == ['USB']
     assert (S.q_dbm(-60), S.q_dbm(-75), S.q_dbm(-105), S.q_dbm(None)) == (5, 4, 1, None)
 
 

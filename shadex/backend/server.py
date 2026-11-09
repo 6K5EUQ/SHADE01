@@ -284,7 +284,8 @@ def fc_usb_present(pattern='/dev/serial/by-id/usb-Auterion*v6C*-if00'):
 
 
 def link_bars(linkctl_state, lte):
-    """[{kind, q}] — 살아 있는 링크만, USB·LTE·ELRS 순. lte = LteProbe.state()."""
+    """[{kind, q}] — FC 가 무엇과 붙어 있나. USB 가 꽂혀 있으면(rim3·Pi5) USB 하나만, 아니면 살아 있는 LTE·ELRS.
+    lte = LteProbe.state()."""
     links = (linkctl_state or {}).get('links') or {}
     out = []
     for kind in ('USB', 'LTE', 'ELRS'):
@@ -298,8 +299,8 @@ def link_bars(linkctl_state, lte):
         if not st or not st.get('up'):
             continue
         if kind == 'USB':
-            q = 5
-        elif kind == 'ELRS':
+            return [{'kind': 'USB', 'q': 5}]
+        if kind == 'ELRS':
             q = q_dbm(st.get('dbm')) or 3
         else:
             qs = [x for x in (q_rtt((lte or {}).get('rtt')), q_dbm((lte or {}).get('rsrp'), (-80, -90, -100, -110)))
