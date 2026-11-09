@@ -315,7 +315,7 @@ class LteProbe:
     def __init__(self, url, period=2.0, timeout=3.0):
         self.url = url.rstrip('/')
         self.period, self.timeout = period, timeout
-        self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'at': None}
+        self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'pi_bat': None, 'at': None}
 
     def once(self):
         t0 = time.monotonic()
@@ -324,9 +324,9 @@ class LteProbe:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 d = json.loads(r.read())
             self._st = {'ok': True, 'rtt': round((time.monotonic() - t0) * 1000), 'rsrp': d.get('rsrp'),
-                        'fc_usb': bool(d.get('fc_usb')), 'at': time.time()}
+                        'fc_usb': bool(d.get('fc_usb')), 'pi_bat': d.get('pi_bat'), 'at': time.time()}
         except Exception:
-            self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'at': time.time()}
+            self._st = {'ok': False, 'rtt': None, 'rsrp': None, 'fc_usb': False, 'pi_bat': None, 'at': time.time()}
 
     def state(self):
         return dict(self._st)
@@ -335,6 +335,23 @@ class LteProbe:
         while not stop.is_set():
             self.once()
             stop.wait(self.period)
+
+
+UPS_LOG = os.environ.get('SHADEX_UPS_LOG', '/var/log/shade-ups')
+
+
+def pi_battery(d=UPS_LOG, fresh=10.0):
+    """Pi5 UPS {'pct', 'chg'} — pi/ups-log.py 가 1초마다 쓰는 오늘 CSV 의 마지막 줄. 없거나 낡으면 None."""
+    try:
+        f = max(Path(d).glob('*.csv'), key=lambda x: x.stat().st_mtime)
+        if time.time() - f.stat().st_mtime > fresh:
+            return None
+        with open(f, 'rb') as fh:
+            fh.seek(max(0, f.stat().st_size - 512))
+            row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
+        return {'pct': round(float(row[2])), 'chg': row[4] == 'chg'}
+    except Exception:
+        return None
 
 
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
@@ -715,7 +732,8 @@ def make_handler(ctx, peer=False):
                     st = json.loads(r.read())
             except Exception:
                 st = None
-            return self._send(200, {'links': link_bars(st, ctx.lte.state() if ctx.lte else None)})
+            lte = ctx.lte.state() if ctx.lte else None
+            return self._send(200, {'links': link_bars(st, lte), 'pi_bat': (lte or {}).get('pi_bat') if (lte or {}).get('ok') else None})
 
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
@@ -1092,7 +1110,7 @@ def make_handler(ctx, peer=False):
             if p == '/api/links':
                 return self._links()
             if p == '/api/lte':
-                return self._send(200, dict(dongle_status(), fc_usb=fc_usb_present()))
+                return self._send(200, dict(dongle_status(), fc_usb=fc_usb_present(), pi_bat=pi_battery()))
             if p == '/api/push':
                 return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):

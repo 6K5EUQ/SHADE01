@@ -2850,7 +2850,7 @@ async function appPoll() {
     try { const r = await misApi('/api/share'); if (typeof r.j.on === 'boolean') APP_ST.share = r.j.on; } catch { /* 다음 주기 */ }
     try { APP_ST.push = (await misApi('/api/push')).j.pending || 0; } catch { /* 다음 주기 */ }
   }
-  try { const r = await misApi('/api/links'); APP_ST.links = Array.isArray(r.j.links) ? r.j.links : null; } catch { APP_ST.links = null; }
+  try { const r = await misApi('/api/links'); APP_ST.links = Array.isArray(r.j.links) ? r.j.links : null; APP_ST.piBat = r.j.pi_bat || null; } catch { APP_ST.links = null; APP_ST.piBat = null; }
   appRender();
 }
 
@@ -2879,6 +2879,9 @@ function appRender() {
   html('linkBars', (APP_ST.links || []).map((l) =>
     `<span class="lk${l.q <= 2 ? ' q' + l.q : ''}">${esc(l.kind)}<span class="sig">${[1, 2, 3, 4, 5].map((i) => `<i${i <= l.q ? ' class="on"' : ''}></i>`).join('')}</span></span>`).join(''));
   for (const a of $('linkMenu').children) { a.classList.toggle('on', a.dataset.m === LINK.mode); a.lastChild.textContent = a.dataset.m === LINK.mode ? '✓' : ''; }
+  const pb = APP_ST.piBat;   // Pi5 배터리 — 충전 파랑, 30% 이하 빨강, 40% 이하 노랑
+  $('piBat').hidden = !pb;
+  if (pb) { txt('piBat', pb.pct + '%'); $('piBat').className = 'st num' + (pb.chg ? ' chg' : pb.pct <= 30 ? ' bad' : pb.pct <= 40 ? ' warn' : ''); }
   misUpState();
 }
 if (APP) appInit();
