@@ -875,7 +875,10 @@ def test_wifi_off_needs_dongle_usb(tmp_path, monkeypatch):
     assert S.pi_wifi_on(net) is True
     assert S.lte_usb(net) is False
     (net / 'enx0').mkdir()
-    (net / 'enx0' / 'operstate').write_text('up\n')
+    (net / 'enx0' / 'operstate').write_text('unknown\n')   # RNDIS 실기값
+    (net / 'enx0' / 'carrier').write_text('0\n')
+    assert S.lte_usb(net) is False
+    (net / 'enx0' / 'carrier').write_text('1\n')
     assert S.lte_usb(net) is True
     monkeypatch.setattr(S, 'lte_usb', lambda net=None: False)
     with pytest.raises(ValueError):

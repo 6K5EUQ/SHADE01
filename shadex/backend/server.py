@@ -431,10 +431,10 @@ def _dongle_req(base, pw, cmd=None, data=None):
 
 
 def lte_usb(net=Path('/sys/class/net')):
-    """동글이 USB(enx*)로 붙어 링크가 올라와 있나."""
+    """동글이 USB(enx*)로 붙어 링크가 올라와 있나. RNDIS 는 operstate 가 'unknown' 이라 carrier 로 본다."""
     try:
         for p in net.glob('enx*'):
-            if (p / 'operstate').read_text().strip() == 'up':
+            if (p / 'carrier').read_text().strip() == '1':
                 return True
     except OSError:
         pass
