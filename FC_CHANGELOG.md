@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-09 12:59 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-06 16:40 | `rim3` | LTE (SHADEX) | 미션 `02-hover-test` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-06 16:37 | `rim3` | LTE (SHADEX) | 미션 `02-hover-test` | 6개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-06 14:49~14:53 | `rim3` | `rim3` USB 직결 (MAVLink, 브리지 경유) | 🔴 **GPS2 = Pi5 MAVLink 포트** — `MAV_1_CONFIG` · `MAV_1_FLOW_CTRL` · `SER_GPS2_BAUD` | `0` → **`202`**(GPS2) / `2` → **`0`** / `460800` → **`921600`**. `MAV_1_MODE=2`(Onboard)·`RATE=0`·`FORWARD=0` 기본값 그대로 | 기체 탑재 Pi5 를 GPS2 에 3선(TX·RX·GND)으로 직결 — Pi 쪽 메인 링크 (서브는 USB). Pi 에서 10초 3,503개·BAD_DATA 0·UART 오류 0, Pi→FC 파라미터 읽기 3/3. 저장·재부팅 2회, 스냅샷 `params/px4_params_20261106-144804-pre-gps2mav.params` → `params/px4_params_20261106-145928-post-gps2mav.params` (그 밖의 차이는 FC 자동값 `CAL_BARO0_OFF`·`_HASH_CHECK`). 🔴 Pi 시리얼 콘솔이 켜져 있으면 FC 데이터를 SysRq 로 읽어 Pi 가 멈춘다 — Pi 쪽에서 껐다 ([pi/README.md](pi/README.md)) |
