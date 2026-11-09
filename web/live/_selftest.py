@@ -417,6 +417,37 @@ def t_playback_cache_truncated():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def t_routes():
+    """재생의 미션·RTL 경로 — 수행한 항목에서 번호당 하나, 고도는 홈 기준, RTL 은 구간별."""
+    import numpy as np
+    import playback
+    nan = float('nan')
+    rows = [  # t, seq, cmd, lat, lon, alt, 상대
+        (2.0,  0, 22, 35.10, 128.10, 45.0, 0),   # 이륙 — 해발 → 홈 40 기준 5
+        (12.0, 0, 16, 35.10, 128.11, 5.0,  1),   # FC 가 끼운 WAYPOINT — 빠진다
+        (14.0, 1, 19, 35.11, 128.11, 5.0,  1),
+        (26.0, 2, 16, 35.12, 128.11, 45.0, 0),   # 착륙 앞 WAYPOINT — 21 로 바뀐다
+        (29.0, 2, 21, 35.12, 128.11, 0.0,  1),
+        (30.0, 2, 0,  35.12, 128.11, 0.0,  1),   # 명령 없음 — 빠진다
+        (31.0, 3, 16, nan,   nan,    5.0,  1),   # 좌표 없음 — 빠진다
+        (41.0, 0, 31, 35.13, 128.12, 60.0, 0),   # RTL 1 (모드 전환보다 0.2초 앞)
+        (45.0, 1, 16, 35.10, 128.10, 60.0, 0),
+        (50.0, 7, 21, 35.10, 128.10, 42.0, 0),
+        (71.0, 0, 31, 35.14, 128.13, 55.0, 0),   # RTL 2 — 사이에 다른 모드
+        (90.0, 0, 16, 35.15, 128.14, 5.0,  1),   # POSCTL 중 — 빠진다
+    ]
+    a = np.array(rows, dtype=float)
+    items = {'timestamp': a[:, 0] * 1e6, 'sequence_current': a[:, 1], 'nav_cmd': a[:, 2], 'latitude': a[:, 3],
+             'longitude': a[:, 4], 'altitude': a[:, 5], 'altitude_is_relative': a[:, 6]}
+    status = {'timestamp': np.array([0, 2, 40.2, 60, 70.8, 80], dtype=float) * 1e6,
+              'nav_state': np.array([15, 3, 5, 2, 5, 2])}
+    home = {'timestamp': np.array([0.0]), 'alt': np.array([40.0])}
+    mis, rtl = playback._routes(items, status, home, 0, 100)
+    check('미션 — 번호당 진짜 명령, 고도 홈 기준', mis, [[35.1, 128.1, 0, 22, 5.0, 3], [35.11, 128.11, 1, 19, 5.0, 3], [35.12, 128.11, 2, 21, 0.0, 3]])
+    check('RTL — 구간 둘', rtl, [[[35.13, 128.12, 20.0], [35.1, 128.1, 20.0], [35.1, 128.1, 2.0]], [[35.14, 128.13, 15.0]]])
+    check('토픽 없음 → 비움', playback._routes(None, status, home, 0, 100), ([], []))
+
+
 def t_t0_utc():
     """재생 프레임 t=0 의 UTC — GPS time_utc_usec 와 그 timestamp 짝의 중앙값 (기내 녹화 맞추기)."""
     import numpy as np
@@ -532,7 +563,7 @@ if __name__ == '__main__':
     for fn in (t_arbitration, t_gps_coords, t_battery_removed, t_battery_pct, t_parse, t_toggle, t_recording,
                t_recording_unarmed_floor, t_recording_split, t_recording_sigterm,
                t_recording_keeps_takeoff, t_recording_flush, t_prune, t_message_delta,
-               t_playback_cache_truncated, t_rc_time, t_t0_utc):
+               t_playback_cache_truncated, t_rc_time, t_t0_utc, t_routes):
         fn()
     print('\n%d PASS · %d FAIL' % (PASS, FAIL))
     sys.exit(1 if FAIL else 0)

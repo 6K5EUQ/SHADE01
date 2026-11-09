@@ -117,6 +117,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
     bG.matrixWorldNeedsUpdate = true;
     trkWrite(0);
     if (misPts) setMission(misPts);
+    if (rtlSegs) setRtl(rtlSegs);
   }
 
   // 항적·미션 — 해발 점 [lat, lon, h]
@@ -126,6 +127,11 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   const misDots = new THREE.Points(misLine.geometry, new THREE.PointsMaterial({ color: 0xffcf4d, size: 7, sizeAttenuation: false }));
   misLine.frustumCulled = misDots.frustumCulled = false; root.add(misLine, misDots);
   let misPts = null;
+  // 로그 재생의 RTL 경로 — 구간이 여럿일 수 있어 선분으로
+  const rtlLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff7a59 }));
+  const rtlDots = new THREE.Points(rtlLine.geometry, new THREE.PointsMaterial({ color: 0xff7a59, size: 7, sizeAttenuation: false }));
+  rtlLine.frustumCulled = rtlDots.frustumCulled = false; root.add(rtlLine, rtlDots);
+  let rtlSegs = null;
   // 항적은 뒤에 붙이기만 한다 — 버퍼를 넉넉히 잡아 두고 새 점만 바꿔 쓴다. 다 차면 두 배로
   const trkPts = [], trkV = new THREE.Vector3();
   let trkA = new THREE.BufferAttribute(new Float32Array(3 * 4096), 3).setUsage(THREE.DynamicDrawUsage);
@@ -153,9 +159,13 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   function setTrack(pts) { trkPts.length = 0; trkPts.push(...pts); trkWrite(0); }
   function addTrack(pts) { const k = trkPts.length; trkPts.push(...pts); trkWrite(k); }
   function setMission(pts) { misPts = pts; if (base) fill(misLine, pts); }
+  function setRtl(segs) {
+    rtlSegs = segs;
+    if (base) fill(rtlLine, segs.flatMap((g) => g.length > 1 ? g.slice(1).flatMap((p, i) => [g[i], p]) : [g[0], g[0]]));
+  }
 
   return {
-    setTrack, addTrack, setMission,
+    setTrack, addTrack, setMission, setRtl,
     showTrack(on) { trkLine.visible = on; },
     // 끌 때 — 받은 건물은 두고, 줄 서 있거나 받는·푸는 중인 것만 버린다. 켤 때는 한 번 다시 순회
     setActive(on) {

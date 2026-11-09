@@ -1824,7 +1824,7 @@ class Playback:
         # t0_utc — 프레임 t=0 의 UTC epoch 초. 앱이 재생 시각으로 기내 녹화를 맞춘다
         return {'name': f['name'], 'hz': f['hz'], 'dur': f['dur'], 'home': f['home'], 't0_utc': f.get('t0_utc'), 'keys': keys,
                 'rows': [[fr['d'].get(k) for k in keys] for fr in f['frames']],
-                'track': f['track'], 'messages': f['messages']}
+                'track': f['track'], 'messages': f['messages'], 'mission': f.get('mission', []), 'rtl': f.get('rtl', [])}
 
     def at(self, name, ts):
         """재생 시각 ts(초) 의 상태를 라이브와 **같은 모양**으로 만든다.

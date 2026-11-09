@@ -38,8 +38,8 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools', 'qgclog'))
 FRAME_HZ = 5.0
 
 # 구운 결과의 모양이 바뀌면 올린다. 캐시 지문(mav_live._fingerprint)이 이 파일을 통째로 해시하므로
-# 이 숫자가 바뀌면 옛 캐시는 전부 다시 굽는다. 2 = t0_utc 추가 (2026-11-08, 재생 중 기내 영상 맞추기)
-BAKE_VERSION = 2
+# 이 숫자가 바뀌면 옛 캐시는 전부 다시 굽는다. 3 = 미션·RTL 경로 추가. 2 = t0_utc 추가 (2026-11-08, 재생 중 기내 영상 맞추기)
+BAKE_VERSION = 3
 
 # GPS 시각으로 인정하는 하한 (2001 년) — 수신 전 0·작은 값은 버린다
 _UTC_MIN_US = 1e15
@@ -192,6 +192,50 @@ def _utc_offset(ulog):
         if off:
             return off[len(off) // 2]
     return None
+
+
+def _routes(items, status, home, t0, t1):
+    """그 비행의 미션·RTL 경로 — navigator_mission_item(FC 가 수행한 항목)에서. (mission, rtl)
+
+    mission = [[lat, lon, seq, cmd, 홈 기준 고도, 3], ...] (실시간 S.mission 과 같은 모양)
+    rtl     = [[[lat, lon, 홈 기준 고도], ...], ...] (RTL 한 번이 한 구간)
+    올린 미션 원본은 로그에 없다 — 수행하지 못한 항목은 없고, 이륙점은 실제 이륙한 자리다.
+    항목은 모드가 바뀌는 순간 찍혀 vehicle_status 보다 살짝 앞설 수 있다 — 0.5초 뒤의 모드로 가른다.
+    """
+    if items is None or status is None or home is None or 'altitude_is_relative' not in items:
+        return [], []
+    ts, st = items['timestamp'] / 1e6, status['timestamp'] / 1e6
+    nav, ht = status['nav_state'], home['timestamp'] / 1e6
+    if not len(ts) or not len(st) or not len(ht):
+        return [], []
+    by_seq, rtl, prev = {}, [], None
+    for i, t in enumerate(ts):
+        la, lo, cmd = float(items['latitude'][i]), float(items['longitude'][i]), int(items['nav_cmd'][i])
+        if not t0 - 1 <= t <= t1 + 1 or not cmd or la != la or lo != lo or (not la and not lo):
+            continue
+        n = int(nav[max(0, int(st.searchsorted(t + 0.5, side='right')) - 1)])
+        if n not in (3, 5):
+            continue
+        alt = float(items['altitude'][i])
+        if not items['altitude_is_relative'][i]:
+            alt -= float(home['alt'][max(0, int(ht.searchsorted(t, side='right')) - 1)])
+        if alt != alt:
+            continue
+        p = [round(la, 7), round(lo, 7), round(alt, 1)]
+        if n == 3:
+            # 번호마다 진짜 명령 하나 — 이륙 뒤·착륙 앞에 FC 가 끼우는 WAYPOINT(16)는 뺀다
+            q = int(items['sequence_current'][i])
+            if q not in by_seq or (by_seq[q][3] == 16 and cmd != 16):
+                by_seq[q] = [p[0], p[1], q, cmd, p[2], 3]
+            continue
+        i0 = int(st.searchsorted(prev)) if prev is not None else 0
+        if prev is None or (nav[i0:int(st.searchsorted(t + 0.5, side='right'))] != 5).any():
+            rtl.append([])
+        prev = t
+        last = rtl[-1][-1] if rtl[-1] else None
+        if not last or abs(last[0] - p[0]) > 2e-6 or abs(last[1] - p[1]) > 2e-6 or abs(last[2] - p[2]) > 0.5:
+            rtl[-1].append(p)
+    return [by_seq[q] for q in sorted(by_seq)], rtl
 
 
 def load_flight(path):
@@ -540,6 +584,9 @@ def load_flight(path):
 
         frames.append({'t': round(ts, 2), 'd': d})
 
+    pick = lambda n: (lambda x: x.data if x is not None else None)(Q.get(ulog, n))
+    mission, rtl = _routes(pick('navigator_mission_item'), pick('vehicle_status'), pick('home_position'), t0, t1)
+
     stamp = Q._time_from_name(path)
     # t0_utc — 프레임 t=0 의 UTC epoch 초. 기내 녹화(Pi5, 시계 NTP)와 맞추는 기준.
     # GPS 시각이 없으면 파일명(KST, 초 단위)으로 — 거칠다 (t0_src='name')
@@ -563,6 +610,8 @@ def load_flight(path):
         'messages': messages,
         'home': home,
         'track': track,
+        'mission': mission,
+        'rtl': rtl,
     }
 
 
