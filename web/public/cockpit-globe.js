@@ -98,6 +98,9 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   tiles.setCamera(camera);
   // 건물 모형이 들고 나거나 보였다 숨었다 할 때만 센다 — 콕핏의 화면 비교가 타일 메시를 하나하나 안 뒤진다
   let rev = 0, placed = false;
+  const TILE_RETRY_MS = 30000;
+  let retryAt = 0;
+  addEventListener('online', () => { retryAt = 0; });
   const camV = new THREE.Vector3();
   for (const t of ['load-model', 'dispose-model', 'tile-visibility-change']) tiles.addEventListener(t, () => { rev++; });
   const bG = new THREE.Group(); bG.matrixAutoUpdate = false; bG.add(tiles.group); root.add(bG);
@@ -377,6 +380,12 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
       const show = camV.y >= FLOOR + ((g == null ? base.h : g) - base.h) * G;
       if (bG.visible !== show) { bG.visible = show; for (const m of layers) m.visible = show; }
       tiles.setResolutionFromRenderer(camera, renderer);
+      // 실패한 타일은 라이브러리가 다시 받지 않는다 — 망이 바뀌면 건물이 빠진 채로 남는다
+      if ((tiles.stats.failed || tiles.rootLoadingState === -1) && performance.now() >= retryAt) {
+        retryAt = performance.now() + TILE_RETRY_MS;
+        tiles.resetFailedTiles();
+        tiles.dispatchEvent({ type: 'needs-update' });   // UpdateOnChangePlugin 이 순회를 건너뛰지 않게
+      }
       tiles.update();
       layout();
     },
