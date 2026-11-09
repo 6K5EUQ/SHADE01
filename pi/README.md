@@ -9,7 +9,7 @@ LTE 링크·카메라 녹화·로그 미리 받기·웹 중계를 하고, ku·gr
 | OS | Ubuntu 26.04, 커널 `7.0.0-1020-raspi` |
 | 인터넷 | **LTE 동글** LDW931-K (KT) → USB `enx344b50000000`, DHCP `192.168.0.100`, 설정 없이 뜬다 |
 | LTE 우선 | [`lte-failover`](lte-failover.sh) 서비스 — LTE ping 3번 연속 되면 와이파이 끔, LTE 가 5초 넘게 끊기면 와이파이 켬. 경로도 LTE 먼저([`20-lte.network`](20-lte.network), metric 100 < 와이파이 600). 부팅 때는 동글이 ~20초 늦게 떠 그동안 와이파이로 붙는다 |
-| 동글 관리 | `http://192.168.0.1` (Pi 에서), 기본 계정 `admin`. 🔴 **동글 Wi-Fi 는 비행 전에 끈다** — 2.4 GHz 라 ELRS(2.4 GHz) 옆. 앱 점검 탭이 동글·Pi5 와이파이를 보고 켜져 있으면 NO GO, 「끄기」 버튼으로 끈다 (동글이 Pi5 에 USB 로 붙어 LTE 가 될 때만 — 아니면 Pi5 가 그 와이파이로 붙어 있어 끊긴다). 다시 켜는 것은 동글 관리 화면에서 |
+| 동글 관리 | `http://192.168.0.1` (Pi 에서), 기본 계정 `admin`. 🔴 **동글 Wi-Fi 는 비행 전에 끈다** — 2.4 GHz 라 ELRS(2.4 GHz) 옆. 앱 점검 탭이 동글·Pi5 와이파이를 보고 켜져 있거나 동글 USB 가 없으면 NO GO, 「끄기」 버튼으로 끈다 (동글이 Pi5 에 USB 로 붙어 LTE 가 될 때만 — 아니면 Pi5 가 그 와이파이로 붙어 있어 끊긴다). 다시 켜는 것은 동글 관리 화면에서 |
 | 동글 드라이버 | 수신 16 KB 백포트 — [`rndis-agg/`](rndis-agg/README.md). 없으면 하향 ~90 KB/s |
 | FC 연결 | 메인 **GPS2 UART** — Pi 8(TX)→GPS2 3, Pi 10(RX)←GPS2 2, Pi 6 GND→GPS2 6. `/dev/ttyAMA0` **921600**. 서브 USB(`/dev/ttyACM0`) |
 | FC 브리지 | `shade-bridge` (system 서비스, [`shade-bridge.service`](shade-bridge.service)) — UART 메인, 5초 끊기면 USB, 30초마다 메인 복귀 확인. UDP `127.0.0.1:14550`(상행) → `127.0.0.1:14551`(읽기 전용) |

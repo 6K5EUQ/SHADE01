@@ -1339,26 +1339,26 @@ function pfBayLevels() {
   pf.bayLevel = out;
 }
 // 🔴 와이파이(동글·Pi5) — ELRS 와 같은 2.4 GHz 라 비행 전에 끈다. 켜져 있으면 NO GO (앱만, 2026-11-08)
-let pfWifi = null;   // {dongle, pi: true 켜짐·false 꺼짐·null 모름, usb: 동글 USB 로 LTE}
+let pfWifi = null;   // null 받는 중 · {dongle, pi: true 켜짐·false 꺼짐·null 모름, usb: 동글 USB 로 LTE}
 async function wifiLoad() {
-  try { const r = await misApi('/api/wifi'); pfWifi = r.status === 200 ? r.j : null; } catch { pfWifi = null; }
+  try { const r = await misApi('/api/wifi'); pfWifi = r.status === 200 ? r.j : {}; } catch { pfWifi = {}; }
   if (tab === 'pf' && APP) renderPf();
 }
+// 동글은 USB 로 붙어 와이파이가 꺼져 있어야 GO — 못 읽었거나 USB 가 없으면 NO GO
+const wifiOk = (k) => k === 'dongle' ? !!pfWifi.usb && pfWifi.dongle === false : pfWifi.pi === false;
 function wifiRows() {
   if (!APP || !pfWifi) return '';
   return [['dongle', '동글 와이파이'], ['pi', 'Pi5 와이파이']].map(([k, name]) => {
-    const v = pfWifi[k];
-    if (v === false) return `<li class="ok"><div class="wf"><span>${name}</span><b>꺼짐</b></div></li>`;
-    if (v == null) return `<li class="warn"><div class="wf"><span>${name}</span><b>모름</b></div></li>`;
-    return `<li class="blk"><div class="wf"><span>${name}</span>` + (pfWifi.usb
-      ? `<span class="r"><b>켜짐</b><button class="wfoff" data-wf="${k}">끄기</button></span>` : '<b>켜짐 · 동글 USB 없음</b>') + '</div></li>';
+    if (wifiOk(k)) return `<li class="ok"><div class="wf"><span>${name}</span><b>GO</b></div></li>`;
+    return `<li class="blk"><div class="wf"><span>${name}</span>` + (pfWifi[k] && pfWifi.usb
+      ? `<span class="r"><b>NO GO</b><button class="wfoff" data-wf="${k}">끄기</button></span>` : '<b>NO GO</b>') + '</div></li>';
   }).join('');
 }
 function renderPf() {
   const box = $('info');
   let h = '';
   if (pf.verdict) {
-    const go = pf.verdict === 'GO' && !(APP && pfWifi && (pfWifi.dongle || pfWifi.pi));
+    const go = pf.verdict === 'GO' && !(APP && !(pfWifi && wifiOk('dongle') && wifiOk('pi')));
     h += `<div class="verdict ${go ? 'ok' : 'blk'}">${go ? 'GOOD TO GO' : 'NO GO'}</div>`;
   }
   if (pf.error) {
