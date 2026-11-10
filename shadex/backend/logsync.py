@@ -372,7 +372,10 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         return r
     chk()
     scratch = tempfile.mkdtemp(prefix='shadex-sync.')
-    free = t.free_dev()
+    # 브리지가 돌면 UART 는 보지 않는다 — 브리지가 USB 를 쥐었으면 UART 가 조용해서 넘어간 것이고(기지),
+    # UART 를 쥐었으면 USB 가 없다(현장). 빈 USB 가 있을 때만 그리로, 아니면 브리지 너머로.
+    via = bool(BRIDGE_UDP) and t.bridge('is-active')
+    free = t.free_dev(usb_only=via)
     if free is None and not t.fc_present():
         # FC 가 안 보인다 — 시동 꺼짐 뒤 미리 받아 둔 것(prefetch)만 올린다
         fetched, entries, want = _local_pending(t, c, local_dir, log)
@@ -397,7 +400,7 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
             else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지 경유 또는 세우고 전 경로로
                 t.only = None
                 log('빈 경로에 FC 응답 없음')
-        if not ok and BRIDGE_UDP and t.bridge('is-active'):
+        if not ok and via:
             # 브리지를 세우면 링크가 끊긴다 (앱 LINK LOST) — 브리지 너머로 먼저
             t.only = VIA_BRIDGE
             root, ok = _retry(lambda: fc('fcfetch.py', 'ls', '--hb-timeout', '6', timeout=60),

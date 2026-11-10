@@ -460,6 +460,17 @@ def test_sync_via_bridge_keeps_link(tmp_path, monkeypatch):
     assert set(seen) == {L.VIA_BRIDGE} and t.bridge_on and t.only is None
 
 
+def test_sync_via_bridge_skips_uart_probe(tmp_path, monkeypatch):
+    """브리지가 돌면 빈 경로는 USB 만 본다 — 기지에서 비어 있는 UART 를 6초씩 두드리지 않는다."""
+    monkeypatch.setattr(L, 'BRIDGE_UDP', '100.113.82.108:14550')
+    t = FakeT(tmp_path)
+    asked = []
+    t.free_dev = lambda usb_only=False: asked.append(usb_only)
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert asked == [True]
+    assert not [c for c in t.calls if c[0] == 'bridge' and c[1] != 'is-active']
+
+
 def test_sync_via_bridge_silent_falls_back_to_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(L, 'BRIDGE_UDP', '100.113.82.108:14550')
     t = FakeT(tmp_path)
