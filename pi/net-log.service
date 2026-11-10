@@ -1,0 +1,15 @@
+# 기체 Pi5 — 1초마다 LTE 신호·ping·Tailscale 경로·송수신량 기록 (~/shade-net, 30일 보관). user 서비스 (root 불필요)
+#   cp pi/net-log.service ~/.config/systemd/user/ && systemctl --user enable --now net-log
+[Unit]
+Description=SHADE01 Pi5 network log (LTE signal, ping, Tailscale path, throughput; 1 s, 30 days)
+After=network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/shadex.env
+ExecStart=/usr/bin/python3 %h/SHADE01/pi/net-log.py
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=default.target
