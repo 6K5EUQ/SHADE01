@@ -43,6 +43,9 @@ BRIDGE_CTL = os.environ.get('SHADEX_BRIDGE_CTL', 'systemctl --user').split()
 # 브리지는 FTP 응답을 요청한 쪽에만 준다 — LTE 로 rim3 에 가지 않는다.
 BRIDGE_UDP = os.environ.get('SHADEX_FC_UDP', '')
 VIA_BRIDGE = 'bridge'                 # Transport.only 값 — 브리지 경유
+# 기내 녹화 (pi/cam/shadex_cam.py 의 REC_DIR) — 올리기 끝에 랩서버 <데이터>/camrec 로 같이 올린다 (웹 재생)
+CAM_REC = Path(os.environ.get('CAM_REC_DIR', str(Path.home() / 'shade-cam' / 'rec')))
+REC_PAD_S = 30                        # 로그 시작 전·끝 뒤 이만큼까지 겹치면 그 비행 녹화로 본다
 
 
 def parse_devices(spec):
@@ -215,6 +218,18 @@ class Transport:
             rc, _ = self._run(['scp', '-q', '-o', 'BatchMode=yes'] + [str(p) for p in paths] + [dest], timeout=1800,
                               abort=abort)
         return rc == 0
+
+    def catalog(self):
+        """웹 로그 목록 (랩서버에 남은 로그 — 판정·번호 뒤). 못 받으면 None."""
+        url = self.c.get('PUBLIC_URL')
+        if not url:
+            return None
+        try:
+            req = urllib.request.Request(url.rstrip('/') + '/api/logs?all=1', headers={'User-Agent': 'shadex-logsync'})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())
+        except Exception:
+            return None
 
     def health(self):
         url = self.c.get('PUBLIC_URL')
@@ -395,8 +410,10 @@ class Progress:
                 self.r_prep = now - self.t0
             self.fetch_s = now - self.t_fetch if self.t_fetch else None
             self.stage, self.t_post, self.up_b = 'post', now, kw['bytes']
-        elif ev == 'put':                # 랩서버로 올린 시간
-            self.put_s = kw['s']
+        elif ev == 'video':              # 올릴 녹화 — 마무리 예상에 더한다
+            self.up_b += kw['bytes']
+        elif ev == 'put':                # 랩서버로 올린 시간 (로그·녹화 합)
+            self.put_s = (self.put_s or 0) + kw['s']
         self.value()
 
     def _fetched(self):
@@ -622,6 +639,62 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
     return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort, prog)
 
 
+def flight_spans(rows):
+    """웹 로그 목록 → [(시작, 끝)] UTC 초. 시작은 FC 이름(UTC 시각), 길이는 duration."""
+    out = []
+    for r in rows or []:
+        m = _FC_PATH.match(str(r.get('flight') or ''))
+        if not m:
+            continue
+        try:
+            s = dt.datetime.strptime(m.group(1) + ' ' + m.group(2)[:8], '%Y-%m-%d %H_%M_%S').replace(
+                tzinfo=dt.timezone.utc).timestamp()
+        except ValueError:
+            continue
+        out.append((s, s + float(r.get('duration') or 0)))
+    return out
+
+
+def pick_recs(rec_dir, spans):
+    """비행 시간대(spans)와 겹치는 녹화 [(mp4, json)]. 짝 .json(녹화 끝)이 있는 것만."""
+    out = []
+    for j in sorted(Path(rec_dir).glob('*.json')):
+        v = j.with_suffix('.mp4')
+        try:
+            d = json.loads(j.read_text())
+            t0, t1 = float(d['t0']), float(d['t1'])
+        except Exception:
+            continue
+        if v.exists() and any(t0 <= b + REC_PAD_S and t1 >= a - REC_PAD_S for a, b in spans):
+            out.append((v, j))
+    return out
+
+
+def _upload_recs(t, c, log, prog, abort):
+    """랩서버에 남은 로그의 비행 녹화 중 아직 없는 것을 올린다. 실패해도 로그 올리기는 성공으로 둔다."""
+    if not CAM_REC.is_dir():
+        return
+    recs = pick_recs(CAM_REC, flight_spans(t.catalog()))
+    if not recs:
+        return
+    remote = os.path.dirname(c['SERVER_LOGS'].rstrip('/')) + '/camrec'
+    rc, have = t.srv('mkdir -p %s && cd %s && ls' % (rq(remote), rq(remote)), timeout=60)
+    if rc != 0:
+        log('영상 올리기 실패 (랩서버)')
+        return
+    have = set(have.split())
+    new = [p for v, j in recs if v.name not in have for p in (v, j)]
+    if not new:
+        return
+    prog('video', bytes=sum(p.stat().st_size for p in new))
+    t_put = time.monotonic()
+    if t.put(new, remote, abort=abort):
+        prog('put', s=time.monotonic() - t_put)
+        log('영상 %d개 올렸다' % (len(new) // 2))
+    else:
+        log('영상 올리기 실패')
+
+
 def restore_bridge(t, marker):
     """브리지를 다시 켠다. 되면 표시 파일을 지운다 — 안 되면 남겨 다음 기동이 다시 해 본다."""
     ok = t.bridge('start')
@@ -716,6 +789,8 @@ def _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort=lambd
                 if t.health():
                     break
                 sleep(4)
+        if not abort():
+            _upload_recs(t, c, log, prog, abort)
         return {'uploaded': len(uploaded - deleted), 'want': want}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

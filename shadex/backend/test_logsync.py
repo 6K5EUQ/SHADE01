@@ -143,6 +143,11 @@ class FakeT:
     def health(self):
         return True
 
+    rows = None
+
+    def catalog(self):
+        return self.rows
+
 
 def run(t, tmp, **kw):
     return L.run_sync(t, CONF, tmp / 'logs', log=lambda m: None, sleep=lambda s: None, **kw)
@@ -692,3 +697,31 @@ def test_sync_reports_progress_events(tmp_path):
     names = [e for e, _ in ev]
     assert names == ['want', 'file', 'got', 'post', 'put']
     assert ev[0][1]['bytes'] == 5e6 and ev[3][1]['bytes'] == 5000000
+
+
+def test_recs_follow_flights_and_skip_existing(tmp_path, monkeypatch):
+    """랩서버에 남은 로그의 비행 시간대 녹화만, 아직 없는 것만 올린다 (짝 .json 이 있는 것만)."""
+    rec = tmp_path / 'rec'
+    rec.mkdir()
+    s = L.dt.datetime(2026, 11, 10, 7, 29, 22, tzinfo=L.dt.timezone.utc).timestamp()
+    for name, t0, t1 in (('a', s + 5, s + 30), ('b', s - 400, s - 300), ('c', s + 20, s + 25), ('d', s + 1, s + 2)):
+        (rec / (name + '.mp4')).write_bytes(b'v' * 1000)
+        if name != 'd':
+            (rec / (name + '.json')).write_text(json.dumps({'t0': t0, 't1': t1}))
+    monkeypatch.setattr(L, 'CAM_REC', rec)
+    t = FakeT(tmp_path)
+    t.rows = [{'flight': '/fs/microsd/log/2026-11-10/07_29_22.ulg', 'duration': 35.6}, {'flight': None}]
+    real = t.srv
+    t.srv = lambda cmd, **k: (0, 'c.mp4\nc.json\n') if 'camrec' in cmd and 'ls' in cmd else real(cmd, **k)
+    ev = []
+    L._upload_recs(t, CONF, lambda m: None, lambda e, **kw: ev.append((e, kw)), lambda: False)
+    puts = [c for c in t.calls if c[0] == 'put']
+    assert puts == [('put', ['a.mp4', 'a.json'], '/srv/data/camrec')]
+    assert ev[0] == ('video', {'bytes': 1000 + len((rec / 'a.json').read_bytes())}) and ev[1][0] == 'put'
+
+
+def test_recs_nothing_without_catalog(tmp_path, monkeypatch):
+    monkeypatch.setattr(L, 'CAM_REC', tmp_path)
+    t = FakeT(tmp_path)
+    L._upload_recs(t, CONF, lambda m: None, lambda e, **kw: None, lambda: False)
+    assert not [c for c in t.calls if c[0] in ('put', 'srv')]

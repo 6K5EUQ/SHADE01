@@ -30,6 +30,10 @@ const PORT = parseInt(process.env.PORT || '4300', 10);
 const BIND = process.env.BIND_ADDR || '127.0.0.1';
 const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
 const LOGS = process.env.LOG_DIR || path.join(DATA, 'logs');
+// 기내 녹화 — Pi5 가 로그 올리기 때 같이 올린다 (YYYYMMDD_HHMMSS.mp4 + .json {t0, t1}).
+// 🔴 받아 둔 파일만 내준다. 실시간 영상 경로(/api/cam/live)는 웹에 없다 — 만들지 마라 (2026-11-10 사용자 결정).
+const CAMREC = process.env.CAMREC_DIR || path.join(path.dirname(LOGS), 'camrec');
+const REC_RE = /^\d{8}_\d{6}(?:_\d+)?\.mp4$/;   // 같은 초에 둘이면 _1, _2 (pi/cam/shadex_cam.py)
 const CACHE = path.join(DATA, 'cache');
 const PY = process.env.QGCLOG_PYTHON || path.join(REPO, '.venv', 'bin', 'python');
 const EXTRACT = path.join(__dirname, 'extract.py');
@@ -649,6 +653,10 @@ async function route(req, res) {
   if (p === '/api/live/push' && req.method === 'POST') return handleLivePush(req, res);
   if (p === '/api/live/state' && req.method === 'GET') return handleLiveState(req, res, url);
 
+  if (p === '/api/cam/recs' && req.method === 'GET') return handleCamRecs(req, res);
+  const cr = /^\/api\/cam\/rec\/([^/]+)$/.exec(p);
+  if (cr && (req.method === 'GET' || req.method === 'HEAD')) return handleCamRec(req, res, decodeURIComponent(cr[1]));
+
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return send(req, res, 405, '허용하지 않는 메서드', 'text/plain; charset=utf-8');
   }
@@ -670,6 +678,46 @@ async function route(req, res) {
   // /intro 는 체계 소개 페이지. 실제 파일은 intro.html 이다.
   if (p === '/intro' || p === '/intro/') return serveStatic(req, res, '/intro.html');
   return serveStatic(req, res, p);
+}
+
+/** 녹화 목록 [{name, t0, t1, size}] — 콕핏이 재생 시각을 품은 녹화를 고른다 (앱의 Pi5 /recs 와 같은 꼴). */
+async function handleCamRecs(req, res) {
+  let names = [];
+  try { names = (await fsp.readdir(CAMREC)).filter((n) => REC_RE.test(n)); } catch { /* 아직 없다 */ }
+  const rows = [];
+  for (const name of names.sort()) {
+    try {
+      const j = JSON.parse(await fsp.readFile(path.join(CAMREC, name.replace(/\.mp4$/, '.json')), 'utf8'));
+      const st = await fsp.stat(path.join(CAMREC, name));
+      if (typeof j.t0 === 'number' && typeof j.t1 === 'number') rows.push({ name, t0: j.t0, t1: j.t1, size: st.size });
+    } catch { /* 짝 .json 이 없거나 깨졌다 — 뺀다 */ }
+  }
+  return sendJson(req, res, 200, rows);
+}
+
+/** 녹화 파일 하나 — Range 를 받아 <video> 가 필요한 만큼만 받아 간다. */
+async function handleCamRec(req, res, name) {
+  if (!REC_RE.test(name)) return sendJson(req, res, 400, { error: '잘못된 이름' });
+  const file = path.join(CAMREC, name);
+  let st;
+  try { st = await fsp.stat(file); } catch { return sendJson(req, res, 404, { error: '없는 녹화' }); }
+  const head = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400',
+    'X-Robots-Tag': 'noindex, nofollow' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let a = 0, b = st.size - 1, code = 200;
+  if (m && (m[1] || m[2])) {
+    if (m[1]) { a = +m[1]; if (m[2]) b = Math.min(+m[2], st.size - 1); } else a = Math.max(0, st.size - +m[2]);
+    if (a > b || a >= st.size) {
+      res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end();
+      return;
+    }
+    code = 206;
+    head['Content-Range'] = `bytes ${a}-${b}/${st.size}`;
+  }
+  head['Content-Length'] = b - a + 1;
+  res.writeHead(code, head);
+  if (req.method === 'HEAD') { res.end(); return; }
+  fs.createReadStream(file, { start: a, end: b }).on('error', () => res.destroy()).pipe(res);
 }
 
 /** 재생 요청을 이 기계의 mav_live.py(:4401)로 넘긴다.

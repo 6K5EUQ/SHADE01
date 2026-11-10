@@ -1660,7 +1660,7 @@ async function pbStart(name, utc) {
   } catch {
     if (my !== pb.req) return;
     txt('pbTime', '열기 실패');
-    if (APP) camMode();
+    camMode();
     pollLive();   // 실시간으로 돌아간다 — 앞 재생을 닫았으면 화면이 멈춰 있다
     return;
   }
@@ -1673,7 +1673,7 @@ async function pbStart(name, utc) {
   $('pbName').textContent = pb.when;
   $('pbSeek').disabled = false;
   trkHave = 0; track = [];
-  if (APP) camMode();   // 캠이 켜져 있으면 실시간을 끊고 녹화로
+  camMode();   // 캠이 켜져 있으면 실시간을 끊고 녹화로
   pbTick();
   clearInterval(pb.timer);
   pb.timer = setInterval(pbTick, 200);   // 칸·HUD 는 5 Hz, 기체는 화면 프레임마다(pbAdvance)
@@ -1682,7 +1682,7 @@ async function pbStop(keepBar) {
   clearInterval(pb.timer);
   Object.assign(pb, { on: false, playing: false, fl: null });
   document.body.classList.remove('replay');
-  if (APP) { if (keepBar) vpStop(); else camMode(); }   // 다른 로그로 넘어가는 중이면 실시간을 다시 붙이지 않는다
+  if (keepBar) vpStop(); else camMode();   // 다른 로그로 넘어가는 중이면 실시간을 다시 붙이지 않는다
   if (!keepBar) { pb.req++; $('pbBar').hidden = true; document.querySelector('.main').classList.remove('pbmode'); }
   // 실시간으로 돌아간다 — 로그의 항적을 지우고 다시 받는다
   S = { live: false, d: {} }; trkHave = 0; track = [];
@@ -1731,7 +1731,7 @@ function pbTick() {
   S = { live: true, playback: true, pos: t, d: S.d, home: F.home, mission: [], messages: F.messages.filter((m) => m.t <= t).slice(-40) };
   track = F.track.filter((p) => p.length > 3 && p[3] <= t);
   render();
-  if (APP && CAM.on) vpSync();
+  if (CAM.on) vpSync();
 }
 $('pbPlay').onclick = () => { if (!pb.on) return; if (!pb.playing && pb.t >= pb.dur) pb.t = 0; pb.playing = !pb.playing; pb.last = performance.now(); pbSync(); };
 $('pbRate').onclick = () => { pb.rate = RATES[(RATES.indexOf(pb.rate) + 1) % RATES.length]; pbSync(); };
@@ -2186,6 +2186,35 @@ const CAM = { on: false, live: false, ac: null, url: '', last: 0, tick: 0, retry
 const VP = { fl: null, recs: null, recsFail: false, name: '', ready: false, gen: 0, bad: {} };
 const REC_FPS = 30;   // 기내 녹화 (pi/cam/shadex_cam.py FPS)
 const CAM_KEY = 'shadexCam', CAM_MIN = 160, CAM_G = 8;
+const CAM_VIEW = '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video><b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>';
+const CAM_CSS = `#camSt { cursor: pointer; }
+#camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
+#camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
+#camView[hidden] { display: none; }
+#camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
+#camView.stall img, #camView.stall video { visibility: hidden; }
+#camView video { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; }
+#camView.pb img, #camView:not(.pb) video { display: none; }
+#camView .ci { position: absolute; right: 28px; bottom: 6px; font-size: 11px; font-weight: 600; color: #ffffffb3; text-shadow: 0 1px 2px #0008; font-variant-numeric: tabular-nums; pointer-events: none; }
+#camView.stall .ci { display: none; }
+#camView b { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
+#camView.stall b { display: block; }
+#camView i { position: absolute; width: 22px; height: 22px; }
+#camView i::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid #fffa; }
+#camView i[data-c=nw] { left: 0; top: 0; cursor: nwse-resize; } #camView i[data-c=nw]::after { left: 5px; top: 5px; border-left-width: 2px; border-top-width: 2px; }
+#camView i[data-c=ne] { right: 0; top: 0; cursor: nesw-resize; } #camView i[data-c=ne]::after { right: 5px; top: 5px; border-right-width: 2px; border-top-width: 2px; }
+#camView i[data-c=sw] { left: 0; bottom: 0; cursor: nesw-resize; } #camView i[data-c=sw]::after { left: 5px; bottom: 5px; border-left-width: 2px; border-bottom-width: 2px; }
+#camView i[data-c=se] { right: 0; bottom: 0; cursor: nwse-resize; } #camView i[data-c=se]::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; }`;
+// 웹 — 로그 재생 중에만 캠 버튼이 보이고, 랩서버에 올라간 녹화만 재생 시각에 맞춰 튼다.
+// 🔴 웹은 실시간 영상을 열지 않는다 (camMode 의 live 는 APP 만) — 2026-11-10 사용자 결정
+function webCamInit() {
+  const st = document.createElement('style');
+  st.textContent = CAM_CSS;
+  document.head.append(st);
+  $('linkSt').insertAdjacentHTML('beforebegin', '<span class="st" id="camSt" title="캠" hidden><svg class="i"><use href="#i-cam"/></svg></span>');
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', CAM_VIEW);
+  camInit();
+}
 function camInit() {
   try { const b = JSON.parse(localStorage.getItem(CAM_KEY)); if (b && b.w > 0) CAM.box = b; } catch { /* 없음 */ }
   const el = $('camView');
@@ -2252,7 +2281,7 @@ function camPlace() {
   CAM.cur = { x, y, w };
 }
 function camShow() {
-  const el = $('camView'), hid = !CAM.on;
+  const el = $('camView'), hid = !CAM.on || (!APP && !pb.on);
   if (el.hidden === hid) return;
   el.hidden = hid;
   camPlace();
@@ -2267,7 +2296,8 @@ function camSet(on) {
 function camMode() {
   const el = $('camView');
   if (!el) return;
-  const live = CAM.on && !pb.on, rec = CAM.on && pb.on;
+  const live = APP && CAM.on && !pb.on, rec = CAM.on && pb.on;
+  if (!APP) $('camSt').hidden = !pb.on;
   el.classList.toggle('pb', rec);
   if (live !== CAM.live) {
     CAM.live = live;
@@ -2485,23 +2515,7 @@ function appInit() {
 #pitot .kv { display: flex; justify-content: space-between; padding: 4px 0; } #pitot .kv b { font-weight: 700; font-variant-numeric: tabular-nums; }
 #pitot .pb { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; } #pitot .pb i { display: block; height: 100%; background: var(--acc); }
 #shareSt, #camSt { cursor: pointer; }
-#camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
-#camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
-#camView[hidden] { display: none; }
-#camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
-#camView.stall img, #camView.stall video { visibility: hidden; }
-#camView video { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; }
-#camView.pb img, #camView:not(.pb) video { display: none; }
-#camView .ci { position: absolute; right: 28px; bottom: 6px; font-size: 11px; font-weight: 600; color: #ffffffb3; text-shadow: 0 1px 2px #0008; font-variant-numeric: tabular-nums; pointer-events: none; }
-#camView.stall .ci { display: none; }
-#camView b { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; pointer-events: none; }
-#camView.stall b { display: block; }
-#camView i { position: absolute; width: 22px; height: 22px; }
-#camView i::after { content: ""; position: absolute; width: 8px; height: 8px; border: 0 solid #fffa; }
-#camView i[data-c=nw] { left: 0; top: 0; cursor: nwse-resize; } #camView i[data-c=nw]::after { left: 5px; top: 5px; border-left-width: 2px; border-top-width: 2px; }
-#camView i[data-c=ne] { right: 0; top: 0; cursor: nesw-resize; } #camView i[data-c=ne]::after { right: 5px; top: 5px; border-right-width: 2px; border-top-width: 2px; }
-#camView i[data-c=sw] { left: 0; bottom: 0; cursor: nesw-resize; } #camView i[data-c=sw]::after { left: 5px; bottom: 5px; border-left-width: 2px; border-bottom-width: 2px; }
-#camView i[data-c=se] { right: 0; bottom: 0; cursor: nwse-resize; } #camView i[data-c=se]::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; }
+${CAM_CSS}
 #askM { position: fixed; inset: 0; z-index: 40; background: rgba(23,26,32,.35); display: grid; place-items: center; }
 #askM[hidden] { display: none; }
 #askM > div { background: var(--bg); border-radius: 12px; padding: 20px; width: min(360px, calc(100% - 32px)); display: grid; gap: 14px; }
@@ -2595,7 +2609,7 @@ function appInit() {
     appRender();
   });
   // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 fetch 를 끊어 송출이 멈춘다
-  document.querySelector('.main').insertAdjacentHTML('afterbegin', '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video><b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>');   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
+  document.querySelector('.main').insertAdjacentHTML('afterbegin', CAM_VIEW);   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
   camInit();
   document.body.insertAdjacentHTML('beforeend', '<div id="askM" hidden><div><p></p><div class="r"><button type="button" data-a="0">취소</button><button type="button" class="p" data-a="1">확인</button></div></div></div>');
   $('askM').addEventListener('click', (e) => { const a = e.target.closest('[data-a]'); if (a) askDone(a.dataset.a === '1'); else if (e.target.id === 'askM') askDone(false); });
@@ -2976,4 +2990,4 @@ function appRender() {
   if (pb) { txt('piBat', pb.pct + '%'); $('piBat').className = 'st num' + (pb.chg ? ' chg' : pb.pct <= 30 ? ' bad' : pb.pct <= 40 ? ' warn' : ''); }
   misUpState();
 }
-if (APP) appInit();
+if (APP) appInit(); else webCamInit();
