@@ -72,3 +72,21 @@ def test_batch_packs_whole_frames_only():
 
 def test_pack_long_garbage_still_split():
     assert [len(g) for g in B.pack([b'\x00' * 2500, b'\x01' * 10], 1200)] == [1200, 1200, 110]
+
+
+def ftp():
+    return mav.file_transfer_protocol_encode(0, 250, 190, bytes(251)).pack(mav)
+
+
+def test_ftp_reply_goes_aside_armed_or_not():
+    """FC 의 FTP 응답(110)은 일반 peer 흐름에서 빠져 따로 모인다 — 요청한 peer 에게만 보낸다."""
+    f = B.PeerFilter(set())
+    assert ids(f.feed(hb(False) + ftp() + att() + ftp())) == [0, 30]
+    assert [ids(s) for s in f.ftp] == [[110], [110]]
+    f.ftp.clear()
+    assert ids(f.feed(hb(True) + ftp())) == [0] and len(f.ftp) == 1
+
+
+def test_msgids_of_datagram():
+    assert B.msgids(hb(False) + ftp()) == [0, 110]
+    assert B.msgids(b'\x00\x01' + att()) == [30]

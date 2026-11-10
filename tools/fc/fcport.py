@@ -53,13 +53,26 @@ def check_heartbeat(hb):
     return '이 기체 FC 가 아니다 (autopilot=%d type=%d)' % (hb.autopilot, hb.type)
 
 
+def open_link(device, baud):
+    """시리얼 또는 브리지 UDP("udpout:<주소>:14550"). UDP 는 GCS 하트비트를 내는 별도 sysid(250)로 붙는다 —
+    앱(255)과 섞이지 않게."""
+    from pymavlink import mavutil
+    if device.startswith('udp'):
+        return mavutil.mavlink_connection(device, source_system=250, source_component=190)
+    return mavutil.mavlink_connection(device, baud=baud)
+
+
 def wait_fc_heartbeat(m, timeout):
     """pymavlink 연결에서 FC 하트비트 하나. 없으면 None, 다른 FC 면 NotThisFC."""
     import time
+    # 🔴 udpout 은 먼저 말을 걸어야 브리지가 peer 로 등록하고 하행을 준다
+    udp = type(m).__name__ == 'mavudp'
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
-            hb = m.recv_match(type='HEARTBEAT', blocking=True, timeout=2)
+            if udp:
+                m.mav.heartbeat_send(6, 8, 0, 0, 0)        # MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID
+            hb = m.recv_match(type='HEARTBEAT', blocking=True, timeout=0.5 if udp else 2)
         except TypeError:
             continue          # pymavlink 2.4.49 인스턴스 필드 버그
         if hb is None or not is_vehicle(hb):

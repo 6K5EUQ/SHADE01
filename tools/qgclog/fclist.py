@@ -59,7 +59,6 @@ def fetch_entries(device, baud=115200, timeout=30):
 
     🔴 `LOG_REQUEST_LIST` 하나만 보낸다. 상태를 바꾸는 메시지는 없다.
     """
-    from pymavlink import mavutil
     import fcport
 
     # 🔴 기본은 이 기체 FC 의 by-id 링크. 지정해도 하트비트는 본다 —
@@ -67,7 +66,7 @@ def fetch_entries(device, baud=115200, timeout=30):
     device = device or fcport.find_port()
     if device is None:
         raise RuntimeError(fcport.NO_PORT)
-    m = mavutil.mavlink_connection(device, baud=baud)
+    m = fcport.open_link(device, baud)        # "udpout:…" 면 브리지 경유
     tgt = None
     hb = fcport.wait_fc_heartbeat(m, 20)   # TypeError(2.4.49 버그)는 안에서 넘긴다
     if hb:

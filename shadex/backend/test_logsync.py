@@ -443,6 +443,40 @@ def test_sync_free_path_silent_falls_back_to_bridge_stop(tmp_path):
     assert ('fc-only', 'fcfetch.py', 'ls', '--hb-timeout', '6') in t.calls     # 20초를 다 기다리지 않는다
 
 
+def test_sync_via_bridge_keeps_link(tmp_path, monkeypatch):
+    """빈 경로가 없어도 브리지 UDP 가 있으면 브리지를 세우지 않고 그 너머로 받는다 (앱 LINK LOST 없음)."""
+    monkeypatch.setattr(L, 'BRIDGE_UDP', '100.113.82.108:14550')
+    t = FakeT(tmp_path)
+    seen = []
+    real = t.fc
+
+    def fc(*a, **k):
+        seen.append(t.only)
+        return real(*a, **k)
+    t.only = None
+    t.fc = fc
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert [c[1] for c in t.calls if c[0] == 'bridge'] == ['is-active']
+    assert set(seen) == {L.VIA_BRIDGE} and t.bridge_on and t.only is None
+
+
+def test_sync_via_bridge_silent_falls_back_to_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(L, 'BRIDGE_UDP', '100.113.82.108:14550')
+    t = FakeT(tmp_path)
+    real = t.fc
+
+    def fc(*a, **k):
+        if t.only == L.VIA_BRIDGE:
+            t.calls.append(('fc-bridge',) + a)
+            return 1, 'HEARTBEAT 없음'
+        return real(*a, **k)
+    t.only = None
+    t.fc = fc
+    assert run(t, tmp_path)['uploaded'] == 1
+    assert [c[1] for c in t.calls if c[0] == 'bridge'] == ['is-active', 'is-active', 'stop', 'start']
+    assert len([c for c in t.calls if c[0] == 'fc-bridge']) == 2
+
+
 def test_delete_log_lab_and_local_copies(tmp_path):
     a, b = tmp_path / 'rim3', tmp_path / 'pi'
     a.mkdir(), b.mkdir()

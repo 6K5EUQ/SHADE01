@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from pymavlink import mavftp, mavutil
+from pymavlink import mavftp
 
 # fcport 는 tools/fc 에 있다. /tmp 로 복사해 쓸 때는 같은 폴더에 같이 둔다
 # (스크립트 폴더는 이미 sys.path 에 있다).
@@ -32,7 +32,7 @@ def connect(device, baud, hb_timeout=20):
     device = device or fcport.find_port()
     if device is None:
         sys.exit(fcport.NO_PORT)
-    m = mavutil.mavlink_connection(device, baud=baud)
+    m = fcport.open_link(device, baud)        # "udpout:…" 면 브리지 경유 (브리지를 안 세운다)
     # pymavlink 2.4.49 의 인스턴스 필드 버그(TypeError)는 안에서 넘긴다.
     hb = fcport.wait_fc_heartbeat(m, hb_timeout)
     if hb:

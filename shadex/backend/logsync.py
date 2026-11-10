@@ -39,6 +39,10 @@ FC_DEV = '/dev/serial/by-id/usb-Auterion*v6C*-if00'   # fcfetch 기본값과 같
 FC_DEVICES = os.environ.get('SHADEX_FC_DEVICES', 'usb')
 # 브리지 서비스를 다루는 명령. rim3 는 user 서비스, Pi5 는 system 서비스라 "sudo -n systemctl".
 BRIDGE_CTL = os.environ.get('SHADEX_BRIDGE_CTL', 'systemctl --user').split()
+# 브리지 UDP "주소:포트" — 주면 빈 경로가 없을 때 브리지를 세우지 않고 그 너머로 받는다 (링크 유지, Pi5 2026-11-10).
+# 브리지는 FTP 응답을 요청한 쪽에만 준다 — LTE 로 rim3 에 가지 않는다.
+BRIDGE_UDP = os.environ.get('SHADEX_FC_UDP', '')
+VIA_BRIDGE = 'bridge'                 # Transport.only 값 — 브리지 경유
 
 
 def parse_devices(spec):
@@ -168,6 +172,9 @@ class Transport:
 
     def fc(self, *args, timeout=900, abort=None):
         """fcfetch·fclist 를 우선 경로로 돌린다. FC 에 아예 못 붙었으면(「err=」 없이 실패) 다음 경로로."""
+        if self.only == VIA_BRIDGE:
+            return self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]) + ['--device', 'udpout:' + BRIDGE_UDP],
+                             timeout=timeout, abort=abort)
         order = [self.only] if self.only is not None else \
             [self.dev] + [i for i in range(len(self.devs)) if i != self.dev]
         for i in order:
@@ -387,9 +394,19 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
                               lambda r: 'err=0' in r[1], n=1, sleep=sleep)
             if ok:
                 log('브리지 그대로 — 빈 경로로 받는다')
-            else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지를 세우고 전 경로로
+            else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지 경유 또는 세우고 전 경로로
                 t.only = None
-                log('빈 경로에 FC 응답 없음 — 브리지를 세운다')
+                log('빈 경로에 FC 응답 없음')
+        if not ok and BRIDGE_UDP and t.bridge('is-active'):
+            # 브리지를 세우면 링크가 끊긴다 (앱 LINK LOST) — 브리지 너머로 먼저
+            t.only = VIA_BRIDGE
+            root, ok = _retry(lambda: fc('fcfetch.py', 'ls', '--hb-timeout', '6', timeout=60),
+                              lambda r: 'err=0' in r[1], n=2, sleep=sleep)
+            if ok:
+                log('브리지 그대로 — 브리지 너머로 받는다')
+            else:
+                t.only = None
+                log('브리지 너머로 FC 응답 없음 — 브리지를 세운다')
         if not ok:
             # 브리지가 포트를 놓을 때까지 (상한 15초)
             if t.bridge('is-active'):

@@ -92,6 +92,26 @@ PEER_BATCH_MAX = 1200    # Tailscale MTU 1280 아래 — 쪼개지지 않게
 # HIGHRES_IMU·SCALED_PRESSURE·ALTITUDE 등을 peer 로 읽는다.
 PEER_DROP_ARMED = {int(x) for x in os.environ.get("MAV_PEER_DROP_ARMED", "").split(",") if x.strip()}
 
+# FILE_TRANSFER_PROTOCOL — FC 의 MAVFTP 응답(로그 받기 ~500 KB/s)은 FTP 를 보낸 peer 에게만 준다.
+# 기체 Pi5 에서 백엔드가 브리지 너머로 로그를 받는 동안 같은 바이트가 LTE 로 rim3 에도 가지 않게 (2026-11-10).
+FTP_MSG = 110
+
+
+def msgids(data):
+    """UDP 데이터그램 속 MAVLink 메시지 ID 들 (앞에서부터 프레임 단위로)."""
+    out, i, n = [], 0, len(data)
+    while i < n:
+        c = data[i]
+        if c == 0xFD and n - i >= 10:
+            out.append(data[i + 7] | data[i + 8] << 8 | data[i + 9] << 16)
+            i += 12 + data[i + 1] + (13 if data[i + 2] & 1 else 0)
+        elif c == 0xFE and n - i >= 6:
+            out.append(data[i + 5])
+            i += 8 + data[i + 1]
+        else:
+            i += 1
+    return out
+
 
 class PeerFilter:
     """FC 바이트 흐름을 MAVLink 프레임으로 갈라 시동 중이면 `drop` 의 메시지를 뺀다.
@@ -105,6 +125,7 @@ class PeerFilter:
         self.drop = set(drop)
         self.buf = bytearray()
         self.armed = False
+        self.ftp = []            # FTP(110) 프레임은 따로 — 요청한 peer 에게만 간다 (꺼내 쓴 쪽이 비운다)
 
     def feed(self, data):
         return b"".join(self.segments(data))
@@ -143,7 +164,9 @@ class PeerFilter:
             if msgid == 0 and comp == 1:
                 # HEARTBEAT: custom_mode(4) type autopilot base_mode … — v2 는 끝의 0 을 잘라 보낸다
                 self.armed = ln > 6 and bool(b[pay + 6] & 0x80)
-            if not (self.armed and msgid in self.drop):
+            if msgid == FTP_MSG:
+                self.ftp.append(bytes(b[i:i + total]))
+            elif not (self.armed and msgid in self.drop):
                 out.append(bytes(b[i:i + total]))
             i += total
         del b[:i]
@@ -439,8 +462,11 @@ def main():
 
     # 최근에 패킷을 보내온 GCS. {(ip, port): 마지막 수신 시각}
     peers = {}
-    # 묶어 보낼 때도 프레임 단위로 갈라야 데이터그램이 프레임 중간에서 끊기지 않는다 (거를 것이 없어도)
-    pfilter = PeerFilter(PEER_DROP_ARMED) if PEER_DROP_ARMED or PEER_BATCH_S else None
+    # FTP 를 보낸 peer {(ip, port): 마지막 FTP 시각} — FC 의 FTP 응답은 이들에게만 간다
+    ftp_peers = {}
+    # 묶어 보낼 때도 프레임 단위로 갈라야 데이터그램이 프레임 중간에서 끊기지 않는다 (거를 것이 없어도).
+    # FTP 응답을 골라내야 하므로 늘 프레임으로 가른다.
+    pfilter = PeerFilter(PEER_DROP_ARMED)
     pend = []               # peer 로 보낼 조각 — PEER_BATCH_S 동안 모아 데이터그램으로 (pack)
     pend_len = 0
     pend_since = 0.0
@@ -616,7 +642,16 @@ def main():
                 continue
 
             if data:
-                segs = pfilter.segments(data) if pfilter else [data]
+                segs = pfilter.segments(data)
+                if pfilter.ftp:
+                    for chunk in pack(pfilter.ftp):
+                        for addr, t in ftp_peers.items():
+                            if now - t <= PEER_TIMEOUT and addr not in fixed:
+                                try:
+                                    sock.sendto(chunk, addr)
+                                except OSError:
+                                    pass
+                    pfilter.ftp.clear()
                 pend += segs
                 pend_len += sum(map(len, segs))
                 if not PEER_BATCH_S or pend_len >= PEER_BATCH_MAX:
@@ -657,6 +692,8 @@ def main():
                 if addr not in peers:
                     log("GCS connected: %s" % (addr,))
                 peers[addr] = now
+                if FTP_MSG in msgids(data):
+                    ftp_peers[addr] = now
                 if ser is None or not verified:
                     # 시리얼이 끊긴 동안 들어온 명령은 버린다. 소켓 버퍼에
                     # 쌓아 두면 복구 순간 밀린 명령이 한꺼번에 FC 로 쏟아진다
@@ -682,6 +719,7 @@ def main():
         stale = [a for a, t in peers.items() if now - t > PEER_TIMEOUT]
         for a in stale:
             del peers[a]
+            ftp_peers.pop(a, None)
             log("GCS timed out: %s" % (a,))
 
 
