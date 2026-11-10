@@ -653,3 +653,42 @@ def test_start_non_syncerror_does_not_stick_running(tmp_path, monkeypatch):
     s = L.LogSync(armed=lambda: False, local_dir=tmp_path)
     assert s.start() == {'state': 'error', 'uploaded': 0, 'reason': '오류'}
     assert s.start()['state'] == 'error'
+
+
+def test_progress_rises_never_falls_and_learns(tmp_path):
+    now = [0.0]
+    p = L.Progress(tmp_path, clock=lambda: now[0])
+    seen = [p.value()]
+    now[0] = 10
+    seen.append(p.value())
+    p('want', bytes=10e6, key='usb')                   # 10 MB — 기본 450 KB/s 면 약 22초 + 마무리
+    part = tmp_path / 'x.part'
+    p('file', part=part)
+    for t, size in ((15, 2e6), (20, 5e6), (25, 8e6)):
+        now[0] = t
+        part.write_bytes(b'\0' * int(size))
+        seen.append(p.value())
+    now[0] = 27
+    p('got', bytes=10e6)
+    p('post', bytes=10e6)
+    seen.append(p.value())
+    now[0] = 30
+    p('put', s=3)
+    now[0] = 500                                       # 예상보다 훨씬 늦어도 100 은 안 된다
+    seen.append(p.value())
+    assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 99
+    assert 0 < seen[2] < seen[4] < 99
+    p.learn()
+    r = json.loads((tmp_path / L.Progress.RATES).read_text())
+    assert r['fetch_bps']['usb'] != 450e3 and r['up_bps'] != 1e6
+    assert L.Progress(tmp_path).r == r                 # 다음 회차가 실측을 이어받는다
+
+
+def test_sync_reports_progress_events(tmp_path):
+    ev = []
+    t = FakeT(tmp_path)
+    L.run_sync(t, CONF, tmp_path / 'logs', log=lambda m: None, sleep=lambda s: None,
+               prog=lambda e, **kw: ev.append((e, kw)))
+    names = [e for e, _ in ev]
+    assert names == ['want', 'file', 'got', 'post', 'put']
+    assert ev[0][1]['bytes'] == 5e6 and ev[3][1]['bytes'] == 5000000

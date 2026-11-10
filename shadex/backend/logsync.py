@@ -354,13 +354,118 @@ def fetch_one(t, d, name, mb, dest, abort=None):
     return False
 
 
+class Progress:
+    """올리기 진행률 (0~99, 끝나야 100). 남은 일 — 받을 바이트 · 올릴 바이트 · 준비·마무리 — 을 속도로 나눠
+    예상 시간을 잡고, 받는 동안은 실제 받은 바이트(.part 크기 포함)로 속도를 고친다. 숫자는 안 내려간다.
+    속도·시간은 끝날 때 `RATES` 파일에 반쯤 섞어 남긴다 — 다음 예상이 이 기체·이 경로의 실측을 따른다."""
+    RATES = '.sync-rates.json'
+    DEF = {'prep_s': 15.0, 'post_s': 30.0, 'up_bps': 1.0e6, 'total_s': 120.0,
+           'fetch_bps': {'usb': 450e3, 'uart': 60e3}}
+
+    def __init__(self, local_dir=None, clock=time.monotonic):
+        self.clock = clock
+        self.file = Path(local_dir) / self.RATES if local_dir else None
+        self.r = json.loads(json.dumps(self.DEF))
+        try:
+            saved = json.loads(self.file.read_text())
+            self.r.update({k: v for k, v in saved.items() if k in self.DEF and k != 'fetch_bps'})
+            self.r['fetch_bps'].update(saved.get('fetch_bps') or {})
+        except Exception:
+            pass
+        self.t0 = clock()
+        self.stage, self.pct = 'prep', 0
+        self.key = 'usb'
+        self.want_b = self.done_b = self.up_b = 0
+        self.part = None
+        self.t_fetch = self.t_post = self.put_s = self.r_prep = self.fetch_s = None
+
+    def __call__(self, ev, **kw):
+        now = self.clock()
+        if ev == 'want':                 # 받을 것이 정해졌다 (준비 끝)
+            self.want_b, self.key = kw['bytes'], kw.get('key', 'usb')
+            self.stage, self.t_fetch = 'fetch', now
+            self.r_prep = now - self.t0
+        elif ev == 'file':               # 이 파일을 받는 중 — 크기를 들여다본다
+            self.part = kw['part']
+        elif ev == 'got':
+            self.done_b += kw['bytes']
+            self.part = None
+        elif ev == 'post':               # 받기 끝 — 올리기·판정·번호
+            if self.stage == 'prep':
+                self.r_prep = now - self.t0
+            self.fetch_s = now - self.t_fetch if self.t_fetch else None
+            self.stage, self.t_post, self.up_b = 'post', now, kw['bytes']
+        elif ev == 'put':                # 랩서버로 올린 시간
+            self.put_s = kw['s']
+        self.value()
+
+    def _fetched(self):
+        try:
+            return self.done_b + (self.part.stat().st_size if self.part else 0)
+        except OSError:
+            return self.done_b
+
+    def _fetch_bps(self, now):
+        got = self._fetched()
+        if self.t_fetch and now - self.t_fetch >= 3 and got:
+            return got / (now - self.t_fetch)
+        return self.r['fetch_bps'].get(self.key) or self.DEF['fetch_bps']['usb']
+
+    def _post_s(self):
+        return self.up_b / self.r['up_bps'] + self.r['post_s']
+
+    def value(self):
+        now = self.clock()
+        el = now - self.t0
+        if self.stage == 'prep':
+            total = max(self.r['total_s'], self.r['prep_s'] + 5)
+            left = max(total - el, 3)
+        elif self.stage == 'fetch':
+            left = max(self.want_b - self._fetched(), 0) / self._fetch_bps(now) + self._post_s()
+        else:
+            left = self._post_s() - (now - self.t_post)
+        left = max(left, 2)
+        self.pct = max(self.pct, min(99, int(100 * el / (el + left))))
+        return self.pct
+
+    def learn(self):
+        """성공한 회차의 실측을 반쯤 섞어 남긴다."""
+        if not self.file:
+            return
+
+        def mix(old, new):
+            return round(old * 0.5 + new * 0.5, 1)
+        now = self.clock()
+        r = self.r
+        if self.r_prep:
+            r['prep_s'] = mix(r['prep_s'], self.r_prep)
+        if self.fetch_s and self.done_b >= 1e6:
+            r['fetch_bps'][self.key] = mix(r['fetch_bps'].get(self.key, 450e3), self.done_b / self.fetch_s)
+        if self.put_s and self.up_b >= 1e6:
+            r['up_bps'] = mix(r['up_bps'], self.up_b / self.put_s)
+        if self.t_post:
+            r['post_s'] = mix(r['post_s'], max(now - self.t_post - (self.put_s or 0), 1))
+        r['total_s'] = mix(r['total_s'], now - self.t0)
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            self.file.write_text(json.dumps(r))
+        except OSError:
+            pass
+
+
+def _path_key():
+    """받는 길의 속도 묶음 — 이 PC 에 FC USB 가 꽂혀 있으면 usb, 아니면 uart (Pi5 현장: GPS2 UART 뿐)."""
+    return 'usb' if glob.glob(FC_DEV) else 'uart'
+
+
 def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sleep, clock=time.monotonic,
-             abort=lambda: False):
+             abort=lambda: False, prog=None):
     """한 번 돈다. 반환 {'uploaded': n, 'want': [...]}. 실패는 SyncError(짧은 사유).
     abort() 가 참이 되면(시동) 단계 사이·긴 받기 중에 멈추고 브리지를 바로 되살린다 → SyncError(ABORTED)."""
     logs, srv = rq(c['SERVER_LOGS']), c['SERVER']
     local_dir = Path(local_dir)
     stopped = False
+    prog = prog or (lambda ev, **kw: None)
 
     def chk():
         if abort():
@@ -385,7 +490,8 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         if dry:
             shutil.rmtree(scratch, ignore_errors=True)
             return {'uploaded': 0, 'want': want}
-        return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort)
+        prog('post', bytes=sum(p.stat().st_size for p in fetched if p.exists()))
+        return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort, prog)
     marker = local_dir / BRIDGE_MARKER
     try:
         # 1 FC 준비 — 아무도 안 쥔 경로가 있으면 브리지를 그대로 두고 그 경로로 받는다 (Pi5: 브리지는 UART, 받기는 USB)
@@ -468,17 +574,23 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         # 3 없는 것만 받기 — 엔트리 번호는 FC 가 붙어 있는 지금만 물을 수 있다
         fetched, suspect = [], []
         local_dir.mkdir(parents=True, exist_ok=True)
+        prog('want', key=_path_key(), bytes=sum(
+            float(mb or 0) * 1e6 for name, mb, d in (l.split('\t') for l in want)
+            if not (local_dir / ('%s_%s' % (d, name))).exists()))
         for l in want:
             name, mb, d = l.split('\t')
             dest = local_dir / ('%s_%s' % (d, name))
             if dest.exists():
                 fetched.append(dest)
                 continue
+            prog('file', part=dest.with_name(dest.name + '.part'))
+
             def get():
                 got = fetch_one(t, d, name, mb, dest, abort)
                 chk()
                 return got
             _, ok = _retry(get, bool, sleep=sleep)
+            prog('got', bytes=dest.stat().st_size if ok else 0)
             if ok:
                 fetched.append(dest)
                 suspect.append(dest)
@@ -506,7 +618,8 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
                 log('브리지 복구 실패')
         if dry:
             shutil.rmtree(scratch, ignore_errors=True)
-    return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort)
+    prog('post', bytes=sum(p.stat().st_size for p in fetched if p.exists()))
+    return _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort, prog)
 
 
 def restore_bridge(t, marker):
@@ -539,17 +652,19 @@ def _local_pending(t, c, local_dir, log):
     return files, (str(ent) if ent.exists() else None), want
 
 
-def _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort=lambda: False):
+def _upload(t, c, logs, fetched, entries, scratch, log, sleep, want, abort=lambda: False, prog=lambda ev, **kw: None):
     try:
         # 5 랩서버로 업로드 — 시동이면 올리지 않는다 (Pi5: LTE 상행은 비행 텔레메트리 몫)
         up = [p for p in fetched if p.exists()]
         if abort():
             raise SyncError(ABORTED)
         if up:
+            t_put = time.monotonic()
             if t.srv('mkdir -p %s' % logs, timeout=60)[0] != 0 or not t.put(up, c['SERVER_LOGS'], abort=abort):
                 if abort():
                     raise SyncError(ABORTED)
                 raise SyncError('업로드 실패')
+            prog('put', s=time.monotonic() - t_put)
             log('%d개 올렸다' % len(up))
         uploaded = {p.name for p in up}
 
@@ -693,6 +808,7 @@ class LogSync:
         self.lock = threading.Lock()
         self.fc_lock = threading.Lock()   # FC 를 쓰는 일(올리기·미리 받기)은 한 번에 하나
         self.st = {'state': 'idle', 'uploaded': 0, 'reason': ''}
+        self.prog = None                  # 올리기 진행률 (Progress) — 도는 동안만
         self.thread = None
         self.pre = {}                     # 마지막 미리 받기 {'state', 'files', 'mb', 's', 'reason'}
         self._was_armed = False
@@ -713,7 +829,10 @@ class LogSync:
 
     def status(self):
         with self.lock:
-            return dict(self.st, **({'pre': dict(self.pre)} if self.pre else {}))
+            st = dict(self.st, **({'pre': dict(self.pre)} if self.pre else {}))
+            if st['state'] == 'running':
+                st['pct'] = self.prog.value() if self.prog else 0
+            return st
 
     def fc_present(self):
         """서버가 로그 올리기를 직접 할지 Pi5 로 넘길지 정할 때 묻는다."""
@@ -728,6 +847,7 @@ class LogSync:
             if self.st['state'] == 'running':
                 return dict(self.st)
             self.st = {'state': 'running', 'uploaded': 0, 'reason': ''}
+            self.prog = Progress(self.local_dir)
         try:
             a = self.armed()
             if a:
@@ -803,7 +923,9 @@ class LogSync:
         try:
             with self.fc_lock:
                 r = self.runner(t, c, self.local_dir, dry=dry, abort=lambda: self.armed() is True,
-                                log=lambda m: print('logsync:', m, file=sys.stderr, flush=True))
+                                log=lambda m: print('logsync:', m, file=sys.stderr, flush=True), prog=self.prog)
+            if not dry:
+                self.prog.learn()
             self._set(state='done', uploaded=r['uploaded'], reason='', **({'want': r['want']} if dry else {}))
         except SyncError as e:
             self._set(state='error', reason=str(e))

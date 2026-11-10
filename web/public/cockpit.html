@@ -196,8 +196,10 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .pbbtn svg { width: 12px; height: 12px; fill: currentColor; }
 #recPane .up, #misPane .up { border: 0; background: none; display: flex; align-items: center; gap: 3px; padding: 0 6px; color: var(--dim); font-size: 13px; font-weight: 600; cursor: pointer; }
 #recPane .up svg.i, #misPane .up svg.i { width: 19px; height: 19px; stroke-width: 1.8; }
-#recPane .up .spin { display: none; width: 17px; height: 17px; margin: 1px; border: 2.5px solid var(--track); border-top-color: var(--acc); border-radius: 50%; animation: upSpin .8s linear infinite; }
-#recPane .up.run svg.i { display: none; } #recPane .up.run .spin { display: block; }   /* 받는 동안 화살표 대신 로딩 원 */
+#recPane .up .ring { display: none; position: relative; width: 24px; height: 24px; }
+#recPane .up .spin { position: absolute; inset: 0; box-sizing: border-box; border: 2.5px solid var(--track); border-top-color: var(--acc); border-radius: 50%; animation: upSpin .8s linear infinite; }
+#recPane .up .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--ink); letter-spacing: -.03em; }
+#recPane .up.run svg.i { display: none; } #recPane .up.run .ring { display: block; }   /* 받는 동안 화살표 대신 로딩 원 · 안에 진행률 */
 #recPane .up .warn, #recPane .up .cnt { display: none; }
 #recPane .up.bad svg.i, #recPane .up.ok svg.i { display: none; }
 #recPane .up.bad .warn { display: block; color: var(--warn); }   /* 실패·문제 — 세모 경고 */
