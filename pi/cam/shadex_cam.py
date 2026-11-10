@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """SHADEX 캠 — 기체 Pi5 카메라. 시동 중엔 Pi5 에 녹화하고, 앱이 보면 실시간 화면을 낸다.
 
-  시동(ARM)   → 720p 30fps H.264 녹화 시작, 해제(DISARM) → 끝. 파일은 REC_DIR 에만 남는다.
+  시동(ARM)   → 1080p 30fps H.264 녹화 시작, 해제(DISARM) → 끝. 파일은 REC_DIR 에만 남는다.
   앱이 보는 중 → 640×360 MJPEG 를 GET /live 로 낸다 (multipart). 연결이 끊기면 송출도 멈춘다.
   둘 다 아니면 카메라를 끈다. 시동 꺼진 채로 보면 송출만 하고 저장은 안 한다.
 
 카메라는 한 프로세스만 잡을 수 있어 rpicam-vid 하나가 YUV 를 내고, 여기서 녹화(ffmpeg libx264)와
-실시간(ffmpeg mjpeg, 3장에 1장)으로 나눠 준다. Pi5 엔 H.264 하드웨어 인코더가 없다 — superfast 로 약 1코어.
+실시간(ffmpeg mjpeg, 3장에 1장)으로 나눠 준다. Pi5 엔 H.264 하드웨어 인코더가 없다 — 1080p 는 ultrafast 로 약 1.3코어
+(2026-11-10 실측: superfast 는 1080p 30fps 를 겨우 맞춰 2.3코어 이상, ultrafast crf26 은 최고 58fps).
+센서는 1640×1232 모드(화각 전체)에서 키운다 — 1920×1080 모드는 가운데만 잘라 화각이 약 59% 로 준다.
 
 시동 상태는 Pi5 트래커(127.0.0.1:4400)에서 읽는다. FC 로는 아무것도 안 보낸다. 링크가 끊겨 모르는
 동안은 녹화를 이어 간다 (추락 때 남기려고) — 다만 LOST_STOP_S 넘게 모르면 끝낸다.
@@ -41,7 +43,7 @@ from pathlib import Path
 PORT = int(os.environ.get('CAM_PORT', '8092'))
 TRACKER = os.environ.get('CAM_TRACKER', 'http://127.0.0.1:4400')
 REC_DIR = Path(os.environ.get('CAM_REC_DIR', str(Path.home() / 'shade-cam' / 'rec')))
-W, H, FPS = 1280, 720, 30
+W, H, FPS = 1920, 1080, 30
 LIVE_W, LIVE_H, LIVE_EVERY, LIVE_Q = 1280, 720, 2, 14    # 15 fps, mjpeg -q:v (작을수록 좋고 크다)
 FRAME = W * H * 3 // 2
 VIEW_GRACE_S = 5.0          # 마지막 시청자가 나가고 이만큼 뒤 카메라를 끈다 (재접속에 끄고 켜지 않게)
@@ -60,7 +62,7 @@ CAM_ARGV = ['rpicam-vid', '-n', '-t', '0', '--codec', 'yuv420', '--width', str(W
             '--framerate', str(FPS), '--mode', '1640:1232:10', '--rotation', '180', '-o', '-']   # 거꾸로 달렸다
 RAW_IN = ['-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', f'{W}x{H}']
 REC_ARGV = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-use_wallclock_as_timestamps', '1', *RAW_IN, '-i', '-',
-            '-c:v', 'libx264', '-preset', 'superfast', '-crf', '23', '-g', str(FPS * 2), '-threads', '2',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-g', str(FPS * 2), '-threads', '3',
             '-fps_mode', 'passthrough',
             # 조각 mp4 — 전원이 끊겨도 쓴 데까지 재생된다
             '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4']
