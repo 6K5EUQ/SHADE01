@@ -2185,11 +2185,11 @@ function askDone(ok) { $('askM').hidden = true; const z = askZ; askZ = null; z?.
 const CAM = { on: false, live: false, ac: null, url: '', last: 0, tick: 0, retry: 0, box: null, cur: null, fts: [] };
 const VP = { fl: null, recs: null, recsFail: false, name: '', ready: false, gen: 0, bad: {} };
 const REC_FPS = 30;   // 기내 녹화 (pi/cam/shadex_cam.py FPS)
-const CAM_KEY = 'shadexCam', CAM_MIN = 160, CAM_G = 8;
+const CAM_KEY = 'shadexCam2', CAM_MIN = 160, CAM_G = 8;   // 2 — 화면 기준 좌표 (옛 shadexCam 은 무대 기준)
 const CAM_VIEW = '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video><b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>';
 const CAM_CSS = `#camSt { cursor: pointer; }
 #camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
-#camView { position: absolute; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 3; touch-action: none; }
+#camView { position: fixed; left: 0; top: 0; width: 320px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px #0003; background: #000; z-index: 15; touch-action: none; }
 #camView[hidden] { display: none; }
 #camView img { width: 100%; height: 100%; display: block; object-fit: cover; cursor: move; user-select: none; -webkit-user-drag: none; }
 #camView.stall img, #camView.stall video { visibility: hidden; }
@@ -2212,7 +2212,7 @@ function webCamInit() {
   st.textContent = CAM_CSS;
   document.head.append(st);
   $('linkSt').insertAdjacentHTML('beforebegin', '<span class="st" id="camSt" title="캠" hidden><svg class="i"><use href="#i-cam"/></svg></span>');
-  document.querySelector('.main').insertAdjacentHTML('afterbegin', CAM_VIEW);
+  document.body.insertAdjacentHTML('beforeend', CAM_VIEW);
   camInit();
 }
 function camInit() {
@@ -2256,23 +2256,24 @@ function camInit() {
     camPlace();
     clearTimeout(wt); wt = setTimeout(save, 300);
   }, { passive: false });
-  new ResizeObserver(camPlace).observe(el.parentElement);
+  addEventListener('resize', camPlace);   // 창 크기·전체화면 전환
   $('camSt').addEventListener('click', () => camSet(!CAM.on));
   el.querySelector('video').muted = true;
   const im = el.querySelector('img');   // 못 그린 장은 깨진 그림 표시 대신 검게
   im.addEventListener('error', () => { im.style.visibility = 'hidden'; });
   im.addEventListener('load', () => { im.style.visibility = ''; });
 }
-// 무대 안, 상단 줄·탭 아래에 둔다. 기본은 오른쪽 아래(하단 칸 위). 16:9 유지
+// 화면 전체 위 오버레이 — 좌측 패널·상단 줄·재생 막대 위까지 옮기고 화면 가득까지 키운다 (가장자리 8px). 16:9 유지.
+// 기본은 무대 오른쪽 아래(하단 칸 위)
 function camPlace() {
   const el = $('camView');
   if (el.hidden) return;
-  const m = el.parentElement, mr = m.getBoundingClientRect(), W = m.clientWidth, H = m.clientHeight, g = CAM_G;
-  const top = Math.max(...['.bar', '.tabs'].map((q) => document.querySelector(q).getBoundingClientRect().bottom - mr.top)) + g;
+  const W = innerWidth, H = innerHeight, g = CAM_G, top = g;
   let { x, y, w } = CAM.box || {};
   if (!CAM.box) {
-    const t = $('tiles'), tt = t.children.length ? t.offsetTop : H - 18;
-    w = Math.min(W * 0.36, 420); x = W - 12 - w; y = tt - 12 - w * 9 / 16;
+    const m = document.querySelector('.main'), mr = m.getBoundingClientRect(), t = $('tiles');
+    const tt = mr.top + (t.children.length ? t.offsetTop : m.clientHeight - 18);
+    w = Math.min(m.clientWidth * 0.36, 420); x = mr.right - 12 - w; y = tt - 12 - w * 9 / 16;
   }
   w = Math.max(CAM_MIN, Math.min(w, W - 2 * g, (H - top - g) * 16 / 9));
   const h = w * 9 / 16;
@@ -2609,7 +2610,7 @@ ${CAM_CSS}
     appRender();
   });
   // 캠 — 보는 동안만 Pi5 가 LTE 로 보낸다 (녹화는 시동 따라 Pi5 가 알아서). 끄면 fetch 를 끊어 송출이 멈춘다
-  document.querySelector('.main').insertAdjacentHTML('afterbegin', CAM_VIEW);   // .bar 보다 앞 — 같은 z 라 상단 줄·메뉴가 위에 온다
+  document.body.insertAdjacentHTML('beforeend', CAM_VIEW);   // 화면 전체 위 오버레이 (대화상자·LINK LOST 만 위)
   camInit();
   document.body.insertAdjacentHTML('beforeend', '<div id="askM" hidden><div><p></p><div class="r"><button type="button" data-a="0">취소</button><button type="button" class="p" data-a="1">확인</button></div></div></div>');
   $('askM').addEventListener('click', (e) => { const a = e.target.closest('[data-a]'); if (a) askDone(a.dataset.a === '1'); else if (e.target.id === 'askM') askDone(false); });
