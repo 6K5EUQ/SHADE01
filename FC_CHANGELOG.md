@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-10 16:10 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-09 17:04 | `rim3` | LTE (SHADEX) | `SENS_DPRES_OFF` | `22.3324` → **`22.4132`** | 피토 보정, 센서 25.8 °C |
 | 2026-11-09 17:04 | `rim3` | LTE (SHADEX) | `SENS_DPRES_OFF` | `-3.0643` → **`22.3324`** | 피토 보정, 센서 25.8 °C |
 | 2026-11-09 12:59 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
