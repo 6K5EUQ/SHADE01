@@ -1184,6 +1184,13 @@ def handle(msg, st):
             d['alt'] = msg.alt
             d['alt_src'] = 'baro'
 
+    elif t == 'SCALED_PRESSURE':
+        # 차압(피토) 센서 온도. 0 이면 FC 가 안 채운 것. 시동 중엔 Pi5 브리지가 LTE 로 이 메시지를 빼므로
+        # 수신 시각을 같이 둔다 — 화면은 시각이 멈추면 값을 버린다.
+        if msg.temperature_press_diff:
+            d['aspd_temp'] = round(msg.temperature_press_diff / 100.0, 1)
+            d['aspd_temp_t'] = round(time.time(), 1)
+
     elif t == 'SYS_STATUS':
         d['volt'] = msg.voltage_battery / 1000.0 if msg.voltage_battery != 65535 else None
         d['cur'] = msg.current_battery / 100.0 if msg.current_battery != -1 else None

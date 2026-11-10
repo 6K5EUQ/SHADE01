@@ -47,7 +47,7 @@ REC_CHUNK = 256 * 1024
 # 지도 타일·3D 모델은 그 PC 가, 로그 목록·재생은 웹(랩서버)이 준다 — rim3 업링크를 쓰지 않는다.
 MASTER_HOST = 'rim3'
 DEFAULT_MASTER = 'http://100.113.82.108:4500'                 # 기체 Pi5(shade01) Tailscale — ku 앱이 붙는다
-DEFAULT_PEERS = ('100.99.120.110', '100.117.47.105', '100.99.245.29')   # ku-dgs1, rim3, gram (2026-11-08 다시 넣었다 — 앱 PC 는 제어도 한다)
+DEFAULT_PEERS = ('100.99.120.110', '100.117.47.105', '100.99.245.29', '100.118.253.39')   # ku-dgs1, rim3, gram, sw (2026-11-08 다시 넣었다 — 앱 PC 는 제어도 한다. sw 2026-11-10)
 DEFAULT_LTE = 'http://100.113.82.108:4500'                    # rim3 가 LTE 링크 품질을 묻는 곳 (Pi5 백엔드)
 DEFAULT_WEB = 'https://shade01.shade-signals.com'
 DEFAULT_CAM = 'http://127.0.0.1:8092'                         # 기체 Pi5 의 shadex-cam (pi/cam/)

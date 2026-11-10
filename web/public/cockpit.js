@@ -1097,10 +1097,19 @@ function travelled(d) {
   return d.armed || trav.m ? trav.m : null;
 }
 const dist = (m) => m == null ? ['—', ''] : m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [m.toFixed(0), 'm'];
+// 피토 센서 온도 — 수신 시각(aspd_temp_t)이 5초 넘게 멈추면 버린다 (시동 중엔 LTE 로 안 온다). 시계가 어긋나도 시각이 바뀌고 있으면 산 것
+const aspSeen = { t: null, at: 0 };
+function aspTemp(d) {
+  if (d.aspd_temp_t == null) return null;
+  const now = Date.now();
+  if (d.aspd_temp_t !== aspSeen.t) { if (aspSeen.t != null) aspSeen.at = now; aspSeen.t = d.aspd_temp_t; }
+  return now / 1000 - d.aspd_temp_t <= 5 || now - aspSeen.at <= 5000 ? d.aspd_temp : null;
+}
 const TILES = {
-  // 점검 — 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
+  // 점검 — 대기속도·피토 센서 온도, 위성·위치 오차·헤딩, 배터리 잔량·전압·전류·온도
   pf: (d) => [
     ['air', '대기속도', num(d.airspeed, 1), 'm/s'],
+    ['temp', '센서 온도', num(aspTemp(d), 1), '°C'],
     ['sat', '위성', num(d.sats), '기', lvl(d.sats, 8, 5)],
     ['pin', '위치 오차', num(d.eph, 1), 'm', lvl(d.eph, 3, 6, false)],
     ['hdg', '헤딩', num(d.hdg), '°'],
