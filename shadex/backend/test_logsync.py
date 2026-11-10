@@ -93,13 +93,18 @@ class FakeT:
         assert args[0] != 'fcfetch.py' or args[1] in ('ls', 'get')
         if not self.fc_ok:
             return 1, 'HEARTBEAT 없음'
-        if args[:2] == ('fcfetch.py', 'ls') and len(args) == 2:
+        paths = [a for a in args[2:] if a.startswith('/')] if args[:2] == ('fcfetch.py', 'ls') else []
+        if args[:2] == ('fcfetch.py', 'ls') and not paths:
             return 0, ('[/fs/microsd/log] err=0  3개\n  DIR 2026-10-01\n  DIR 2026-10-12\n  DIR 2026-10-13\n')
         if args[:2] == ('fcfetch.py', 'ls'):
-            if args[2].endswith('2026-10-13'):
-                return 0, ('[x] err=0  3개\n      08_35_03.ulg              2.34M\n'
-                           '      09_00_00.ulg              5.00M\n      09_10_00.ulg              0.50M\n')
-            return 0, '[x] err=0  0개\n'
+            out = ''
+            for p in paths:
+                if p.endswith('2026-10-13'):
+                    out += ('[%s] err=0  3개\n      08_35_03.ulg              2.34M\n'
+                            '      09_00_00.ulg              5.00M\n      09_10_00.ulg              0.50M\n' % p)
+                else:
+                    out += '[%s] err=0  0개\n' % p
+            return 0, out
         if args[:2] == ('fcfetch.py', 'get'):
             with open(args[3], 'wb') as f:          # 목록 크기 그대로 (성긴 파일)
                 f.truncate(self.sizes.get(os.path.basename(args[2]), 1))
@@ -148,8 +153,8 @@ def test_sync_fetches_only_missing_and_uploads(tmp_path):
     r = run(t, tmp_path)
     gets = [c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]
     assert [c[3] for c in gets] == ['/fs/microsd/log/2026-10-13/09_00_00.ulg']   # 서버에 있는 것·1MB 미만 제외
-    lss = [c[3] for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'ls') and len(c) > 3]
-    assert lss == ['/fs/microsd/log/2026-10-12', '/fs/microsd/log/2026-10-13']   # 최근 폴더만
+    lss = [c[3:] for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'ls') and len(c) > 3]
+    assert lss == [('/fs/microsd/log/2026-10-12', '/fs/microsd/log/2026-10-13')]   # 최근 폴더만, 한 번에
     assert ('put', ['2026-10-13_09_00_00.ulg'], '/srv/data/logs') in t.calls
     assert ('logcheck', '2026-10-13_09_00_00.ulg') in t.calls
     assert r['uploaded'] == 1
@@ -435,7 +440,7 @@ def test_sync_free_path_silent_falls_back_to_bridge_stop(tmp_path):
     t.fc = fc
     assert run(t, tmp_path)['uploaded'] == 1
     assert [c[1] for c in t.calls if c[0] == 'bridge'] == ['is-active', 'stop', 'start']
-    assert ('fc-only', 'fcfetch.py', 'ls') in t.calls
+    assert ('fc-only', 'fcfetch.py', 'ls', '--hb-timeout', '6') in t.calls     # 20초를 다 기다리지 않는다
 
 
 def test_delete_log_lab_and_local_copies(tmp_path):

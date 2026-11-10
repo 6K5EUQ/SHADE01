@@ -249,6 +249,19 @@ def parse_files(text, day):
     return out
 
 
+def split_ls(text):
+    """fcfetch ls 여러 경로 출력 → {경로: 그 경로 몫의 줄}. 경로마다 `[경로] err=` 줄로 시작한다."""
+    out, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r'\[(.+?)\] err=', line)
+        if m:
+            cur = m.group(1)
+            out[cur] = [line]
+        elif cur is not None:
+            out[cur].append(line)
+    return {k: '\n'.join(v) for k, v in out.items()}
+
+
 def since_day(server_names):
     """랩서버가 가진 가장 최근 로그의 KST 날짜 − 1일 (FC 폴더는 UTC)."""
     days = []
@@ -369,7 +382,9 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
         root, ok = (None, False)
         if free is not None:
             t.only = free
-            root, ok = _retry(lambda: fc('fcfetch.py', 'ls', timeout=60), lambda r: 'err=0' in r[1], n=1, sleep=sleep)
+            # 빈 경로가 말이 없는 경우(UART 끊김)에 20초를 다 기다리지 않는다 — FC 하트비트는 1초마다다
+            root, ok = _retry(lambda: fc('fcfetch.py', 'ls', '--hb-timeout', '6', timeout=60),
+                              lambda r: 'err=0' in r[1], n=1, sleep=sleep)
             if ok:
                 log('브리지 그대로 — 빈 경로로 받는다')
             else:                          # 빈 경로에 FC 가 말이 없다 (UART 끊김 등) — 브리지를 세우고 전 경로로
@@ -406,15 +421,18 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
             recent = [d for d in dirs if d >= sd]
             if recent:                    # 전부 걸러졌으면 기준을 믿지 않는다
                 dirs = recent
+        # 폴더 목록은 한 연결로 — 폴더마다 붙으면 그때마다 연결·하트비트 몇 초가 더 붙는다
         lines, failed = [], 0
-        for d in dirs:
-            r, ok = _retry(lambda: fc('fcfetch.py', 'ls', '/fs/microsd/log/' + d, timeout=120),
-                           lambda r: 'err=' in r[1], sleep=sleep)
-            if not ok:
+        paths = ['/fs/microsd/log/' + d for d in dirs]
+        r, _ = _retry(lambda: fc('fcfetch.py', 'ls', *paths, timeout=120 + 10 * len(paths)),
+                      lambda r: 'err=' in r[1], sleep=sleep) if paths else ((0, ''), True)
+        blocks = split_ls(r[1])
+        for d, p in zip(dirs, paths):
+            if p not in blocks:
                 failed += 1
                 log('%s 목록 조회 실패' % d)
                 continue
-            lines += parse_files(r[1], d)
+            lines += parse_files(blocks[p], d)
         if failed and not lines:          # 조회 실패를 「로그 없음」으로 바꾸지 않는다
             raise SyncError('FC 목록 실패')
         rc, pruned = t.srv('cat %s 2>/dev/null | cut -f1' % rq(c['PRUNED_FILE']), timeout=60)

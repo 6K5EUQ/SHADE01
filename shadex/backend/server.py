@@ -751,7 +751,7 @@ def make_handler(ctx, peer=False):
             d = d if isinstance(d, list) else []
             # 트래커 목록에는 판정(실비행·호버…)·시간·고도가 없다 — 웹 목록(랩서버 분석)에서 같은 이름으로 채운다.
             # 웹에 못 붙으면(현장 오프라인) 트래커 목록 그대로.
-            info = web_log_info(ctx)
+            info = web_log_info(ctx, [x.get('name') for x in d if isinstance(x, dict) and x.get('name')])
             if info:
                 d = [{**info.get(x.get('name'), {}), **x} for x in d if isinstance(x, dict)]
             self._send(200, normalize_logs(d))
@@ -1252,20 +1252,24 @@ def make_server(ctx, host='127.0.0.1', port=4500, peer=False):
 
 WEB_LOG_KEYS = ('badge', 'auto', 'duration', 'alt_max', 'speed_max', 'cur_max', 'flight', 'armed', 'corrupt', 'error')
 WEB_LOG_TTL = 300.0
+WEB_LOG_RETRY = 30.0      # 요약이 없는 로그가 목록에 있을 때 — 업로드 직후 랩서버 분석을 기다린다
 _web_logs = {'at': None, 'info': {}}      # None — 첫 호출은 늘 받는다
 _web_logs_lock = threading.Lock()
 
 
-def web_log_info(ctx):
+def web_log_info(ctx, names=()):
     """웹(랩서버) 로그 목록의 판정·요약 — 이름 → 칸. 5분 묵혀 쓴다(기록 탭을 열 때만 묻는다).
+    names 중 요약이 없는 것이 있으면(방금 올린 로그) 30초만 지났어도 다시 받는다.
     동시에 온 요청은 앞 요청이 받아 올 때까지 기다린다 — 앱 시작 직후 하단 칸·로그 탭이 함께 묻는다."""
     with _web_logs_lock:
-        return _web_log_fetch(ctx)
+        return _web_log_fetch(ctx, names)
 
 
-def _web_log_fetch(ctx):
+def _web_log_fetch(ctx, names=()):
     now = time.monotonic()
-    if _web_logs['at'] is not None and now - _web_logs['at'] < WEB_LOG_TTL:
+    age = None if _web_logs['at'] is None else now - _web_logs['at']
+    fresh = age is not None and (age < WEB_LOG_TTL if all(n in _web_logs['info'] for n in names) else age < WEB_LOG_RETRY)
+    if fresh or (age is not None and now < _web_logs.get('fail_until', 0)):   # 못 붙은 직후엔 30초 쉰다
         return _web_logs['info']
     _web_logs['at'] = now
     try:
@@ -1277,8 +1281,10 @@ def _web_log_fetch(ctx):
         rows = json.loads(data)
         _web_logs['info'] = {x['name']: {k: x[k] for k in WEB_LOG_KEYS if k in x}
                              for x in rows if isinstance(x, dict) and x.get('name')}
+        _web_logs['fail_until'] = 0
     except Exception:
         _web_logs['at'] = now - WEB_LOG_TTL + 30      # 못 붙으면 30초 뒤 다시
+        _web_logs['fail_until'] = now + 30
     return _web_logs['info']
 
 

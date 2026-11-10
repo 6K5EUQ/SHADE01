@@ -793,6 +793,11 @@ def test_web_logs_first_call_fetches(env, monkeypatch):
         monkeypatch.setattr(S.time, 'monotonic', lambda: 5.0)
         assert S.web_log_info(env.ctx) == {'a.ulg': {'badge': 'flight'}} and len(hits) == 1
         assert S.web_log_info(env.ctx) and len(hits) == 1                # 그 뒤는 묵혀 쓴다
+        assert S.web_log_info(env.ctx, ['a.ulg']) and len(hits) == 1      # 다 있으면 묵혀 쓴다
+        assert S.web_log_info(env.ctx, ['new.ulg']) and len(hits) == 1    # 없는 것 — 30초 안이면 그대로
+        monkeypatch.setattr(S.time, 'monotonic', lambda: 40.0)
+        assert S.web_log_info(env.ctx, ['a.ulg']) and len(hits) == 1
+        assert S.web_log_info(env.ctx, ['new.ulg']) and len(hits) == 2    # 방금 올린 로그 — 다시 받는다
     finally:
         web.shutdown()
 

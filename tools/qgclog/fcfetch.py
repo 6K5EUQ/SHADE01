@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """FC 내장 SD 에서 MAVFTP 로 비행 로그를 받아온다.
 
-  fcfetch.py ls [경로]              디렉토리 목록
+  fcfetch.py ls [경로 ...]          디렉토리 목록 (여럿이면 한 연결로 차례로)
   fcfetch.py get <원격> <로컬>      파일 하나 받기
   fcfetch.py fetch <YYYY-MM-DD> <출력디렉토리>   그날 로그 전부
 
@@ -26,7 +26,7 @@ logging.basicConfig(level=logging.WARNING)
 LOG_ROOT = "/fs/microsd/log"
 
 
-def connect(device, baud):
+def connect(device, baud, hb_timeout=20):
     # 🔴 기본은 이 기체 FC 의 by-id 링크다. 지정해도 하트비트는 본다 —
     #    다른 기체 FC 면 fcport.NotThisFC 로 끝난다 (재시도하지 마라).
     device = device or fcport.find_port()
@@ -34,7 +34,7 @@ def connect(device, baud):
         sys.exit(fcport.NO_PORT)
     m = mavutil.mavlink_connection(device, baud=baud)
     # pymavlink 2.4.49 의 인스턴스 필드 버그(TypeError)는 안에서 넘긴다.
-    hb = fcport.wait_fc_heartbeat(m, 20)
+    hb = fcport.wait_fc_heartbeat(m, hb_timeout)
     if hb:
         h = hb.get_header()
         m.target_system, m.target_component = h.srcSystem, h.srcComponent
@@ -42,6 +42,9 @@ def connect(device, baud):
                             target_component=h.srcComponent)
         ftp.ftp_settings.debug = 0
         ftp.ftp_settings.burst_read_size = 239   # 최대 버스트
+        # 작업마다 이만큼 응답이 끊겨야 끝난 것으로 본다. 기본 3.7초가 파일·목록마다 그대로 붙었다 —
+        # 1.2초로 줄여도 받은 파일 md5 는 같았다 (Pi5 USB, 2026-11-10 실측). read_retry_time(1.0)보다 커야 한다.
+        ftp.ftp_settings.idle_detection_time = 1.2
         return m, ftp
     sys.exit("HEARTBEAT 없음 — FC 연결/포트 점유 확인")
 
@@ -79,18 +82,19 @@ def main():
     ap.add_argument("args", nargs="*")
     ap.add_argument("--device", default=None, help="기본: 이 기체 FC 의 by-id 링크")
     ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--hb-timeout", type=float, default=20, help="FC 하트비트를 기다릴 초")
     a = ap.parse_args()
 
-    m, ftp = connect(a.device, a.baud)
+    m, ftp = connect(a.device, a.baud, a.hb_timeout)
 
     if a.mode == "ls":
-        path = a.args[0] if a.args else LOG_ROOT
-        err, entries = cmd_ls(ftp, path)
-        print("[%s] err=%s  %d개" % (path, err, len(entries)))
-        for e in entries:
-            kind = "DIR " if e.is_dir else "    "
-            print("  %s%-20s %10s" % (kind, e.name,
-                                      "" if e.is_dir else "%.2fM" % (e.size_b / 1e6)))
+        for path in a.args or [LOG_ROOT]:
+            err, entries = cmd_ls(ftp, path)
+            print("[%s] err=%s  %d개" % (path, err, len(entries)))
+            for e in entries:
+                kind = "DIR " if e.is_dir else "    "
+                print("  %s%-20s %10s" % (kind, e.name,
+                                          "" if e.is_dir else "%.2fM" % (e.size_b / 1e6)))
         return
 
     if a.mode == "get":
