@@ -734,9 +734,7 @@ def make_handler(ctx, peer=False):
             except Exception:
                 st = None
             lte = ctx.lte.state() if ctx.lte else None
-            # Pi5 백엔드(원격 앱이 붙는 곳)는 LTE 탐침이 없다 — 자기 UPS 기록을 직접 읽는다
-            pb = ((lte or {}).get('pi_bat') if (lte or {}).get('ok') else None) if ctx.lte else pi_battery()
-            return self._send(200, {'links': link_bars(st, lte), 'pi_bat': pb})
+            return self._send(200, {'links': link_bars(st, lte), 'pi_bat': (lte or {}).get('pi_bat') if (lte or {}).get('ok') else None})
 
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
@@ -954,7 +952,8 @@ def make_handler(ctx, peer=False):
             if p == '/api/role':
                 return self._send(200, {'role': ctx.role, 'master': ctx.master, 'nonce': NONCE})
             if p == '/api/links':
-                return self._send(200, {'links': link_bars(None, ctx.lte.state() if ctx.lte else None)})
+                lte = ctx.lte.state() if ctx.lte else None
+                return self._send(200, {'links': link_bars(None, lte), 'pi_bat': (lte or {}).get('pi_bat') if (lte or {}).get('ok') else None})
             try:
                 if p == '/api/logs' or p.startswith('/api/playback/'):
                     code, data, ct = self._upstream(ctx.web, pathq, extra={'User-Agent': 'Mozilla/5.0 (SHADEX)'}, timeout=120)
