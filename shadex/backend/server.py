@@ -734,7 +734,9 @@ def make_handler(ctx, peer=False):
             except Exception:
                 st = None
             lte = ctx.lte.state() if ctx.lte else None
-            return self._send(200, {'links': link_bars(st, lte), 'pi_bat': (lte or {}).get('pi_bat') if (lte or {}).get('ok') else None})
+            # Pi5 백엔드(원격 앱이 붙는 곳)는 LTE 탐침이 없다 — 자기 UPS 기록을 직접 읽는다
+            pb = ((lte or {}).get('pi_bat') if (lte or {}).get('ok') else None) if ctx.lte else pi_battery()
+            return self._send(200, {'links': link_bars(st, lte), 'pi_bat': pb})
 
         def _logs(self, query):
             r = self._tracker('/api/logs' + (('?' + query) if query else ''))
