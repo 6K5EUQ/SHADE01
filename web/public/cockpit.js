@@ -2202,11 +2202,11 @@ const CAM_OSD = '<div class="osd"><svg class="o-svg" viewBox="0 0 1280 720">' +
   '<path class="o-s" d="M628 400 h24 M640 388 v24"/>' +
   '<g class="o-roll" transform="translate(640 520)"></g><text class="o-rv o-ts" x="640" y="678" text-anchor="middle"></text>' +
   '<g mask="url(#oTpM)"><g class="o-spdt"></g><g class="o-altt"></g></g>' +
-  '<path class="o-s" d="M148 260 V540 M1132 260 V540"/>' +
-  '<g class="o-sb" transform="translate(152 400)"><path class="o-bx" d="M0 0 l10 -17 h88 v34 h-88z"/><text class="o-spd o-tb" x="54" y="8" text-anchor="middle"></text></g>' +
-  '<g class="o-sb" transform="translate(1128 400)"><path class="o-bx" d="M0 0 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="-54" y="8" text-anchor="middle"></text></g>' +
-  '<text class="o-tl" x="148" y="246" text-anchor="end">SPD m/s</text><text class="o-tl" x="1132" y="246" text-anchor="start">ALT m</text>' +
-  '<text class="o-ts" x="148" y="572" text-anchor="end"><tspan class="o-tl">GS </tspan><tspan class="o-gs"></tspan></text></svg>' +
+  '<path class="o-s" d="M300 260 V540 M980 260 V540"/>' +
+  '<g class="o-sb" transform="translate(304 400)"><path class="o-bx" d="M0 0 l10 -17 h88 v34 h-88z"/><text class="o-spd o-tb" x="54" y="8" text-anchor="middle"></text></g>' +
+  '<g class="o-sb" transform="translate(976 400)"><path class="o-bx" d="M0 0 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="-54" y="8" text-anchor="middle"></text></g>' +
+  '<text class="o-tl" x="358" y="246" text-anchor="middle">SPD</text><text class="o-tl" x="922" y="246" text-anchor="middle">ALT</text>' +
+  '<text class="o-ts" x="358" y="572" text-anchor="middle"><tspan class="o-tl">GS </tspan><tspan class="o-gs"></tspan></text></svg>' +
   '<span class="o-tl2"><span class="o-md"></span></span>' +
   '<span class="o-tr"><span class="o-lk"><span class="o-l o-lkn"></span><span class="o-bars"><span></span><span></span><span></span><span></span><span></span></span></span>' +
   '<span class="o-bw"><svg viewBox="0 0 30 16"><rect x=".75" y=".75" width="25.5" height="14.5" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="27.5" y="5" width="2" height="6" rx="1" fill="currentColor"/><rect class="o-bf" x="3" y="3" width="0" height="10" rx="1.8" fill="currentColor"/></svg><span class="o-bat"></span></span></span>' +
@@ -2409,8 +2409,8 @@ function camOsd() {
   q('.o-rp').setAttribute('transform', `rotate(${(-Math.max(-50, Math.min(50, r))).toFixed(1)})`);
   q('.o-rv').textContent = ok(d.roll) ? `${Math.abs(r).toFixed(0)}° ${r < 0 ? 'L' : 'R'}` : '—';
   // 속도 · 고도
-  camTape(q('.o-spdt'), ok(d.airspeed) ? d.airspeed : 0, 2, 148, 1);
-  camTape(q('.o-altt'), ok(d.alt) ? d.alt : 0, 10, 1132, -1);
+  camTape(q('.o-spdt'), ok(d.airspeed) ? d.airspeed : 0, 2, 300, 1);
+  camTape(q('.o-altt'), ok(d.alt) ? d.alt : 0, 10, 980, -1);
   q('.o-spd').textContent = v(d.airspeed, 0);
   q('.o-alt').textContent = v(d.alt, 0);
   q('.o-gs').textContent = v(d.groundspeed, 1);
