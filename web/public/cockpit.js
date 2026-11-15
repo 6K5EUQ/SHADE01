@@ -2193,17 +2193,18 @@ const CAM_KEY = 'shadexCam2', CAM_MIN = 160, CAM_G = 8;   // 2 — 화면 기준
 const CAM_OSD = '<div class="osd"><svg class="o-svg" viewBox="0 0 1280 720">' +
   '<defs><linearGradient id="oFade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".2" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
   '<mask id="oHdM"><rect x="450" y="0" width="380" height="60" fill="url(#oFade)"/></mask>' +
-  '<clipPath id="oTpC"><rect x="0" y="258" width="1280" height="284"/></clipPath></defs>' +
+  '<linearGradient id="oTpF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".12" stop-color="#fff"/><stop offset=".88" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+  '<mask id="oTpM" maskUnits="userSpaceOnUse" x="0" y="240" width="1280" height="320"><rect x="0" y="240" width="1280" height="320" fill="url(#oTpF)"/></mask></defs>' +
   '<g mask="url(#oHdM)"><g class="o-st"></g></g>' +
   '<text class="o-hv o-tm" x="640" y="36" text-anchor="middle"></text><path d="M640 58 l-6 8 h12z" class="o-f"/>' +
   '<path class="o-wpm o-s" d="M0 58 l6 7 l-6 7 l-6 -7z"/>' +
   '<g class="o-att"><path class="o-s" d="M-170 0 H-40 M40 0 H170 M-40 -52 V-60 H-100 M40 -52 V-60 H100"/><path class="o-s" stroke-dasharray="8 6" d="M-40 52 V60 H-100 M40 52 V60 H100"/></g>' +
   '<path class="o-s" d="M628 400 h24 M640 388 v24"/>' +
   '<g class="o-roll" transform="translate(640 520)"></g><text class="o-rv o-ts" x="640" y="678" text-anchor="middle"></text>' +
-  '<g clip-path="url(#oTpC)"><g class="o-spdt"></g><g class="o-altt"></g></g>' +
+  '<g mask="url(#oTpM)"><g class="o-spdt"></g><g class="o-altt"></g></g>' +
   '<path class="o-s" d="M148 260 V540 M1132 260 V540"/>' +
-  '<path class="o-bx" d="M152 400 l10 -17 h88 v34 h-88z"/><text class="o-spd o-tb" x="206" y="408" text-anchor="middle"></text>' +
-  '<path class="o-bx" d="M1128 400 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="1074" y="408" text-anchor="middle"></text>' +
+  '<g class="o-sb" transform="translate(152 400)"><path class="o-bx" d="M0 0 l10 -17 h88 v34 h-88z"/><text class="o-spd o-tb" x="54" y="8" text-anchor="middle"></text></g>' +
+  '<g class="o-sb" transform="translate(1128 400)"><path class="o-bx" d="M0 0 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="-54" y="8" text-anchor="middle"></text></g>' +
   '<text class="o-tl" x="148" y="246" text-anchor="end">SPD m/s</text><text class="o-tl" x="1132" y="246" text-anchor="start">ALT m</text>' +
   '<text class="o-ts" x="148" y="572" text-anchor="end"><tspan class="o-tl">GS </tspan><tspan class="o-gs"></tspan></text></svg>' +
   '<span class="o-tl2"><span class="o-md"></span><span class="o-arm">ARM</span></span>' +
@@ -2230,16 +2231,16 @@ const CAM_CSS = `#camSt { cursor: pointer; }
 #camView i[data-c=ne] { right: 0; top: 0; cursor: nesw-resize; } #camView i[data-c=ne]::after { right: 5px; top: 5px; border-right-width: 2px; border-top-width: 2px; }
 #camView i[data-c=sw] { left: 0; bottom: 0; cursor: nesw-resize; } #camView i[data-c=sw]::after { left: 5px; bottom: 5px; border-left-width: 2px; border-bottom-width: 2px; }
 #camView i[data-c=se] { right: 0; bottom: 0; cursor: nwse-resize; } #camView i[data-c=se]::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; }
-#camView .osd { position: absolute; inset: 0; pointer-events: none; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000, 0 0 2px #000; --k: 0.33; }
+#camView .osd { position: absolute; inset: 0; pointer-events: none; color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000c; --k: 0.33; }
 #camView.nosd .osd, #camView.stall .osd { display: none; } #camView:not(.nosd) .ci { display: none; }
-#camView .o-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000); }
-#camView .o-s { stroke: #fff; stroke-width: 2; fill: none; } #camView .o-f { fill: #fff; }
-#camView .o-bx { stroke: #fff; stroke-width: 2; fill: #0008; }
-#camView .o-svg text { fill: #fff; font-weight: 700; }
+#camView .o-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1.5px #000c); }
+#camView .o-s { stroke: #fff; stroke-width: 1.5; fill: none; } #camView .o-f { fill: #fff; }
+#camView .o-bx { stroke: #fff; stroke-width: 1.5; fill: #0008; }
+#camView .o-svg text { fill: #fff; font-weight: 600; }
 #camView .o-ts { font-size: max(15px, calc(9px / var(--k))); } #camView .o-tm { font-size: max(20px, calc(11px / var(--k))); }
-#camView .o-tb { font-size: max(24px, calc(12px / var(--k))); } #camView .o-tl { font-size: max(13px, calc(8px / var(--k))); font-weight: 600; letter-spacing: .06em; }
+#camView .o-tb { font-size: 24px; } #camView .o-tl { font-size: max(13px, calc(8px / var(--k))); font-weight: 500; letter-spacing: .06em; }
 #camView .osd > span { position: absolute; display: flex; align-items: baseline; gap: calc(22px * var(--k)); font-size: max(11px, calc(20px * var(--k))); line-height: 1; }
-#camView .o-l { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; letter-spacing: .06em; margin-right: calc(6px * var(--k)); }
+#camView .o-l { font-size: max(8px, calc(13px * var(--k))); font-weight: 500; letter-spacing: .06em; margin-right: calc(6px * var(--k)); }
 #camView .o-u { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; margin-left: 2px; }
 #camView .o-tl2 { left: calc(28px * var(--k)); top: calc(18px * var(--k)); }
 #camView .o-arm { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; letter-spacing: .06em; border: 1.5px solid #fff; padding: calc(2px * var(--k) + 1px) calc(5px * var(--k) + 1px); }
@@ -2352,6 +2353,9 @@ function camPlace() {
   x = Math.max(g, Math.min(x, W - g - w)); y = Math.max(top, Math.min(y, H - g - h));
   Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px' });
   el.querySelector('.osd').style.setProperty('--k', (w / 1280).toFixed(3));   // 오버레이 글자·간격은 창 폭에 비례 (목업 1280 기준)
+  // 값 상자 — 작은 창에서도 숫자가 12px 아래로 줄지 않게 상자째 키운다
+  CAM.bf = Math.max(1, 0.5 / (w / 1280));
+  el.querySelectorAll('.o-sb').forEach((g) => { g.setAttribute('transform', g.getAttribute('transform').replace(/ scale\([^)]*\)/, '') + ` scale(${CAM.bf.toFixed(3)})`); });
   CAM.cur = { x, y, w };
 }
 function camShow() {
@@ -2374,7 +2378,8 @@ function camTape(g, val, step, x, side) {
     g.innerHTML = h;
   }
   g.setAttribute('transform', `translate(0 ${((val - v0) * ppu).toFixed(1)})`);
-  g.querySelectorAll('text').forEach((t, i) => { t.style.visibility = Math.abs((i - 5) * step - (val - v0)) * ppu < 26 ? 'hidden' : ''; });   // 값 상자 밑은 비운다
+  const hb = 17 * (CAM.bf || 1) + 9;
+  g.querySelectorAll('text').forEach((t, i) => { const dy = Math.abs((i - 5) * step - (val - v0)) * ppu; t.style.visibility = dy < hb || dy > 132 ? 'hidden' : ''; });   // 값 상자 밑·테이프 끝은 비운다
 }
 function camOsd() {
   const el = $('camView');
