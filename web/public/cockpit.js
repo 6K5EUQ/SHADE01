@@ -2188,14 +2188,29 @@ const VP = { fl: null, recs: null, recsFail: false, name: '', ready: false, gen:
 const REC_FPS = 30;   // 기내 녹화 (pi/cam/shadex_cam.py FPS)
 const CAM_OSD_KEY = 'shadexCamOsd';
 const CAM_KEY = 'shadexCam2', CAM_MIN = 160, CAM_G = 8;   // 2 — 화면 기준 좌표 (옛 shadexCam 은 무대 기준)
-// 정보 오버레이 (2026-11-11 목업 v5) — 흰 글자만. 모드 · 방위 눈금 · 링크 막대 · GPS · 배터리 · 수평선 · 속도·고도 · 전류·거리
-const CAM_OSD = '<div class="osd"><span class="o-md"></span>' +
-  '<span class="o-hd"><span class="o-tp"><span class="o-st"></span></span><span class="o-hv"></span></span>' +
+// 정보 오버레이 (2026-11-15 HUD 목업 v3) — 흰색, 영어. 1280×720 좌표의 SVG 가 창 크기에 맞춰 늘고, 글자만 최소 크기를 지킨다
+// 위: 모드·ARM · 방위 테이프(◇ 다음 WP) · 링크·GPS·배터리 / 가운데: 대기속도·고도 테이프 · 수평선 ±10° · 정면 십자 · 롤 / 아래: 홈 화살표·거리 · WP·거리·ETA
+const CAM_OSD = '<div class="osd"><svg class="o-svg" viewBox="0 0 1280 720">' +
+  '<defs><linearGradient id="oFade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".2" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+  '<mask id="oHdM"><rect x="450" y="0" width="380" height="60" fill="url(#oFade)"/></mask>' +
+  '<clipPath id="oTpC"><rect x="0" y="258" width="1280" height="284"/></clipPath></defs>' +
+  '<g mask="url(#oHdM)"><g class="o-st"></g></g>' +
+  '<text class="o-hv o-tm" x="640" y="36" text-anchor="middle"></text><path d="M640 58 l-6 8 h12z" class="o-f"/>' +
+  '<path class="o-wpm o-s" d="M0 58 l6 7 l-6 7 l-6 -7z"/>' +
+  '<g class="o-att"><path class="o-s" d="M-170 0 H-40 M40 0 H170 M-40 -52 V-60 H-100 M40 -52 V-60 H100"/><path class="o-s" stroke-dasharray="8 6" d="M-40 52 V60 H-100 M40 52 V60 H100"/></g>' +
+  '<path class="o-s" d="M628 400 h24 M640 388 v24"/>' +
+  '<g class="o-roll" transform="translate(640 520)"></g><text class="o-rv o-ts" x="640" y="678" text-anchor="middle"></text>' +
+  '<g clip-path="url(#oTpC)"><g class="o-spdt"></g><g class="o-altt"></g></g>' +
+  '<path class="o-s" d="M148 260 V540 M1132 260 V540"/>' +
+  '<path class="o-bx" d="M152 400 l10 -17 h88 v34 h-88z"/><text class="o-spd o-tb" x="206" y="408" text-anchor="middle"></text>' +
+  '<path class="o-bx" d="M1128 400 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="1074" y="408" text-anchor="middle"></text>' +
+  '<text class="o-tl" x="148" y="246" text-anchor="end">SPD m/s</text><text class="o-tl" x="1132" y="246" text-anchor="start">ALT m</text>' +
+  '<text class="o-ts" x="148" y="572" text-anchor="end"><tspan class="o-tl">GS </tspan><tspan class="o-gs"></tspan></text></svg>' +
+  '<span class="o-tl2"><span class="o-md"></span><span class="o-arm">ARM</span></span>' +
   '<span class="o-tr"><span class="o-lk"><span class="o-l o-lkn"></span><span class="o-bars"><span></span><span></span><span></span><span></span><span></span></span></span>' +
-  '<span><span class="o-l">GPS</span> <span class="o-gps"></span></span><span class="o-bat"></span></span>' +
-  '<span class="o-hz"><span></span><span></span></span>' +
-  '<span class="o-row o-bl"><span class="o-v"><span class="o-l">속도</span><span class="o-n o-spd"></span></span><span class="o-v"><span class="o-l">고도</span><span class="o-n o-alt"></span></span></span>' +
-  '<span class="o-row o-br"><span class="o-v"><span class="o-l">전류</span><span class="o-n o-cur"></span></span><span class="o-v"><span class="o-l">거리</span><span class="o-n o-dst"></span></span></span></div>';
+  '<span><span class="o-l">GPS</span><span class="o-gps"></span></span><span><span class="o-l">BAT</span><span class="o-bat"></span></span></span>' +
+  '<span class="o-bl"><span class="o-ha"><span class="o-hp"><svg viewBox="0 0 64 64" style="transform:translateZ(0px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#0008"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(1px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(2px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(3px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(4px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(5px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(6px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(7px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(8px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#fff"/></svg></span></span><span><span class="o-l">HOME</span><span class="o-hd"></span></span></span>' +
+  '<span class="o-br"><span><span class="o-l">WP</span><span class="o-wp"></span></span><span class="o-wd"></span><span><span class="o-l">ETA</span><span class="o-eta"></span></span></span></div>';
 const CAM_VIEW = '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video>' + CAM_OSD + '<b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>';
 const CAM_CSS = `#camSt { cursor: pointer; }
 #camSt:not(.on) svg.i { opacity: .35; } #camSt.on { color: var(--acc); }
@@ -2217,27 +2232,27 @@ const CAM_CSS = `#camSt { cursor: pointer; }
 #camView i[data-c=se] { right: 0; bottom: 0; cursor: nwse-resize; } #camView i[data-c=se]::after { right: 5px; bottom: 5px; border-right-width: 2px; border-bottom-width: 2px; }
 #camView .osd { position: absolute; inset: 0; pointer-events: none; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000, 0 0 2px #000; --k: 0.33; }
 #camView.nosd .osd, #camView.stall .osd { display: none; } #camView:not(.nosd) .ci { display: none; }
-#camView .osd > span { position: absolute; }
-#camView .o-l { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; opacity: .85; }
-#camView .o-md, #camView .o-tr { top: calc(18px * var(--k)); font-size: max(10px, calc(18px * var(--k))); }
-#camView .o-md { left: calc(22px * var(--k)); } #camView .o-tr { right: calc(22px * var(--k)); display: flex; align-items: center; gap: calc(18px * var(--k)); }
-#camView .o-bars { display: inline-flex; gap: max(1px, calc(2px * var(--k))); align-items: flex-end; height: calc(14px * var(--k)); margin-left: calc(6px * var(--k)); }
+#camView .o-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000); }
+#camView .o-s { stroke: #fff; stroke-width: 2; fill: none; } #camView .o-f { fill: #fff; }
+#camView .o-bx { stroke: #fff; stroke-width: 2; fill: #0008; }
+#camView .o-svg text { fill: #fff; font-weight: 700; }
+#camView .o-ts { font-size: max(15px, calc(9px / var(--k))); } #camView .o-tm { font-size: max(20px, calc(11px / var(--k))); }
+#camView .o-tb { font-size: max(24px, calc(12px / var(--k))); } #camView .o-tl { font-size: max(13px, calc(8px / var(--k))); font-weight: 600; letter-spacing: .06em; }
+#camView .osd > span { position: absolute; display: flex; align-items: baseline; gap: calc(22px * var(--k)); font-size: max(11px, calc(20px * var(--k))); line-height: 1; }
+#camView .o-l { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; letter-spacing: .06em; margin-right: calc(6px * var(--k)); }
+#camView .o-u { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; margin-left: 2px; }
+#camView .o-tl2 { left: calc(28px * var(--k)); top: calc(18px * var(--k)); }
+#camView .o-arm { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; letter-spacing: .06em; border: 1.5px solid #fff; padding: calc(2px * var(--k) + 1px) calc(5px * var(--k) + 1px); }
+#camView .o-tr { right: calc(28px * var(--k)); top: calc(18px * var(--k)); }
+#camView .o-bars { display: inline-flex; gap: max(1px, calc(2px * var(--k))); align-items: flex-end; height: max(8px, calc(15px * var(--k))); }
 #camView .o-bars span { width: max(2px, calc(4px * var(--k))); background: #fff; box-shadow: 0 0 2px #000; opacity: .3; }
-#camView .o-bars span:nth-child(1) { height: 30%; } #camView .o-bars span:nth-child(2) { height: 47%; } #camView .o-bars span:nth-child(3) { height: 65%; } #camView .o-bars span:nth-child(4) { height: 82%; } #camView .o-bars span:nth-child(5) { height: 100%; }
+#camView .o-bars span:nth-child(1) { height: 30%; } #camView .o-bars span:nth-child(2) { height: 50%; } #camView .o-bars span:nth-child(3) { height: 70%; } #camView .o-bars span:nth-child(4) { height: 85%; } #camView .o-bars span:nth-child(5) { height: 100%; }
 #camView .o-bars span.on { opacity: 1; }
-#camView .o-u { font-size: .58em; font-weight: 600; margin-left: 2px; }
-#camView .o-hd { left: 50%; top: calc(14px * var(--k)); transform: translateX(-50%); width: calc(420px * var(--k)); height: calc(30px * var(--k)); overflow: visible; }
-#camView .o-tp { position: absolute; inset: 0; overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); mask: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); }
-#camView .o-st { position: absolute; left: 50%; top: 0; bottom: 0; }
-#camView .o-st span { position: absolute; bottom: calc(4px * var(--k)); width: max(1px, calc(2px * var(--k))); height: calc(8px * var(--k)); background: #fff; box-shadow: 0 0 2px #000; transform: translateX(-50%); }
-#camView .o-st span.m { height: calc(5px * var(--k)); }
-#camView .o-hv { position: absolute; left: 50%; top: calc(30px * var(--k) + 4px); transform: translateX(-50%); font-size: max(10px, calc(16px * var(--k))); }
-#camView .o-hv::before { content: ''; position: absolute; left: 50%; top: calc(-10px * var(--k) - 2px); transform: translateX(-50%); border: calc(5px * var(--k) + 1px) solid transparent; border-bottom-color: #fff; }
-#camView .o-hz { left: 50%; top: 50%; width: calc(240px * var(--k)); height: 2px; }
-#camView .o-hz span { position: absolute; top: 0; width: 37.5%; height: 2px; background: #fff; box-shadow: 0 0 2px #000; } #camView .o-hz span + span { right: 0; }
-#camView .o-row { bottom: calc(20px * var(--k)); display: flex; gap: calc(34px * var(--k)); } #camView .o-bl { left: calc(22px * var(--k)); } #camView .o-br { right: calc(22px * var(--k)); }
-#camView .o-v { display: flex; flex-direction: column; align-items: center; min-width: calc(86px * var(--k)); }
-#camView .o-n { font-size: max(13px, calc(32px * var(--k))); line-height: 1.05; }`;
+#camView .o-bl { left: calc(28px * var(--k)); bottom: calc(30px * var(--k)); flex-direction: column; align-items: flex-start; gap: calc(10px * var(--k)); }
+#camView .o-br { right: calc(28px * var(--k)); bottom: calc(30px * var(--k)); }
+#camView .o-ha { position: relative; width: max(26px, calc(64px * var(--k))); aspect-ratio: 1; perspective: max(65px, calc(160px * var(--k))); }
+#camView .o-hp { position: absolute; inset: 0; transform-style: preserve-3d; }
+#camView .o-hp svg { position: absolute; inset: 0; width: 100%; height: 100%; }`;
 // 웹 — 로그 재생 중에만 캠 버튼이 보이고, 랩서버에 올라간 녹화만 재생 시각에 맞춰 튼다.
 // 🔴 웹은 실시간 영상을 열지 않는다 (camMode 의 live 는 APP 만) — 2026-11-10 사용자 결정
 function webCamInit() {
@@ -2253,10 +2268,20 @@ function camInit() {
   try { CAM.osd = localStorage.getItem(CAM_OSD_KEY) !== '0'; } catch { /* 없음 — 켜짐 */ }
   const el = $('camView');
   el.classList.toggle('nosd', !CAM.osd);
-  const st = el.querySelector('.o-st');   // 방위 눈금 — 5° 마다, 15° 마다 길게, 45° 마다 글자. -180~540 을 깔고 밀어서 보인다
+  // 방위 눈금 — 5° 마다, 15° 마다 길게, 45° 마다 글자. -180~540 을 깔고 밀어서 보인다 (4 px/°)
+  let st = '';
   for (let a = -180; a <= 540; a += 5) {
-    st.insertAdjacentHTML('beforeend', `<span class="${a % 15 ? 'm' : ''}" style="left:calc(${a} * 3.2px * var(--k))"></span>`);
+    const l = a % 15 ? 6 : 12;
+    st += `<line class="o-s" x1="${a * 4}" y1="${54 - l}" x2="${a * 4}" y2="54"/>`;
+    if (a % 45 === 0) st += `<text class="o-ts o-hl" data-a="${a}" x="${a * 4}" y="36" text-anchor="middle">${a % 90 ? String((a + 360) % 360).padStart(3, '0') : 'NESW'[((a + 360) % 360) / 90]}</text>`;
   }
+  el.querySelector('.o-st').innerHTML = st;
+  let rl = '';   // 롤 눈금 — 아래 호
+  for (const a of [-45, -30, -20, -10, 0, 10, 20, 30, 45]) {
+    const t = a * Math.PI / 180, l = a % 30 ? 8 : 14;
+    rl += `<line class="o-s" x1="${(120 * Math.sin(t)).toFixed(1)}" y1="${(120 * Math.cos(t)).toFixed(1)}" x2="${((120 + l) * Math.sin(t)).toFixed(1)}" y2="${((120 + l) * Math.cos(t)).toFixed(1)}"/>`;
+  }
+  el.querySelector('.o-roll').innerHTML = rl + '<path class="o-f o-rp" d="M0 117 l-7 -13 h14z"/>';
   let drag = null;
   const pts = new Map();   // 두 손가락 — 벌리면 커지고 오므리면 작아진다 (가운데 고정)
   const pinch = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
@@ -2336,27 +2361,72 @@ function camShow() {
   camPlace();
 }
 // 정보 오버레이 — 실시간은 지금 텔레메트리, 재생은 그 시각의 로그 값 (render 가 부른다). 링크는 실시간(앱)에서만
+// 테이프 눈금 — 눈금 자리(v0)가 바뀔 때만 다시 깔고, 사이는 밀어서 보인다
+function camTape(g, val, step, x, side) {
+  const ppu = 140 / (step * 3), v0 = Math.round(val / step) * step;
+  if (g.dataset.v0 !== String(v0)) {
+    g.dataset.v0 = v0;
+    let h = '';
+    for (let i = -5; i <= 5; i++) {
+      const y = 400 - i * step * ppu, y2 = y - step / 2 * ppu;
+      h += `<path class="o-s" d="M${x} ${y} h${side * 12} M${x} ${y2} h${side * 6}"/><text class="o-ts" x="${x + side * 18}" y="${y + 6}" text-anchor="${side > 0 ? 'start' : 'end'}">${v0 + i * step}</text>`;
+    }
+    g.innerHTML = h;
+  }
+  g.setAttribute('transform', `translate(0 ${((val - v0) * ppu).toFixed(1)})`);
+  g.querySelectorAll('text').forEach((t, i) => { t.style.visibility = Math.abs((i - 5) * step - (val - v0)) * ppu < 26 ? 'hidden' : ''; });   // 값 상자 밑은 비운다
+}
 function camOsd() {
   const el = $('camView');
   if (!el || el.hidden || !CAM.osd) return;
   const d = D(), q = (c) => el.querySelector(c);
-  const v = (x, n) => x == null || !Number.isFinite(x) ? '—' : x.toFixed(n);
+  const ok = (x) => x != null && Number.isFinite(x);
+  const v = (x, n) => ok(x) ? x.toFixed(n) : '—';
   const nu = (x, n, u) => `${v(x, n)}<span class="o-u">${u}</span>`;
+  const n360 = (a) => ((a % 360) + 360) % 360, rel = (a) => ((a % 360) + 540) % 360 - 180;
   q('.o-md').textContent = $('mode').textContent || '';
+  q('.o-arm').hidden = !d.armed;
+  // 방위
   const h = d.hdg != null ? d.hdg : d.yaw;
-  q('.o-st').style.transform = h == null ? '' : `translateX(calc(${(-((h % 360) + 360) % 360).toFixed(1)} * 3.2px * var(--k)))`;
-  q('.o-hv').textContent = h == null ? '—' : String(Math.round(((h % 360) + 360) % 360)).padStart(3, '0') + '°';
+  q('.o-st').setAttribute('transform', `translate(${640 - (h == null ? 0 : n360(h)) * 4} 0)`);
+  q('.o-hv').textContent = h == null ? '—' : String(Math.round(n360(h)) % 360).padStart(3, '0');
+  el.querySelectorAll('.o-hl').forEach((t) => { t.style.visibility = h != null && Math.abs(+t.dataset.a - n360(h)) < 12 ? 'hidden' : ''; });   // 가운데 값과 겹치는 글자는 숨긴다
+  // 링크 · GPS · 배터리
   const lk = !pb.on && APP ? (APP_ST.links || []).find((l) => l.kind === LINK.active) : null;
   q('.o-lk').hidden = !lk;
   if (lk) { q('.o-lkn').textContent = lk.kind; q('.o-bars').querySelectorAll('span').forEach((s, i) => s.classList.toggle('on', i < lk.q)); }
   q('.o-gps').textContent = d.sats == null ? '—' : String(d.sats);
-  q('.o-bat').innerHTML = d.batt_pct == null ? '—' : `${d.batt_pct}<span class="o-u">%</span>` + (d.volt != null ? ` <span style="font-weight:600">(${d.volt.toFixed(1)}<span class="o-u" style="margin-left:1px">V</span>)</span>` : '');
-  const r = d.roll || 0, p = Math.max(-40, Math.min(40, d.pitch || 0));   // 계기판 자세계와 같은 꼴 — 기체가 기울면 반대로
-  q('.o-hz').style.transform = `translate(-50%, -50%) rotate(${(-r).toFixed(1)}deg) translateY(calc(${(p * 4).toFixed(1)}px * var(--k)))`;
-  q('.o-spd').innerHTML = nu(d.groundspeed, 1, 'm/s');
-  q('.o-alt').innerHTML = nu(d.alt, 1, 'm');
-  q('.o-cur').innerHTML = nu(d.cur, 0, 'A');
-  q('.o-dst').innerHTML = nu(geo.home, 0, 'm');
+  q('.o-bat').innerHTML = d.batt_pct == null ? '—' : `${d.batt_pct}<span class="o-u">%</span>`;
+  // 자세 — 계기판 자세계와 같은 꼴 (기체가 기울면 반대로). 캠이 아래로 달려 실제 지평선과는 맞추지 않는다
+  const r = d.roll || 0, p = Math.max(-40, Math.min(40, d.pitch || 0));
+  q('.o-att').setAttribute('transform', `translate(640 400) rotate(${(-r).toFixed(1)}) translate(0 ${(p * 6).toFixed(1)})`);
+  q('.o-rp').setAttribute('transform', `rotate(${(-Math.max(-50, Math.min(50, r))).toFixed(1)})`);
+  q('.o-rv').textContent = ok(d.roll) ? `${Math.abs(r).toFixed(0)}° ${r < 0 ? 'L' : 'R'}` : '—';
+  // 속도 · 고도
+  camTape(q('.o-spdt'), ok(d.airspeed) ? d.airspeed : 0, 2, 148, 1);
+  camTape(q('.o-altt'), ok(d.alt) ? d.alt : 0, 10, 1132, -1);
+  q('.o-spd').textContent = v(d.airspeed, 0);
+  q('.o-alt').textContent = v(d.alt, 0);
+  q('.o-gs').textContent = v(d.groundspeed, 1);
+  // 홈 — 기체 기준 방향으로 화살표를 돌린다
+  const hb = geo.home != null && geo.home > 1 ? Math.atan2(-geo.e, -geo.n) * 180 / Math.PI : null;
+  q('.o-ha').style.visibility = hb != null && h != null ? '' : 'hidden';
+  if (hb != null && h != null) q('.o-hp').style.transform = `rotateX(50deg) rotateZ(${rel(hb - h).toFixed(1)}deg)`;
+  q('.o-hd').innerHTML = nu(geo.home, 0, 'm');
+  // 다음 WP — 번호/총수 · 거리 · 남은 시간(거리 ÷ 지면속도)
+  const items = pb.on ? (pb.fl?.mission || []).map((m) => ({ lat: m[0], lon: m[1], seq: m[2] })) : misView();
+  const wi = d.wp_seq == null ? -1 : items.findIndex((it) => it.seq === d.wp_seq);
+  const wp = wi >= 0 && misPos(items[wi]) && d.lat != null ? items[wi] : null;
+  const wd = wp ? hav(d.lat, d.lon, wp.lat, wp.lon) : null;
+  q('.o-br').style.visibility = wi >= 0 ? '' : 'hidden';
+  q('.o-wp').innerHTML = wi >= 0 ? `${wi + 1}<span class="o-u">/${items.length}</span>` : '';
+  q('.o-wd').innerHTML = nu(wd, 0, 'm');
+  const eta = wd != null && (d.groundspeed || 0) > 1 ? Math.round(wd / d.groundspeed) : null;
+  q('.o-eta').textContent = eta == null ? '—' : `${String(Math.floor(eta / 60)).padStart(2, '0')}:${String(eta % 60).padStart(2, '0')}`;
+  const wb = wp && h != null ? rel(Math.atan2((wp.lon - d.lon) * Math.cos(d.lat * Math.PI / 180), wp.lat - d.lat) * 180 / Math.PI - h) : null;
+  const wm = q('.o-wpm');
+  wm.style.visibility = wb != null && Math.abs(wb) <= 45 ? '' : 'hidden';
+  if (wb != null) wm.setAttribute('transform', `translate(${(640 + wb * 4).toFixed(1)} 0)`);
 }
 function camSet(on) {
   CAM.on = on;
