@@ -2189,7 +2189,7 @@ const REC_FPS = 30;   // 기내 녹화 (pi/cam/shadex_cam.py FPS)
 const CAM_OSD_KEY = 'shadexCamOsd';
 const CAM_KEY = 'shadexCam2', CAM_MIN = 160, CAM_G = 8;   // 2 — 화면 기준 좌표 (옛 shadexCam 은 무대 기준)
 // 정보 오버레이 (2026-11-15 HUD 목업 v3) — 흰색, 영어. 1280×720 좌표의 SVG 가 창 크기에 맞춰 늘고, 글자만 최소 크기를 지킨다
-// 위: 모드·ARM · 방위 테이프(◇ 다음 WP) · 링크·GPS·배터리 / 가운데: 대기속도·고도 테이프 · 수평선 ±10° · 정면 십자 · 롤 / 아래: 홈 화살표·거리 · WP·거리·ETA
+// 위: 모드 · 방위 테이프(◇ 다음 WP) · 링크·배터리 / 가운데: 대기속도·고도 테이프 · 수평선 ±10° · 정면 십자 · 롤 / 아래: 홈 화살표·거리 · WP·거리·ETA
 const CAM_OSD = '<div class="osd"><svg class="o-svg" viewBox="0 0 1280 720">' +
   '<defs><linearGradient id="oFade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".2" stop-color="#fff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
   '<mask id="oHdM"><rect x="450" y="0" width="380" height="60" fill="url(#oFade)"/></mask>' +
@@ -2207,9 +2207,9 @@ const CAM_OSD = '<div class="osd"><svg class="o-svg" viewBox="0 0 1280 720">' +
   '<g class="o-sb" transform="translate(1128 400)"><path class="o-bx" d="M0 0 l-10 -17 h-88 v34 h88z"/><text class="o-alt o-tb" x="-54" y="8" text-anchor="middle"></text></g>' +
   '<text class="o-tl" x="148" y="246" text-anchor="end">SPD m/s</text><text class="o-tl" x="1132" y="246" text-anchor="start">ALT m</text>' +
   '<text class="o-ts" x="148" y="572" text-anchor="end"><tspan class="o-tl">GS </tspan><tspan class="o-gs"></tspan></text></svg>' +
-  '<span class="o-tl2"><span class="o-md"></span><span class="o-arm">ARM</span></span>' +
+  '<span class="o-tl2"><span class="o-md"></span></span>' +
   '<span class="o-tr"><span class="o-lk"><span class="o-l o-lkn"></span><span class="o-bars"><span></span><span></span><span></span><span></span><span></span></span></span>' +
-  '<span><span class="o-l">GPS</span><span class="o-gps"></span></span><span><span class="o-l">BAT</span><span class="o-bat"></span></span></span>' +
+  '<span class="o-bw"><svg viewBox="0 0 30 16"><rect x=".75" y=".75" width="25.5" height="14.5" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="27.5" y="5" width="2" height="6" rx="1" fill="currentColor"/><rect class="o-bf" x="3" y="3" width="0" height="10" rx="1.8" fill="currentColor"/></svg><span class="o-bat"></span></span></span>' +
   '<span class="o-bl"><span class="o-ha"><span class="o-hp"><svg viewBox="0 0 64 64" style="transform:translateZ(0px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#0008"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(1px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(2px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(3px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(4px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(5px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(6px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(7px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#9a9a9a"/></svg><svg viewBox="0 0 64 64" style="transform:translateZ(8px)"><path d="M32 2 L58 58 L32 44 L6 58 Z" fill="#fff"/></svg></span></span><span><span class="o-l">HOME</span><span class="o-hd"></span></span></span>' +
   '<span class="o-br"><span><span class="o-l">WP</span><span class="o-wp"></span></span><span class="o-wd"></span><span><span class="o-l">ETA</span><span class="o-eta"></span></span></span></div>';
 const CAM_VIEW = '<div id="camView" hidden><img alt=""><video muted playsinline preload="auto"></video>' + CAM_OSD + '<b>멈춤</b><span class="ci"></span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>';
@@ -2243,8 +2243,9 @@ const CAM_CSS = `#camSt { cursor: pointer; }
 #camView .o-l { font-size: max(8px, calc(13px * var(--k))); font-weight: 500; letter-spacing: .06em; margin-right: calc(6px * var(--k)); }
 #camView .o-u { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; margin-left: 2px; }
 #camView .o-tl2 { left: calc(28px * var(--k)); top: calc(18px * var(--k)); }
-#camView .o-arm { font-size: max(8px, calc(13px * var(--k))); font-weight: 600; letter-spacing: .06em; border: 1.5px solid #fff; padding: calc(2px * var(--k) + 1px) calc(5px * var(--k) + 1px); }
-#camView .o-tr { right: calc(28px * var(--k)); top: calc(18px * var(--k)); }
+#camView .o-bw { display: inline-flex; align-items: center; gap: max(4px, calc(6px * var(--k))); } #camView .o-bw svg { width: max(18px, calc(30px * var(--k))); height: auto; filter: drop-shadow(0 0 1.5px #000c); }
+#camView .o-bw.warn { color: var(--warn); } #camView .o-bw.bad { color: var(--bad); }
+#camView .o-tr { right: calc(28px * var(--k)); top: calc(18px * var(--k)); align-items: center !important; }
 #camView .o-bars { display: inline-flex; gap: max(1px, calc(2px * var(--k))); align-items: flex-end; height: max(8px, calc(15px * var(--k))); }
 #camView .o-bars span { width: max(2px, calc(4px * var(--k))); background: #fff; box-shadow: 0 0 2px #000; opacity: .3; }
 #camView .o-bars span:nth-child(1) { height: 30%; } #camView .o-bars span:nth-child(2) { height: 50%; } #camView .o-bars span:nth-child(3) { height: 70%; } #camView .o-bars span:nth-child(4) { height: 85%; } #camView .o-bars span:nth-child(5) { height: 100%; }
@@ -2390,7 +2391,6 @@ function camOsd() {
   const nu = (x, n, u) => `${v(x, n)}<span class="o-u">${u}</span>`;
   const n360 = (a) => ((a % 360) + 360) % 360, rel = (a) => ((a % 360) + 540) % 360 - 180;
   q('.o-md').textContent = $('mode').textContent || '';
-  q('.o-arm').hidden = !d.armed;
   // 방위
   const h = d.hdg != null ? d.hdg : d.yaw;
   q('.o-st').setAttribute('transform', `translate(${640 - (h == null ? 0 : n360(h)) * 4} 0)`);
@@ -2400,8 +2400,9 @@ function camOsd() {
   const lk = !pb.on && APP ? (APP_ST.links || []).find((l) => l.kind === LINK.active) : null;
   q('.o-lk').hidden = !lk;
   if (lk) { q('.o-lkn').textContent = lk.kind; q('.o-bars').querySelectorAll('span').forEach((s, i) => s.classList.toggle('on', i < lk.q)); }
-  q('.o-gps').textContent = d.sats == null ? '—' : String(d.sats);
-  q('.o-bat').innerHTML = d.batt_pct == null ? '—' : `${d.batt_pct}<span class="o-u">%</span>`;
+  q('.o-bat').innerHTML = d.batt_pct == null ? '—' : `${d.batt_pct}<span class="o-u">%</span>`;   // 웹 상단 배터리와 같은 꼴·같은 기준 (35 % 주황, 20 % 빨강)
+  q('.o-bw').className = 'o-bw ' + lvl(d.batt_pct, 35, 20);
+  q('.o-bf').setAttribute('width', d.batt_pct != null ? (21 * Math.max(0, Math.min(100, d.batt_pct)) / 100).toFixed(1) : 0);
   // 자세 — 계기판 자세계와 같은 꼴 (기체가 기울면 반대로). 캠이 아래로 달려 실제 지평선과는 맞추지 않는다
   const r = d.roll || 0, p = Math.max(-40, Math.min(40, d.pitch || 0));
   q('.o-att').setAttribute('transform', `translate(640 400) rotate(${(-r).toFixed(1)}) translate(0 ${(p * 6).toFixed(1)})`);
