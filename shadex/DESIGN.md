@@ -145,7 +145,7 @@ nmcli -f 802-11-wireless.ssid,connection.autoconnect-priority,ipv4.never-default
   `POST /api/mission/check`, `POST /api/mission/upload`(ARM 이면 거부 → 백업 → 업로드 → 되읽기 대조 →
   `FC_CHANGELOG.md` 한 줄 → 커밋 → 푸시 재시도), `GET /api/missions`·`POST /api/missions/save`·
   `/api/missions/rename`(번호는 그대로)·`/api/missions/delete`. 편집기 명령은 이륙·경유·호버·착륙·속도(178, frame 2)
-  와 VTOL 이륙·착륙(84·85, 2026-11-16)이다. 끝은 항상 착륙 — `MIS_TKO_LAND_REQ=2` 라 착륙 없는 미션은 FC 가 거부한다.
+  와 VTOL 이륙·착륙(84·85, 2026-11-16)이다. 호버(19)는 「선회·호버」 — 반경(p3, 80~500 m, 비면 80)을 받아 고정익이면 그 반경으로 돈다 (PX4 1.17 은 18 LOITER_TURNS 미지원). 끝은 항상 착륙 — `MIS_TKO_LAND_REQ=2` 라 착륙 없는 미션은 FC 가 거부한다.
   `GET|POST /api/mission/params` 는 미션 세팅의 FC 값(`RTL_RETURN_ALT`·`MPC_XY_CRUISE`)만 읽고 쓴다 — 쓰기는
   ARM 이면 거부 → `PARAM_SET` → 저장(`PREFLIGHT_STORAGE`) → 되읽기 → `FC_CHANGELOG.md` 한 줄 → 커밋.
   읽거나 올린 미션은 `~/.cache/shadex/fc_mission.json` → 트래커 → 웹 미션 탭으로 간다.

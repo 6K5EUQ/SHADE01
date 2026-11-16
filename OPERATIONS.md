@@ -91,11 +91,12 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 슬롯 간 여유는 가장 좁은 곳 63us (2026-09-09 실측). **CH6 RC 캘리브레이션 금지.**
 [상세·실측 PWM](components/transmitters/radiomaster-boxer/switch-mapping.md)
 
-## 현재 상태 (2026-11-16 — `params/px4_params_20261116-131436-post-qc.params`)
+## 현재 상태 (2026-11-16 — `params/px4_params_20261116-1325-post-aspdfb.params`)
 
 | 항목 | 상태 |
 |---|---|
 | 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(CH8, `RC_MAP_TRANS_SW=8`) · 미션 `84`/`85`. `VT_ARSP_TRANS=15`, `VT_ELEV_MC_LOCK=1` |
+| 피토 고장 시 | `ASPD_FALLBACK=1` (2026-11-16) — GPS 대지속도 − 바람 추정으로 대기속도를 대신한다 |
 | 고정익 속도 | 실속 10 / 최소 13 / 순항 18 / 최대 23 m/s (`FW_AIRSPD_*`, 제조사 실속 10·순항 18~21) |
 | 퀵슈트 | `VT_FW_MIN_ALT=15` · `VT_FW_QC_P=50` · `VT_FW_QC_R=70` (비행 한계 30°·50° 위 20°, Foxtech Loong 2160 과 같은 값) · `VT_QC_ALT_LOSS=15` → 쿼드 복귀 후 RTL (`COM_QC_ACT=0`) |
 | 비행모드 | 슬롯1~6 = Mission / STAB / ALT / POS / POS / RTL (`COM_FLTMODE1..6` = 3/8/1/2/2/5) |

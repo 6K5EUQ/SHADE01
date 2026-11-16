@@ -62,6 +62,8 @@ NAME = {16: 'WAYPOINT', 17: 'LOITER_UNLIM', 18: 'LOITER_TURNS', 19: 'LOITER_TIME
 
 # SHADEX 편집기가 허용하는 명령 (DESIGN.md 「미션 탭」). CLI 검사는 이것으로 막지 않는다.
 ALLOWED = (22, 16, 19, 21, 178, 84, 85)
+# 선회·호버(19) 반경 p3 — 고정익 선회 반경 NAV_LOITER_RAD(80) 보다 작으면 못 돈다. 0·없음 = 80
+TURN_R_MIN, TURN_R_MAX = 80.0, 500.0
 # 홈 기준 상대고도 프레임 (GLOBAL_RELATIVE_ALT, 그 _INT 판).
 RELATIVE_FRAMES = (3, 6)
 # 위치 없는 명령은 MAV_FRAME_MISSION(2) 으로 보낸다 — PX4 는 전역 프레임의 DO_CHANGE_SPEED 를 거부한다.
@@ -273,6 +275,9 @@ def validate_api(items):
             errors.append('%d번 항목: 속도(p2)가 0 이하다' % i)
         if it.get('cmd') == 19 and not (p and _is_num(p[0]) and p[0] > 0):
             warnings.append('%d번 항목: LOITER_TIME 체류 초(p1)가 0 이하다' % i)
+        r = p[2] if len(p) > 2 else None
+        if it.get('cmd') == 19 and _is_num(r) and r != 0 and not TURN_R_MIN <= abs(r) <= TURN_R_MAX:
+            errors.append('%d번 항목: 선회 반경(p3) %s m — %g~%g m 만' % (i, r, TURN_R_MIN, TURN_R_MAX))
         if it.get('cmd') in (22, 84, 16, 19) and _is_num(alt) and alt <= 0:
             warnings.append('%d번 항목: 고도 %s m' % (i, alt))
     return errors, warnings

@@ -46,6 +46,7 @@ EXPECT = {
     'FW_AIRSPD_MIN':   (13, 'warn', '실속 × 1.3'),
     'FW_AIRSPD_TRIM':  (18, 'warn', '제조사 순항 18~21 m/s'),
     'FW_AIRSPD_MAX':   (23, 'warn', '순항 상한 + 여유'),
+    'ASPD_FALLBACK':   (1, 'warn', '피토 고장 판정 시 GPS−바람 추정 대기속도로 (0 이면 순항 스로틀만 믿는다)'),
     'VT_FW_MIN_ALT':   (15, 'blk', '퀵슈트 — 고정익 중 이 고도 아래면 쿼드 복귀. 0 이면 안전망이 없다'),
     'VT_FW_QC_P':      (50, 'blk', '퀵슈트 — 피치 한계. FW_P_LIM_MAX 30 위 20° (같으면 정상 비행에서 걸린다)'),
     'VT_FW_QC_R':      (70, 'blk', '퀵슈트 — 롤 한계. FW_R_LIM 50 위 20°'),
@@ -615,7 +616,7 @@ def check_params(r, p):
     # 이름을 붙여 두면 절차 목록이 저절로 절 단위로 줄선다.
     G = {
         'RC_MAP_TRANS_SW': '고정익·천이', 'VT_ELEV_MC_LOCK': '고정익·천이',
-        'VT_ARSP_TRANS': '고정익·천이', 'FW_AIRSPD_STALL': '고정익·천이', 'FW_AIRSPD_MIN': '고정익·천이',
+        'VT_ARSP_TRANS': '고정익·천이', 'ASPD_FALLBACK': '고정익·천이', 'FW_AIRSPD_STALL': '고정익·천이', 'FW_AIRSPD_MIN': '고정익·천이',
         'FW_AIRSPD_TRIM': '고정익·천이', 'FW_AIRSPD_MAX': '고정익·천이', 'VT_FW_MIN_ALT': '고정익·천이',
         'VT_FW_QC_P': '고정익·천이', 'VT_FW_QC_R': '고정익·천이', 'VT_QC_ALT_LOSS': '고정익·천이',
         'NAV_RCL_ACT': 'failsafe', 'NAV_DLL_ACT': 'failsafe',
@@ -1159,7 +1160,7 @@ GROUP_NEEDS = {
     '고정익·천이': {
         'params': ['RC_MAP_TRANS_SW', 'VT_ELEV_MC_LOCK', 'VT_ARSP_TRANS', 'FW_AIRSPD_STALL', 'FW_AIRSPD_MIN',
                    'FW_AIRSPD_TRIM', 'FW_AIRSPD_MAX', 'VT_FW_MIN_ALT', 'VT_FW_QC_P', 'VT_FW_QC_R',
-                   'VT_QC_ALT_LOSS'] + FLTMODE_PARAMS,
+                   'VT_QC_ALT_LOSS', 'ASPD_FALLBACK'] + FLTMODE_PARAMS,
         'tel': ['vtol_state'],
     },
     'failsafe': {

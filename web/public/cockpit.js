@@ -1931,7 +1931,10 @@ addEventListener('keydown', (e) => {
 const MIS_EDIT = APP;   // 웹은 보기만, 앱(rim3)은 편집·업로드
 const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: [], busy: false, layer: null, markers: [], names: [], init: false, fitted: false,
   undo: [], defAlt: null, fcp: null };   // undo 바꾸기 전 항목(JSON) · defAlt 새 지점 고도 · fcp FC 세팅 값
-const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙', 178: '속도' };
+const MIS_CMD = { 22: '이륙', 16: '경유', 19: '선회·호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙', 178: '속도' };
+// 선회·호버(LOITER_TIME) — p1 초, p3 반경 m. 쿼드는 그 자리 정지, 고정익은 반경으로 원을 돈다 (비면 NAV_LOITER_RAD=80).
+//   PX4 1.17 은 LOITER_TURNS(18) 를 지원하지 않는다 (mavlink_mission.cpp → MAV_MISSION_UNSUPPORTED). 반경 하한은 서버 검사가 막는다
+const MIS_TURN_R = 80;
 const MIS_SPD = 178;   // DO_CHANGE_SPEED — 위치 없음(frame 2), p2 = m/s
 const misOnMap = () => tab === 'mis';
 // 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
@@ -2128,6 +2131,10 @@ function misDraw() {
         .on('click', () => setTimeout(() => misInsert(j, { lat: ll[0], lng: ll[1] }), 0)).addTo(MIS.layer);
     }
   }
+  // 선회 원 — 고정익 미션(84)일 때 실제로 도는 자리
+  if (items.some((x) => x.cmd === 84)) items.forEach((it) => {
+    if (it.cmd === 19 && misPos(it)) L.circle([it.lat, it.lon], { radius: Math.abs(it.params && it.params[2] ? it.params[2] : MIS_TURN_R), color: '#3e6ae1', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(MIS.layer);
+  });
   items.forEach((it, i) => {
     if (!misPos(it)) return;
     const mk = L.marker([it.lat, it.lon], { draggable: MIS_EDIT, interactive: MIS_EDIT, icon: L.divIcon({ className: 'mk' + (cur === it.seq ? ' cur' : '') + (i === MIS.sel ? ' sel' : ''), html: `<b>${i + 1}</b>${clr[i] == null ? '' : `<i${clr[i] < MIS_CLEAR ? ' class="bad"' : ''}>${Math.round(clr[i])} m</i>`}`, iconSize: [26, 26], iconAnchor: [13, 13] }) });
@@ -2821,9 +2828,11 @@ function misEditInit() {
     } else if (f === 'cmd') {
       it.cmd = Number(el.value); it.params = it.params || [null, null, null, null];
       it.params[0] = it.cmd === 19 ? (it.params[0] ?? 10) : null;
+      if (it.cmd !== 19) it.params[2] = null;
       misTable(); misOpt(); misDraw();
     } else if (f === 'alt') { it.alt = Number(el.value); misTable(); }
     else if (f === 'hold') it.params[0] = el.value === '' ? null : Number(el.value);
+    else if (f === 'rad') { it.params[2] = el.value === '' ? null : Number(el.value); misDraw(); }
     else if (f === 'lat' || f === 'lon') {
       const v = Number(el.value);
       if (el.value === '' || !isFinite(v)) { misOpt(); return; }
@@ -2856,7 +2865,8 @@ function misOpt() {
   if (it.cmd === MIS_SPD) { box.innerHTML = `<span>속도</span><input type="number" min="0.5" step="0.5" data-f="spd" value="${it.params[1] ?? ''}">${btns}`; return; }
   const opts = Object.entries(MIS_CMD).filter(([c]) => Number(c) !== MIS_SPD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}>${n}</option>`).join('') +
     (MIS_CMD[it.cmd] ? '' : `<option value="${it.cmd}" selected disabled>${it.cmd}</option>`);
-  const hold = it.cmd === 19 ? `<span>호버초</span><input type="number" min="0" step="1" data-f="hold" value="${it.params && it.params[0] != null ? it.params[0] : ''}">` : '';
+  const hold = it.cmd === 19 ? `<span>초</span><input type="number" min="0" step="1" data-f="hold" value="${it.params && it.params[0] != null ? it.params[0] : ''}">` +
+    `<span>반경</span><input type="number" min="${MIS_TURN_R}" step="10" placeholder="${MIS_TURN_R}" data-f="rad" value="${it.params && it.params[2] ? it.params[2] : ''}">` : '';
   box.innerHTML = `<span>명령</span><select data-f="cmd">${opts}</select>` +
     `<span>고도</span><input type="number" step="0.5" data-f="alt" value="${it.alt ?? ''}">${hold}` +
     `<span>위도</span><input type="number" step="0.0000001" data-f="lat" value="${it.lat}">` +

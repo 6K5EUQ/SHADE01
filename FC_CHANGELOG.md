@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-16 13:21 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | `ASPD_FALLBACK` | `0` → **`1`** | 피토가 고장 판정(`ASPD_DO_CHECKS=7`, GPS−바람 예상과 5 m/s 넘게 어긋남)되면 「GPS 대지속도 − 바람」 추정 대기속도로 계속 속도 제어. 0 이면 대기속도 없이 순항 스로틀(`FW_THR_TRIM`, 아직 미측정)만 믿는다. 사용자 승인. 되읽기 일치, 스냅샷 `params/px4_params_20261116-1325-post-aspdfb.params` |
 | 2026-11-16 13:14 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | `VT_FW_QC_R` · `VT_FW_QC_P` · `MPC_XY_CRUISE` | `50`→**`70`** · `35`→**`50`** · `3`→**`8`** | 퀵슈트 각도가 비행 한계(`FW_R_LIM=50`·`FW_P_LIM_MAX=30`)와 붙어 정상 선회·상승에서 오작동할 수 있었다 — 20° 위로 (PX4 문서의 Foxtech Loong 2160 과 같은 값). 쿼드 순항 3→8 m/s(상한 `MPC_XY_VEL_MAX=8`): 퀵슈트·RTL 뒤 쿼드 귀환이 너무 느렸다 — 쿼드 10 m/s 비행 10편 넘게 실측(최대 전류 67~97 A). 미션 기본 속도도 8 이 된다. 사용자 승인. 되읽기 일치, 스냅샷 `params/px4_params_20261116-131436-post-qc.params` |
 | 2026-11-16 12:38 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | 🔴 `RC_MAP_TRANS_SW` | `7` → **`8`** | **CH7 은 SD 가 아니라 SC 였다** — 실기 시험(12:37): SD→CH8, SC→CH7, SC 끝으로 FW 전환됨. 9/17 부터 「CH7=SD」 로 잘못 적혀 왔다. 8 로 바꾼 뒤 SD 만 천이, SC 는 MC 유지 확인(12:39). 스냅샷 `params/px4_params_20261116-1240-post-transsw8.params` |
 | 2026-11-16 12:13 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | `COM_PREARM_MODE` | `0` → **`2`** (Always) | 시동 없이 조종면 점검 — 상시값으로 (사용자 결정). 안전 스위치가 없어(`CBRK_IO_SAFETY=22027`) 1 은 못 쓴다. 저장·되읽기 일치 |

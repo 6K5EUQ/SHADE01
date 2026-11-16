@@ -325,6 +325,12 @@ def test_check():
     _, d = s.check([dict(API3[0], cmd=3000)] + API3)
     assert not d['ok'] and any('명령 3000 는 허용 안 됨' in e for e in d['errors'])
 
+    # 선회·호버(19) 반경 p3 — 0·없음은 기본(80), 그 밖에는 80~500 m (2026-11-16)
+    _, d = s.check([API3[0], dict(API3[1], cmd=19, params=[30, None, 100, None]), API3[2]])
+    assert d['ok'], d
+    _, d = s.check([API3[0], dict(API3[1], cmd=19, params=[30, None, 40, None]), API3[2]])
+    assert not d['ok'] and any('선회 반경' in e for e in d['errors'])
+
     _, d = s.check(API3[:2])                  # 착륙 없음
     assert not d['ok'] and any('착륙 항목이 없다' in e for e in d['errors'])
 
