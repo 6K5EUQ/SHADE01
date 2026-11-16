@@ -31,9 +31,9 @@ PROFILES = {
 BASE_PARAMS = {
     'RC_MAP_TRANS_SW': (8, 6), 'VT_ELEV_MC_LOCK': (1, 6),
     'NAV_RCL_ACT': (2, 6), 'NAV_DLL_ACT': (2, 6),
-    'RTL_RETURN_ALT': (50.0, 9), 'RTL_DESCEND_ALT': (10.0, 9),
+    'RTL_RETURN_ALT': (50.0, 9), 'RTL_DESCEND_ALT': (50.0, 9),
     # 2026-11-16 고정익 준비 값
-    'VT_ARSP_TRANS': (15.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (13.0, 9),
+    'VT_ARSP_TRANS': (15.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (15.0, 9),
     'FW_AIRSPD_TRIM': (18.0, 9), 'FW_AIRSPD_MAX': (23.0, 9), 'VT_FW_MIN_ALT': (15.0, 9),
     'ASPD_FALLBACK': (1, 6), 'VT_FW_QC_P': (50, 6), 'VT_FW_QC_R': (70, 6), 'VT_QC_ALT_LOSS': (15.0, 9),
     'GF_ACTION': (0, 6), 'GF_MAX_HOR_DIST': (0.0, 9), 'GF_MAX_VER_DIST': (0.0, 9),
@@ -50,7 +50,7 @@ BASE_PARAMS = {
     'COM_DISARM_LAND': (2.0, 9), 'COM_ARM_MAG_ANG': (60, 6), 'SENS_BOARD_ROT': (0, 6),
     'MPC_XY_VEL_MAX': (8.0, 9), 'MPC_Z_VEL_MAX_UP': (3.0, 9), 'MPC_TILTMAX_AIR': (45.0, 9),
     'COM_DISARM_PRFLT': (10.0, 9), 'SDLOG_MODE': (0, 6), 'SDLOG_PROFILE': (1, 6),
-    'RTL_TYPE': (1, 6), 'NAV_MC_ALT_RAD': (0.8, 9), 'MC_AIRMODE': (0, 6),
+    'RTL_TYPE': (0, 6), 'NAV_MC_ALT_RAD': (0.8, 9), 'MC_AIRMODE': (0, 6),
     'EKF2_HGT_REF': (1, 6), 'FD_FAIL_P': (60, 6), 'FD_FAIL_R': (60, 6),
     'MIS_DIST_1WP': (900.0, 9),
     'CBRK_FLIGHTTERM': (121212, 6), 'CBRK_IO_SAFETY': (22027, 6),
