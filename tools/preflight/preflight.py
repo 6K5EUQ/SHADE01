@@ -44,8 +44,8 @@ EXPECT = {
     'VT_ARSP_TRANS':   (15, 'warn', '천이 완료 대기속도 — 최소속도 13 위 (2026-11-16)'),
     'FW_AIRSPD_STALL': (10, 'warn', '제조사 실속 10 m/s'),
     'FW_AIRSPD_MIN':   (15, 'warn', '실속 × 1.5 — 첫 고정익 편 여유 (2026-11-16, 원래 13)'),
-    'FW_AIRSPD_TRIM':  (18, 'warn', '제조사 순항 18~21 m/s'),
-    'FW_AIRSPD_MAX':   (23, 'warn', '순항 상한 + 여유'),
+    'FW_AIRSPD_TRIM':  (20, 'warn', '제조사 순항 20 (ArduPlane 4.6.3 Striver2100_VTOL, 2026-11-16)'),
+    'FW_AIRSPD_MAX':   (25, 'warn', '제조사 최대 25'),
     'ASPD_FALLBACK':   (1, 'warn', '피토 고장 판정 시 GPS−바람 추정 대기속도로 (0 이면 순항 스로틀만 믿는다)'),
     'VT_FW_MIN_ALT':   (15, 'blk', '퀵슈트 — 고정익 중 이 고도 아래면 쿼드 복귀. 0 이면 안전망이 없다'),
     'VT_FW_QC_P':      (50, 'blk', '퀵슈트 — 피치 한계. FW_P_LIM_MAX 30 위 20° (같으면 정상 비행에서 걸린다)'),
@@ -97,7 +97,7 @@ EXPECT = {
     # 쿼드 기동 한계. 넘으면 이 기체가 실측으로 겪어 본 적 없는 영역이다.
     'MPC_XY_VEL_MAX':  (8.0, 'warn', '수평 최대 8 m/s'),
     'MPC_Z_VEL_MAX_UP': (3.0, 'warn', '상승 최대 3 m/s'),
-    'MPC_TILTMAX_AIR': (45.0, 'warn', '최대 기울기 45°'),
+    'MPC_TILTMAX_AIR': (30.0, 'warn', '최대 기울기 30° (제조사 20°, 쿼드 귀환 8 m/s 여유로 30)'),
 }
 
 # 🔴 값을 보여 주되 **판정하지 않는** 것. 리포에 근거가 없어서다.
@@ -138,7 +138,7 @@ INFORM = {
                        '이 리포는 로그가 유일한 영구 기록이다',
     'SDLOG_PROFILE':   '로그에 담는 항목 묶음',
     'NAV_MC_ALT_RAD':  '고도 도달 판정 반경',
-    'MC_AIRMODE':      '0 = 저스로틀에서 자세제어 약화 (쿼드 기본)',
+    'MC_AIRMODE':      '1 = 롤·피치 airmode (2026-11-16, 8/25 천이 포화 대비)',
     'EKF2_HGT_REF':    '고도 기준 센서. 0=기압 1=GPS 2=거리계',
     'FD_FAIL_P':       '자세 실패 감지 피치 한계(°)',
     'FD_FAIL_R':       '자세 실패 감지 롤 한계(°)',

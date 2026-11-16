@@ -1214,6 +1214,9 @@ def handle(msg, st):
             d['batt_pct'] = msg.battery_remaining if msg.battery_remaining != -1 else None
             d['batt_pct_src'] = 'sys_status'
         d['load'] = msg.load / 10.0
+        # 시동 가능 여부 — PX4 는 지금 모드에서 시동이 되면 health 의 PREARM_CHECK 비트를 켠다
+        #   (SYS_STATUS.hpp: health_report.can_arm_mode_flags). 콕핏이 시동 불가 이유를 띄울지 이걸로 정한다
+        d['prearm_ok'] = bool(msg.onboard_control_sensors_health & 0x10000000)
 
     elif t == 'BATTERY_STATUS':
         # PM08 DroneCAN 이 여기로 온다. SYS_STATUS 보다 정확하다.

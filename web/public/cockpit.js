@@ -1772,7 +1772,9 @@ function renderStrip(d) {
   sc('sc-mavg', avg == null ? '' : avg > 90 ? 'bad' : avg > 85 ? 'warn' : '');
   html('st-alt', u(d.alt, 1, 'm'));
   renderRc(rcFresh(d) ? d.rc_chan : null);
-  const w = fcWarn(), we = $('fcWarn');
+  if (d.prearm_ok === true || d.armed) prearmOkAt = Date.now() / 1000;
+  const af = !pb.on && !d.armed && d.prearm_ok === false ? armFail() : null;   // 시동 불가면 그 이유가 우선 — FC 원문 그대로
+  const w = af ? { text: af } : fcWarn(), we = $('fcWarn');
   we.hidden = !w;
   if (w) we.textContent = w.text.replace(/^\s*\[[^\]]*\]\s*/, '');   // [모듈] 머리는 뗀다
 }
@@ -1807,6 +1809,22 @@ function fcWarn() {
   return null;
 }
 
+// 시동 불가 이유 — FC 가 마지막으로 보낸 Preflight Fail 묶음(2초 안) 원문 그대로.
+//   FC 는 시동 시도·연결 때만 보낸다. 시동 가능하던 때보다 오래된 원문은 지난 일이라 버린다
+//   (그때를 못 봤으면 1분 안 것만). 원문이 없으면 띄우지 않는다
+let prearmOkAt = null;
+function armFail() {
+  const ms = S.messages || [], out = [], now = Date.now() / 1000, since = prearmOkAt ?? now - 60;
+  let t0 = null;
+  for (let i = ms.length - 1; i >= 0; i--) {
+    const m = ms[i], tx = (m.text || '').replace(/^\s*\[[^\]]*\]\s*/, '');
+    if (m.t < since) break;
+    if (!/^(Preflight Fail|Arming denied)/i.test(tx)) continue;
+    if (t0 == null) t0 = m.t; else if (t0 - m.t > 2) break;
+    if (!out.includes(tx)) out.unshift(tx);
+  }
+  return out.length ? out.join(' · ') : null;
+}
 // PX4 모드 이름 → QGC 에서 부르는 이름(대문자). 없는 것은 AUTO. 만 뗀다.
 const MODE_NAME = {
   STABILIZED: 'STABILIZED', ALTCTL: 'ALTITUDE', POSCTL: 'POSITION', 'AUTO.MISSION': 'MISSION',
