@@ -1933,7 +1933,6 @@ const MIS = { sel: -1, items: [], name: null, link: '', errors: [], warnings: []
   undo: [], defAlt: null, fcp: null };   // undo 바꾸기 전 항목(JSON) · defAlt 새 지점 고도 · fcp FC 세팅 값
 const MIS_CMD = { 22: '이륙', 16: '경유', 19: '호버', 21: '착륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙', 178: '속도' };
 const MIS_SPD = 178;   // DO_CHANGE_SPEED — 위치 없음(frame 2), p2 = m/s
-const MIS_LOCK = [84, 85];   // 고정익 전환이 잠겨 있어 서버 검사가 거부한다
 const misOnMap = () => tab === 'mis';
 // 화면에 그릴 항목 — 앱은 편집 중인 것, 웹은 FC 미션 ([[lat, lon, seq, cmd]])
 const misView = () => MIS_EDIT ? MIS.items
@@ -1969,7 +1968,7 @@ function misAmsl(it, home) {
   if (it.frame === 10) { const g = demAt(it.lat, it.lon); return g == null ? null : g + it.alt; }
   return home == null ? null : home + it.alt;
 }
-const misHome = (items) => { const t = items.find((it) => it.cmd === 22 && misPos(it)) || items.find(misPos); return t ? demAt(t.lat, t.lon) : null; };
+const misHome = (items) => { const t = items.find((it) => (it.cmd === 22 || it.cmd === 84) && misPos(it)) || items.find(misPos); return t ? demAt(t.lat, t.lon) : null; };
 // 지점별 지면 위 높이 — 착륙은 땅에 닿는 것이 목적이라 뺀다
 function misClear(items) {
   const home = misHome(items);
@@ -1995,8 +1994,8 @@ function misProfile(items) {
         out.push({ d: d + len * f, g, a: alt == null || a == null ? null : alt + (a - alt) * f, i: k === n ? i : -1 });
       }
       d += len;
-    } else out.push({ d: 0, g: demAt(it.lat, it.lon), a: it.cmd === 22 ? demAt(it.lat, it.lon) : a, i: it.cmd === 22 ? -1 : i });
-    if (!prev && it.cmd === 22) out.push({ d: 0, g: out[0].g, a, i });
+    } else out.push({ d: 0, g: demAt(it.lat, it.lon), a: it.cmd === 22 || it.cmd === 84 ? demAt(it.lat, it.lon) : a, i: it.cmd === 22 || it.cmd === 84 ? -1 : i });
+    if (!prev && (it.cmd === 22 || it.cmd === 84)) out.push({ d: 0, g: out[0].g, a, i });
     if (land) out.push({ d, g: out[out.length - 1].g, a: out[out.length - 1].g, i: -1 });
     prev = it; alt = land ? out[out.length - 1].g : a;
   });
@@ -2092,7 +2091,8 @@ function misLayerInit() {
     lpAt = Date.now();
     const items = MIS.items, last = items[items.length - 1], sel = items[MIS.sel];
     // 선택한 항목이 있으면 그 뒤(착륙이면 그 앞), 없으면 끝(착륙 앞)
-    const at = sel ? (sel.cmd === 21 ? MIS.sel : MIS.sel + 1) : last && last.cmd === 21 ? items.length - 1 : items.length;
+    const ld = (x) => x && (x.cmd === 21 || x.cmd === 85);
+    const at = sel ? (ld(sel) ? MIS.sel : MIS.sel + 1) : ld(last) ? items.length - 1 : items.length;
     misInsert(at, ll);
   };
   const box = lmap.getContainer();
@@ -2854,7 +2854,7 @@ function misOpt() {
     `<button class="pbbtn" data-a="down"${MIS.sel < n - 1 ? '' : ' disabled'}>↓</button><button class="pbbtn" data-a="dup">복제</button>` +
     `<button class="pbbtn" id="misDel" data-a="del">삭제</button></div>`;
   if (it.cmd === MIS_SPD) { box.innerHTML = `<span>속도</span><input type="number" min="0.5" step="0.5" data-f="spd" value="${it.params[1] ?? ''}">${btns}`; return; }
-  const opts = Object.entries(MIS_CMD).filter(([c]) => Number(c) !== MIS_SPD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}${MIS_LOCK.includes(Number(c)) ? ' disabled' : ''}>${n}</option>`).join('') +
+  const opts = Object.entries(MIS_CMD).filter(([c]) => Number(c) !== MIS_SPD).map(([c, n]) => `<option value="${c}"${Number(c) === it.cmd ? ' selected' : ''}>${n}</option>`).join('') +
     (MIS_CMD[it.cmd] ? '' : `<option value="${it.cmd}" selected disabled>${it.cmd}</option>`);
   const hold = it.cmd === 19 ? `<span>호버초</span><input type="number" min="0" step="1" data-f="hold" value="${it.params && it.params[0] != null ? it.params[0] : ''}">` : '';
   box.innerHTML = `<span>명령</span><select data-f="cmd">${opts}</select>` +
@@ -2910,7 +2910,7 @@ function misUndo() {
 }
 // at 자리에 경유점 — 기본 고도, 없으면 앞쪽 비행 항목의 고도
 function misInsert(at, ll) {
-  const ref = MIS.items.slice(0, at).reverse().find((x) => misPos(x) && x.cmd !== 21);
+  const ref = MIS.items.slice(0, at).reverse().find((x) => misPos(x) && x.cmd !== 21 && x.cmd !== 85);
   misPush();
   MIS.items.splice(at, 0, { seq: 0, cmd: 16, frame: 3, lat: +ll.lat.toFixed(7), lon: +ll.lng.toFixed(7), alt: MIS.defAlt ?? (ref ? ref.alt : 10), params: [null, null, null, null] });
   MIS.sel = at;
@@ -2953,7 +2953,7 @@ function misSpeed(v) {
   misPush();
   if (v == null) MIS.items = items.filter((x) => x.cmd !== MIS_SPD);
   else if (cur >= 0) items[cur].params[1] = v;
-  else items.splice(items.findIndex((x) => x.cmd === 22) + 1, 0, { seq: 0, cmd: MIS_SPD, frame: 2, lat: 0, lon: 0, alt: 0, params: [1, v, -1, 0] });
+  else items.splice(items.findIndex((x) => x.cmd === 22 || x.cmd === 84) + 1, 0, { seq: 0, cmd: MIS_SPD, frame: 2, lat: 0, lon: 0, alt: 0, params: [1, v, -1, 0] });
   MIS.sel = -1; misRedraw();
 }
 async function misFcRead() {

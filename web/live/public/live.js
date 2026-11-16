@@ -976,7 +976,7 @@ function render(s) {
 
   const vtBad = d.vtol && d.vtol !== 'MC';
   show(h.vtol, !!vtBad);
-  if (vtBad) setText(h.vtolTxt, `⚠ ${d.vtol} · 이 기체는 쿼드 전용`);
+  if (vtBad) setText(h.vtolTxt, d.vtol);
 
   // 붉은 한 줄. 🔴 만료를 m.t 로 판정하지 마라 — m.t 는 서버 시계이고 비교는
   //    브라우저 시계라, RTC 없는 Pi 나 NTP 미동기면 창이 영원히 안 열리거나 안 닫힌다.

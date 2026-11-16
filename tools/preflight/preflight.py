@@ -39,14 +39,21 @@ import time
 # (기대값, 판정등급, 왜)  — 등급: 'blk' 진행불가 / 'warn' 확인필요
 EXPECT = {
     'VT_ELEV_MC_LOCK': (1, 'blk', 'MC 구간에서 제어면이 안 잠기면 천이 자세가 섞인다'),
-    # 문턱을 10 → 14 로 올려 뒀다 (FC_CHANGELOG 2026-09-17). 영점은 2026-10-13 에 판정됐다 —
-    # 지금 14 는 배율(ASPD_SCALE_1) 미학습 여유다. 되돌릴지는 별도 결정.
-    'VT_ARSP_TRANS':   (14, 'warn', '배율 미학습 여유. 실속 7 m/s 대비 여유 4.1 m/s'),
+    # 🛩 고정익 (2026-11-16 열림, FC_CHANGELOG 같은 날 절). 실속은 제조사 10 m/s, 순항 18~21 m/s.
+    'VT_ARSP_TRANS':   (15, 'warn', '천이 완료 대기속도 — 최소속도 13 위 (2026-11-16)'),
+    'FW_AIRSPD_STALL': (10, 'warn', '제조사 실속 10 m/s'),
+    'FW_AIRSPD_MIN':   (13, 'warn', '실속 × 1.3'),
+    'FW_AIRSPD_TRIM':  (18, 'warn', '제조사 순항 18~21 m/s'),
+    'FW_AIRSPD_MAX':   (23, 'warn', '순항 상한 + 여유'),
+    'VT_FW_MIN_ALT':   (15, 'blk', '퀵슈트 — 고정익 중 이 고도 아래면 쿼드 복귀. 0 이면 안전망이 없다'),
+    'VT_FW_QC_P':      (35, 'blk', '퀵슈트 — 피치 한계'),
+    'VT_FW_QC_R':      (50, 'blk', '퀵슈트 — 롤 한계'),
+    'VT_QC_ALT_LOSS':  (15, 'blk', '퀵슈트 — 고도 손실 한계'),
 
     # 🔴 failsafe. 이 값들이 비면 링크가 끊겼을 때 기체가 아무것도 안 한다.
     'NAV_RCL_ACT':     (2, 'blk', 'RC 상실 시 RTL 이어야 한다'),
     'NAV_DLL_ACT':     (2, 'blk', '데이터링크 두절 시 RTL (2026-09-05 14:16)'),
-    'RTL_RETURN_ALT':  (20, 'warn', '순항 5m 인데 60m 로 솟던 것을 내렸다 (9/5 17:15)'),
+    'RTL_RETURN_ALT':  (50, 'warn', '고정익 귀환 — 선회 반경 80 m (2026-11-16, 이전 20)'),
     'RTL_DESCEND_ALT': (10, 'warn', '직선 복귀라 너무 낮으면 장애물 위험'),
 
     # 지오펜스는 **꺼 둔 것이 정상이다** (9/5 14:16). Hold 가 #184 조종 불능의
@@ -117,7 +124,7 @@ MUST_BE_MAPPED = {
 
 # 값을 보여만 주고 판정하지 않는 것. 맥락이 있어야 읽히는 값들이다.
 INFORM = {
-    'SENS_DPRES_OFF':  '피토관 영점 — 현재 -3.0643, 판정됨 (7 m/s 이상에서 GPS 와 ±1 m/s). 정지·저속 값은 센서 온도로 ±4 흔들린다',
+    'SENS_DPRES_OFF':  '피토관 영점 — 센서 온도 1 °C 당 약 −2.5 Pa 움직인다 (9~10월 −3.06, 11월 22.41 이 맞음). 고정익 비행 당일 피토관을 덮고 SHADEX 피토 보정',
     'COM_RC_IN_MODE':  '0=RC only, 1=MAVLink, 3=둘 다',
     'COM_ARM_WO_GPS':  '1 이어도 Position·Mission 은 자체 검사가 막는다',
     'MIS_TAKEOFF_ALT': '미션 이륙 고도',
@@ -152,7 +159,7 @@ MISSION_MODE = 3
 
 # 미션 이착륙 명령. 🔴 84(VTOL_TAKEOFF)는 이름과 달리 "떠서 **고정익으로 전환**하라"다 —
 # mission.cpp 가 상승 후 set_vtol_transition_item(FW) 를 부른다. 스위치를 거치지 않으므로
-# RC_MAP_TRANS_SW=0 으로도 못 막는다. 쿼드 전용이면 22/21 이어야 한다 (9/5 16:45 규명).
+# RC_MAP_TRANS_SW=0 으로도 못 막는다 (9/5 16:45 규명). 2026-11-16 부터 허용 — 정보로만 낸다.
 CMD_NAME = {16: 'WAYPOINT', 20: 'RTL', 21: 'LAND', 22: 'TAKEOFF',
             84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 189: 'DO_LAND_START'}
 FW_MISSION_CMDS = {84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 3000: 'DO_VTOL_TRANSITION'}
@@ -606,8 +613,10 @@ def check_params(r, p):
     # 파라미터마다 어느 묶음인지. EXPECT 순서를 화면이 그대로 쓰므로, 여기서
     # 이름을 붙여 두면 절차 목록이 저절로 절 단위로 줄선다.
     G = {
-        'RC_MAP_TRANS_SW': '쿼드 전용 잠금', 'VT_ELEV_MC_LOCK': '쿼드 전용 잠금',
-        'VT_ARSP_TRANS': '쿼드 전용 잠금',
+        'RC_MAP_TRANS_SW': '고정익·천이', 'VT_ELEV_MC_LOCK': '고정익·천이',
+        'VT_ARSP_TRANS': '고정익·천이', 'FW_AIRSPD_STALL': '고정익·천이', 'FW_AIRSPD_MIN': '고정익·천이',
+        'FW_AIRSPD_TRIM': '고정익·천이', 'FW_AIRSPD_MAX': '고정익·천이', 'VT_FW_MIN_ALT': '고정익·천이',
+        'VT_FW_QC_P': '고정익·천이', 'VT_FW_QC_R': '고정익·천이', 'VT_QC_ALT_LOSS': '고정익·천이',
         'NAV_RCL_ACT': 'failsafe', 'NAV_DLL_ACT': 'failsafe',
         'RTL_RETURN_ALT': 'failsafe', 'RTL_DESCEND_ALT': 'failsafe',
         'RC_MAP_KILL_SW': 'failsafe',
@@ -635,7 +644,7 @@ def check_params(r, p):
 
     # 천이 스위치 — 판정 없이 값만 낸다. 0 이면 조종기 스위치를 켜도 FC 가 천이하지 않는다.
     #   🔴 자동 천이를 막는 것은 이 값이 아니라 **미션 이착륙 22/21** 이다 (아래 미션 점검).
-    r.group = '쿼드 전용 잠금'
+    r.group = '고정익·천이'
     if 'RC_MAP_TRANS_SW' in p:
         ch = int(p['RC_MAP_TRANS_SW'])
         r.add('info', 'RC_MAP_TRANS_SW', '막힘 (0)' if ch == 0 else 'CH%d 로 천이' % ch)
@@ -663,7 +672,7 @@ def check_params(r, p):
             r.add('ok', name, 'CH%d' % int(p[name]))
 
     # 🔴 비행모드 6슬롯에 고정익 모드가 있으면 스위치 하나로 천이한다.
-    r.group = '쿼드 전용 잠금'
+    r.group = '고정익·천이'
     slots, fw_slots = [], []
     for i, name in enumerate(FLTMODE_PARAMS, 1):
         if name not in p:
@@ -743,10 +752,8 @@ def check_mission(r, mission):
                     for it in items)
 
     if fw:
-        r.add('blk', '미션 이착륙', desc,
-              '🔴 %s — 이름과 달리 상승 후 **고정익 전환**을 건다. '
-              '스위치를 안 거치므로 RC_MAP_TRANS_SW=0 으로도 못 막는다. '
-              '쿼드 전용이면 22/21 이어야 한다 (FC_CHANGELOG 9/5 16:45)'
+        r.add('info', '미션 이착륙', desc,
+              '%s — 상승 후 고정익 전환을 건다 (스위치를 안 거친다). 2026-11-16 부터 허용'
               % ', '.join('seq%d %s' % f for f in fw))
     else:
         r.add('ok', '미션 %d항목' % n, desc)
@@ -919,15 +926,14 @@ def check_live(r, tel, msgs):
         else:
             r.add('ok', '센서 상태', '보고된 센서 전부 정상')
 
-    # VTOL 상태 — 쿼드 전용
-    r.group = '쿼드 전용 잠금'
+    # VTOL 상태 — 이륙은 쿼드로
+    r.group = '고정익·천이'
     vs = tel.get('vtol_state')
     if vs is not None:
         name = {0: '미정', 1: '천이 중(FW로)', 2: '천이 중(MC로)', 3: 'MC', 4: 'FW'}.get(vs, vs)
         if vs == 4:
             r.add('blk', 'VTOL 상태', name,
-                  '기체가 고정익 모드로 서 있다. 지금 이 기체는 쿼드(멀티콥터) 전용이라 '
-                  '이 상태로 띄우면 안 된다')
+                  '기체가 고정익 모드로 서 있다. 이륙은 쿼드로 한다 — 천이 스위치(SD)를 내려라')
         elif vs in (1, 2):
             r.add('warn', 'VTOL 상태', name,
                   '쿼드와 고정익 사이를 넘어가는 중이다. 멈출 때까지 기다려라')
@@ -947,8 +953,8 @@ def check_live(r, tel, msgs):
     # 에어스피드 — 정지 상태에서 ±2 m/s 안이어야 한다 (2026-09-11 기준 갱신).
     #
     # 🔴 **양수 편향이 음수보다 위험하다.** PX4 는 음수를 보수적으로 다루지만, 양수는
-    #    실제보다 빠르다고 착각하게 만들어 실속 판단을 늦춘다 (FW_AIRSPD_STALL=7,
-    #    FW_AIRSPD_MIN=10). 그래서 같은 크기라도 양수 쪽을 더 세게 잡는다.
+    #    실제보다 빠르다고 착각하게 만들어 실속 판단을 늦춘다 (FW_AIRSPD_STALL=10,
+    #    FW_AIRSPD_MIN=13). 그래서 같은 크기라도 양수 쪽을 더 세게 잡는다.
     #
     # 이력: -4.52(고장, -5.0 m/s) → 9/11 낮 -1.8096(-1.3 m/s, 기준 충족)
     #       → 9/11 16:48 -3.0643 (정지 값은 바람 따라 흔들리지만 7 m/s 이상 비행에서 GPS 와 −1 m/s 안 —
@@ -961,11 +967,11 @@ def check_live(r, tel, msgs):
     if a is not None:
         if a > 1.5:
             r.add('info', '대기속도', '%.1f m/s' % a,
-                  '정지 중인데 양수 — 차압 센서 온도 드리프트(1 °C 당 약 −2.8 Pa, 32.8 °C 에서 0)이거나 바람이다. '
+                  '정지 중인데 양수 — 보정한 때보다 센서가 차가워졌거나(1 °C 당 약 −2.5 Pa) 바람이다. '
                   '영점 고장이 아니다. 영점은 7 m/s 이상 비행 로그로 판정한다')
         elif a < -2:
             r.add('warn', '대기속도', '%.1f m/s' % a,
-                  '음수로 크다 — 센서가 32.8 °C 보다 뜨거우면 음수가 된다(뒷바람일 수도). 오프셋 -4.518 시절 -5.0 은 고장이었다. '
+                  '음수로 크다 — 보정한 때보다 센서가 뜨거우면 음수가 된다(뒷바람일 수도). 오프셋 -4.518 시절 -5.0 은 고장이었다. '
                   '7 m/s 이상 비행에서 GPS 와 맞으면 영점 문제가 아니다')
         else:
             r.add('info', '대기속도', '%.1f m/s' % a,
@@ -1122,8 +1128,8 @@ STANDING = [
              '착륙 후 커넥터를 손으로 만져 발열을 본다'),
     ('나침반', '전류-자기장 상관 −0.91 실측 — Position 에서 기수가 흐른다 '
                '(flights/2026-09-05-hover-compass-interference.md)'),
-    ('고정익', '금지. 에어스피드 영점(SENS_DPRES_OFF=-3.0643)은 판정됨 — 정지 값은 센서 온도에 따라 흔들린다. '
-               '남은 것은 배율(ASPD_SCALE_1) 학습, 그 다음 미션 84/85'),
+    ('고정익', '열림 (2026-11-16). 비행 당일 피토관을 덮고 피토 보정 — 영점이 센서 온도로 움직인다. '
+               '첫 고정익 비행에 원선회를 넣어 배율(ASPD_SCALE_1)을 학습시킨다'),
     ('지오펜스', '꺼져 있다 (의도한 것). 거리 관리는 전적으로 조종자 몫이다'),
     ('홈', 'arm 뒤 QGC 지도에서 H 가 기체 위인지 눈으로 본다 — RTL 이 그리로 간다'),
 ]
@@ -1151,8 +1157,10 @@ def paint(on):
 # `params` 는 파라미터 이름, `tel` 은 텔레메트리 키, `mission` 은 미션이 다
 # 받아졌는지. 없는 값이 하나라도 남아 있으면 그 묶음은 아직 안 끝난 것이다.
 GROUP_NEEDS = {
-    '쿼드 전용 잠금': {
-        'params': ['RC_MAP_TRANS_SW', 'VT_ELEV_MC_LOCK', 'VT_ARSP_TRANS'] + FLTMODE_PARAMS,
+    '고정익·천이': {
+        'params': ['RC_MAP_TRANS_SW', 'VT_ELEV_MC_LOCK', 'VT_ARSP_TRANS', 'FW_AIRSPD_STALL', 'FW_AIRSPD_MIN',
+                   'FW_AIRSPD_TRIM', 'FW_AIRSPD_MAX', 'VT_FW_MIN_ALT', 'VT_FW_QC_P', 'VT_FW_QC_R',
+                   'VT_QC_ALT_LOSS'] + FLTMODE_PARAMS,
         'tel': ['vtol_state'],
     },
     'failsafe': {
@@ -1227,7 +1235,7 @@ AIRFRAME = {
 #    줄마다 "…을 점검합니다" 를 붙이지 않는다 — 열 몇 줄이 같은 꼬리를 달면
 #    정작 다른 부분(무엇을 보는지)이 묻힌다. 목록이라는 것은 자리가 말한다.
 GROUP_LABEL = {
-    '쿼드 전용 잠금': '쿼드 전용 잠금',
+    '고정익·천이': '고정익·천이',
     'failsafe':      'failsafe 동작',
     '지오펜스':        '지오펜스 설정',
     '미션':           '미션 이착륙 명령',
@@ -1276,7 +1284,7 @@ def group_progress(name, params, mission, tel, elapsed, secs):
 
 # 묶음을 화면에 낼 순서. 여기 없는 이름은 뒤에 붙는다.
 # 🔴 순서는 **현장 점검 순서**다 — 먼저 막을 것(쿼드 잠금·failsafe)을 위로 둔다.
-GROUP_ORDER = ['쿼드 전용 잠금', 'failsafe', '회로차단기', '지오펜스', '미션',
+GROUP_ORDER = ['고정익·천이', 'failsafe', '회로차단기', '지오펜스', '미션',
                '항법·미션', 'ARM 조건', 'GPS·추정', '전원', '센서', '기체 상태',
                '기동 한계', '링크', '기록', '파라미터', 'FC 자신의 말']
 

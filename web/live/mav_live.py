@@ -135,7 +135,7 @@ def decode_px4_mode(custom_mode, base_mode):
     return name
 
 
-# VTOL 상태. 쿼드 전용 운용이므로 FW 로 넘어가면 화면에서 눈에 띄어야 한다.
+# VTOL 상태. FW·천이 중이면 화면에 띄운다.
 VTOL_STATE = {
     0: '', 1: 'TRANSITION→FW', 2: 'TRANSITION→MC', 3: 'MC', 4: 'FW',
 }

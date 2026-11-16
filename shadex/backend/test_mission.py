@@ -318,12 +318,12 @@ def test_check():
     s = M.MissionService(mav='udpout:127.0.0.1:9')
     assert s.check(API3) == (200, {'ok': True, 'errors': [], 'warnings': []})
 
-    bad = [dict(API3[0], cmd=84), API3[1], API3[2]]
-    _, d = s.check(bad)
-    assert not d['ok'] and any('VTOL_TAKEOFF' in e for e in d['errors'])
+    # 2026-11-16 고정익 해제 — 84 는 편집기 명령, 3000 은 편집기 밖이라 거부
+    _, d = s.check([dict(API3[0], cmd=84), API3[1], API3[2]])
+    assert d['ok'], d
 
     _, d = s.check([dict(API3[0], cmd=3000)] + API3)
-    assert not d['ok'] and any('DO_VTOL_TRANSITION' in e for e in d['errors'])
+    assert not d['ok'] and any('명령 3000 는 허용 안 됨' in e for e in d['errors'])
 
     _, d = s.check(API3[:2])                  # 착륙 없음
     assert not d['ok'] and any('착륙 항목이 없다' in e for e in d['errors'])
@@ -619,18 +619,17 @@ def test_mission_push_verify_unchanged(plan, want):
 
 
 def test_mission_push_verify_failures(tmp_path):
-    """실패 출력도 예전 형식: 🔴 금지 명령, 🟡 착륙 없음, exit 1."""
+    """실패 출력도 예전 형식: 🔴 착륙으로 시작, exit 1."""
     d = json.loads(PLAN02.read_text())
-    d['mission']['items'][0]['command'] = 84
+    d['mission']['items'][0]['command'] = 21
     d['mission']['items'] = d['mission']['items'][:2]
     f = tmp_path / 'bad.plan'
     f.write_text(json.dumps(d))
     p = subprocess.run([sys.executable, str(ROOT / 'tools/fc/mission_push.py'), 'verify',
                         '--new', str(f)], capture_output=True, text=True, timeout=60)
     assert p.returncode == 1
-    assert '  🔴 0번 항목: VTOL_TAKEOFF — 고정익 전환을 건다\n' in p.stdout
-    assert '  🟡 착륙 항목이 없다 — MIS_TKO_LAND_REQ=2 면 FC 가 거부한다\n' in p.stdout
-    assert '  이륙 있음 / 착륙 없음 / 항목 2개\n' in p.stdout
+    assert '  🔴 미션이 착륙으로 시작한다\n' in p.stdout
+    assert '  이륙 없음 / 착륙 있음 / 항목 2개\n' in p.stdout
     assert p.stderr.strip() == '🔴 검사 실패 — 올리지 마라'
 
 

@@ -81,26 +81,28 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | SA | CH5 | ARM |
 | **SB (3단)** | **CH6** | **비행모드** — 위 STAB(1173) / 중간 ALT(1347) / 아래 POS(1520) |
 | **SC + SF 래치** | **CH6 덮어쓰기** | SC위+SF → 988 = 슬롯1 **Mission** · SC아래+SF → 2011 = 슬롯6 **RTL** |
-| SD | CH7 | **기능 없음** (`RC_MAP_TRANS_SW=0`, 2026-10-13) |
+| SD | CH7 | **천이** (`RC_MAP_TRANS_SW=7`, 2026-11-16) |
 | SE | CH9 | KILL (`RC_MAP_KILL_SW=9`) |
 
 슬롯 간 여유는 가장 좁은 곳 63us (2026-09-09 실측). **CH6 RC 캘리브레이션 금지.**
 [상세·실측 PWM](components/transmitters/radiomaster-boxer/switch-mapping.md)
 
-## 현재 상태 (2026-10-18 — `params/px4_params_20261018-0130-post-wven0.params`)
+## 현재 상태 (2026-11-16 — `params/px4_params_20261116-120335-post-fwprep.params`)
 
 | 항목 | 상태 |
 |---|---|
-| 천이 | 🔴 **전부 막힘** — `RC_MAP_TRANS_SW=0` (2026-10-13), 미션 이착륙 `22`/`21`, `VT_ELEV_MC_LOCK=1`. `VT_ARSP_TRANS=14` |
+| 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(`RC_MAP_TRANS_SW=7`) · 미션 `84`/`85`. `VT_ARSP_TRANS=15`, `VT_ELEV_MC_LOCK=1` |
+| 고정익 속도 | 실속 10 / 최소 13 / 순항 18 / 최대 23 m/s (`FW_AIRSPD_*`, 제조사 실속 10·순항 18~21) |
+| 퀵슈트 | `VT_FW_MIN_ALT=15` · `VT_FW_QC_P=35` · `VT_FW_QC_R=50` · `VT_QC_ALT_LOSS=15` → 쿼드 복귀 후 RTL (`COM_QC_ACT=0`) |
 | 비행모드 | 슬롯1~6 = Mission / STAB / ALT / POS / POS / RTL (`COM_FLTMODE1..6` = 3/8/1/2/2/5) |
 | FC 미션 | [`01-square-5pt`](missions/01-square-5pt.plan) **6항목** (2026-10-17 SHADEX 업로드). `MIS_TAKEOFF_ALT=20` |
 | 미션 저장 | `SYS_DM_BACKEND=0` (SD). 실패 원인은 USB 분리 — [아래](#미션-실패--usb-분리) |
 | 기수 | `WV_EN=0` (2026-10-18), `MPC_YAW_MODE=4` — 웨이포인트로 기수를 먼저 돌리고 이동. 바람 센 날 비행 안 함 |
 | 수평 가속 | `MPC_ACC_HOR=2.0` · `MPC_JERK_AUTO=2.0` (2026-09-15, RTL 출발 경사 완화) |
 | 나침반 보상 | `CAL_MAG_COMP_TYP=2` · `CAL_MAG0_ZCOMP=2.3` (2026-10-13) |
-| 에어스피드 | 영점 `SENS_DPRES_OFF=-3.0643` 판정 끝, 배율 `ASPD_SCALE_1=1.0` 미학습 — [판정](FC_CHANGELOG.md#2026-10-13--에어스피드-영점-판정-fc-값은-안-바꿨다) |
+| 에어스피드 | 영점 `SENS_DPRES_OFF=22.41` (11/9 보정, 11월 기온에 맞음) — 센서 온도 1 °C 당 약 −2.5 Pa 움직여 **고정익 비행 당일 재보정**. 배율 `ASPD_SCALE_1=1.0` 미학습 |
 | failsafe | RC 상실 → RTL (`NAV_RCL_ACT=2`, `COM_RCL_EXCEPT=0`, `COM_RC_LOSS_T=1`) · 데이터링크 → RTL (`NAV_DLL_ACT=2`) · 저전압 → RTL |
-| RTL | `RTL_RETURN_ALT=20` / `RTL_DESCEND_ALT=10` |
+| RTL | `RTL_RETURN_ALT=50` (2026-11-16, 고정익 선회 반경 80 m) / `RTL_DESCEND_ALT=10` |
 | 지오펜스 | 꺼짐 — 의도한 것 (`GF_ACTION=0`). 거리 관리는 조종자 몫 |
 | 텔레메트리 | `MAV_0_RATE=1400`, `MAV_0_FORWARD=0`, 실측 936 B/s |
 | GPS | 위성 21~32, fix 3~4, eph 0.15~0.23m (야외 실측) |
@@ -116,10 +118,10 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 `dataman_request` 를 unadvertise 한다 — 그 뒤 dataman 이 요청을 못 받는다. SD 카드·RAM 백엔드·NuttX FAT 와 무관하다.
 **회피:** USB 를 뺐으면 **배터리로 재부팅한 뒤** 미션을 건다. 부팅 중 USB 를 안 꽂은 부팅은 성공했다.
 
-## 미션 명령 — `84`/`85` 금지
+## 미션 명령 — `84`/`85` 는 천이를 건다
 
-`VTOL_TAKEOFF`(84) 는 「떠서 고정익으로 전환하라」다 — 스위치를 거치지 않아 `RC_MAP_TRANS_SW=0` 으로도 못 막는다.
-천이가 막혀 있는 동안 미션 이착륙은 **`TAKEOFF`(22)·`LAND`(21)** 여야 한다 — [missions/](missions/README.md#-쿼드-전용--미션에-넣으면-안-되는-명령).
+`VTOL_TAKEOFF`(84) 는 「떠서 고정익으로 전환하라」다 — 스위치를 거치지 않는다. 2026-11-16 부터 허용.
+쿼드로만 날 미션은 **`TAKEOFF`(22)·`LAND`(21)** 를 쓴다 — [missions/](missions/README.md#-고정익-전환-명령-2026-11-16-부터-허용).
 
 ## 다음 비행 전
 
@@ -135,5 +137,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 9. **자기 간섭 저감** — GPS 마스트 높이기, 전력선 이격·트위스트.
 10. **지상테스트용 임시 파라미터 원복 확인** — `COM_DISARM_PRFLT`, `COM_PREARM_MODE`, `SYS_HAS_NUM_ASPD`.
 11. 🟡 **Kill 대신 정상 disarm** — Kill 은 비상용이다.
-12. **에어스피드 배율 학습** — 천이를 열 때만. 고정익 구간이 있어야 하고 12개 방위 구간(30°씩)을
-    채워야 갱신되므로 첫 고정익 비행에 원선회를 넣어라. `FW_AIRSPD_STALL=7.0` 은 공장 기본값이다.
+12. **에어스피드 배율 학습** — 고정익 구간이 있어야 하고 12개 방위 구간(30°씩)을 채워야 갱신되므로
+    첫 고정익 비행에 원선회를 넣어라.
+13. 🛩 **고정익 비행 당일 피토 보정** — 피토관 끝을 덮고 SHADEX 「피토 보정」. 영점이 센서 온도로 움직인다.
+14. 🛩 **지상 조종면 점검** — 시동 없이(prearm, `COM_PREARM_MODE=2` 임시 — 끝나면 0, #10) 천이 스위치로 고정익 모드 → 스틱·기체 기울임에 조종면 방향 확인.

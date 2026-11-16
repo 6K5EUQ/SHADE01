@@ -11,10 +11,8 @@ extras.txt 와 달리 미션은 MAVFTP 가 아니라 **MISSION 프로토콜**로
 (MISSION_COUNT → MISSION_REQUEST_INT → MISSION_ITEM_INT → MISSION_ACK).
 그래서 CRC 가 없다. 대신 올린 뒤 **전량을 되읽어 항목마다 비교**한다.
 
-🔴 이 기체는 쿼드 전용이다 (2026-09-04, 에어스피드 영점 미해결).
-   84(VTOL_TAKEOFF)·85(VTOL_LAND)·3000(DO_VTOL_TRANSITION) 은 고정익 전환을
-   건다. NAV_FORCE_VT=1 로도 안 막힌다 — 기체가 이미 FW 일 때만 동작한다.
-   verify 가 이 셋을 발견하면 거부한다.
+84(VTOL_TAKEOFF)·85(VTOL_LAND)·3000(DO_VTOL_TRANSITION) 은 고정익 전환을 건다.
+   쿼드 전용(2026-09-04~11-15) 동안 verify 가 거부했고, 2026-11-16 고정익을 열며 허용했다.
 """
 import argparse
 import json

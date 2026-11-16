@@ -9,7 +9,7 @@
 
 프로필:
     good   전부 정상 — GO 가 나와야 한다
-    fw     미션이 VTOL_TAKEOFF(84) · RC_MAP_TRANS_SW=7 — 쿼드 전용 위반
+    fw     미션이 VTOL_TAKEOFF(84) · RC_MAP_TRANS_SW=7 · VT_ELEV_MC_LOCK=0 (2026-11-16 부터 84 는 정보)
     nogps  fix 1 · 위성 3기
     batt   전압 20.4V (6S 21.0 미만)
     armed  ARMED 상태
@@ -31,7 +31,11 @@ PROFILES = {
 BASE_PARAMS = {
     'RC_MAP_TRANS_SW': (0, 6), 'VT_ELEV_MC_LOCK': (1, 6),
     'NAV_RCL_ACT': (2, 6), 'NAV_DLL_ACT': (2, 6),
-    'RTL_RETURN_ALT': (20.0, 9), 'RTL_DESCEND_ALT': (10.0, 9),
+    'RTL_RETURN_ALT': (50.0, 9), 'RTL_DESCEND_ALT': (10.0, 9),
+    # 2026-11-16 고정익 준비 값
+    'VT_ARSP_TRANS': (15.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (13.0, 9),
+    'FW_AIRSPD_TRIM': (18.0, 9), 'FW_AIRSPD_MAX': (23.0, 9), 'VT_FW_MIN_ALT': (15.0, 9),
+    'VT_FW_QC_P': (35, 6), 'VT_FW_QC_R': (50, 6), 'VT_QC_ALT_LOSS': (15.0, 9),
     'GF_ACTION': (0, 6), 'GF_MAX_HOR_DIST': (0.0, 9), 'GF_MAX_VER_DIST': (0.0, 9),
     'NAV_ACC_RAD': (3.0, 9), 'BAT1_N_CELLS': (6, 6), 'MPC_THR_HOVER': (0.65, 9),
     'MAV_0_RATE': (490, 6), 'RC_MAP_KILL_SW': (8, 6),
