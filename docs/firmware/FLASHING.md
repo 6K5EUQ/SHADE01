@@ -134,7 +134,7 @@ ssh rim3@rim3 'systemctl --user start shade-bridge.service'   # 이미 떠 있�
 ```
 RC_MAP_TRANS_SW=8 (SD, CH8) · VT_ELEV_MC_LOCK=1   천이 스위치 (CH7 은 SC) — 2026-11-16
 FW_AIRSPD 10/13/18/23 · VT_ARSP_TRANS=15          고정익 속도
-VT_FW_MIN_ALT=15 · VT_FW_QC_P=35 · VT_FW_QC_R=50 · VT_QC_ALT_LOSS=15   퀵슈트
+VT_FW_MIN_ALT=15 · VT_FW_QC_P=50 · VT_FW_QC_R=70 · VT_QC_ALT_LOSS=15   퀵슈트
 RTL_RETURN_ALT=50 · COM_PREARM_MODE=2
 NAV_RCL_ACT=2 · NAV_DLL_ACT=2             failsafe
 미션 이착륙 22/21 · 84/85 도 허용 (2026-11-16)

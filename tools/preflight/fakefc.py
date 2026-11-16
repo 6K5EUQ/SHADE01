@@ -35,7 +35,7 @@ BASE_PARAMS = {
     # 2026-11-16 고정익 준비 값
     'VT_ARSP_TRANS': (15.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (13.0, 9),
     'FW_AIRSPD_TRIM': (18.0, 9), 'FW_AIRSPD_MAX': (23.0, 9), 'VT_FW_MIN_ALT': (15.0, 9),
-    'VT_FW_QC_P': (35, 6), 'VT_FW_QC_R': (50, 6), 'VT_QC_ALT_LOSS': (15.0, 9),
+    'VT_FW_QC_P': (50, 6), 'VT_FW_QC_R': (70, 6), 'VT_QC_ALT_LOSS': (15.0, 9),
     'GF_ACTION': (0, 6), 'GF_MAX_HOR_DIST': (0.0, 9), 'GF_MAX_VER_DIST': (0.0, 9),
     'NAV_ACC_RAD': (3.0, 9), 'BAT1_N_CELLS': (6, 6), 'MPC_THR_HOVER': (0.65, 9),
     'MAV_0_RATE': (1400, 6), 'MAV_0_FORWARD': (0, 6), 'RC_MAP_KILL_SW': (9, 6),
