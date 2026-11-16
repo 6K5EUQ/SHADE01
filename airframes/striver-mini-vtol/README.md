@@ -95,7 +95,7 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
 
 ### 현재 구성 계통도
 
-전원 계통과 FC 주변장치를 합친 현재 실제 구성. 기체와 양방향인 것은 **rim3 하나**다 — 운용 제한은 [CLAUDE.md](../../CLAUDE.md#지금-걸려-있는-제한).
+전원 계통과 FC 주변장치를 합친 현재 실제 구성. 링크는 **USB · LTE(Pi5) · ELRS** 셋이고 지상국은 rim3 다 — 운용 제한은 [CLAUDE.md](../../CLAUDE.md#지금-걸려-있는-제한).
 
 ```
 [배터리 6S 16000mAh]
@@ -111,10 +111,13 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
                              ├── I2C ───────► [Airspeed 센서] ──► 피토관
                              ├── TELEM1 ────► [RP4TD-M 수신기] ··ELRS·· [Boxer 조종기] ── 백팩 ──► rim3 shadex-link
                              │  (MAVLink, MAV_0_CONFIG=101)
-                             └── USB ───────► [rim3] 브리지 → 트래커 → 웹
+                             ├── GPS2 ──────► [Pi5 shade01] ──LTE·Tailscale──► rim3  (+ 카메라 IMX219, 웹 중계)
+                             │  (MAVLink, MAV_1_CONFIG=202, 921600)
+                             └── USB ───────► [rim3] 브리지 → 트래커 → 웹 (지상 작업)
 ```
 
-- **RC·텔레메트리** — [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 TELEM1(UART7)에서 **MAVLink**(`MAV_0_CONFIG=101`)로 RC 와 텔레메트리를 함께 나른다. 백팩은 rim3 의 `shadex-link` 가 깨우고 받는다 — [SHADEX 설계](../../shadex/DESIGN.md). 트래커 링크 우선순위는 USB > ELRS.
+- **RC·텔레메트리** — [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 TELEM1(UART7)에서 **MAVLink**(`MAV_0_CONFIG=101`)로 RC 와 텔레메트리를 함께 나른다. 백팩은 rim3 의 `shadex-link` 가 깨우고 받는다 — [SHADEX 설계](../../shadex/DESIGN.md). 트래커 링크 우선순위는 USB → LTE → ELRS.
+- **LTE** — 기체 탑재 [Pi5](../../pi/README.md)(`shade01`)가 FC GPS2 UART(`MAV_1_CONFIG=202`, 921600)에 붙어 LTE·Tailscale 로 rim3 에 보낸다. 카메라(IMX219) 녹화·웹 중계(`shade-livepush`)도 Pi5 가 한다.
 - **USB** — rim3 직결. 브리지는 rim3 트래커로만 보낸다 — [브리지](../../shade-bridge/README.md).
 - **배터리 잔량** — PM08 의 CAN 센싱값이 FC 를 거쳐 지상까지 도달한다.
 - **TELEM2 사망**(2026-08-31).
@@ -276,8 +279,8 @@ PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 �
   - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — FC TELEM1(UART7) 결선, ELRS 바인딩(2026-08-19), MAVLink(`MAV_0_CONFIG=101`)
   - RC 송신기: [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) — ELRS 바인딩은 **Binding Phrase 방식**(송신기 웹UI ↔ 수신기 웹UI에 동일 문구 입력)
 - **미포함 (별도 구매 필요)**:
-  - 디지털 전송(텔레메트리/영상) 시스템 (T900 Pro, 안테나 등)
-  - 카메라/짐벌 등 탑재장비
+  - 디지털 전송(텔레메트리/영상) 시스템 (T900 Pro, 안테나 등) — 대신 Pi5 LTE 링크와 ELRS 를 쓴다
+  - 카메라/짐벌 등 탑재장비 — 현재 Pi5 에 IMX219 카메라 탑재 ([`pi/`](../../pi/README.md))
 - **메인 배터리**: [Fullymax 22.2V 6S 16000mAh 25C (XT90S)](../../components/batteries/fullymax-6s-16000mah/README.md) — Range 1 항속 시나리오와 동일 사양
 - 이 문서의 "구조/캐빈별 사양", "배선 다이어그램" 섹션 중 FC/GPS/디지털전송 관련 부분은 PDF 원문(Makeflyeasy 순정 Pixsurvey V3 기준) 참고 자료이며, 실제 보유 기체는 Holybro Pixhawk 6C Mini로 구성되어 채널 배치가 다를 수 있음 ([Pixhawk 6C Mini 문서](../../components/fc/holybro-pixhawk-6c-mini/README.md)의 "확인 필요" 참조)
 

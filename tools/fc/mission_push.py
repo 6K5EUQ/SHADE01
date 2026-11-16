@@ -13,6 +13,7 @@ extras.txt 와 달리 미션은 MAVFTP 가 아니라 **MISSION 프로토콜**로
 
 84(VTOL_TAKEOFF)·85(VTOL_LAND)·3000(DO_VTOL_TRANSITION) 은 고정익 전환을 건다.
    쿼드 전용(2026-09-04~11-15) 동안 verify 가 거부했고, 2026-11-16 고정익을 열며 허용했다.
+   CLI 는 3000 도 올린다 — SHADEX 편집기(ALLOWED)는 84·85 까지만 받고 3000 은 거부한다.
 """
 import argparse
 import json

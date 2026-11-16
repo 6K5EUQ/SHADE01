@@ -1,6 +1,6 @@
 ---
 name: shade01-live
-description: 지금 날고 있는 기체의 실시간 상태를 rim3 트래커(localhost:4400)에서 읽는다. 링크가 붙었는지(USB/ELRS), 모드·고도·전압이 들어오는지, 화면이 안 뜰 때 진단에 쓴다. 읽기 전용이라 FC 로 아무것도 안 보낸다. 지나간 .ulg 분석은 shade01-log, 비행 전 점검(날려도 되나)은 shade01-test 쪽이다.
+description: 지금 날고 있는 기체의 실시간 상태를 rim3 트래커(localhost:4400)에서 읽는다. 링크가 붙었는지(USB/LTE/ELRS), 모드·고도·전압이 들어오는지, 화면이 안 뜰 때 진단에 쓴다. 읽기 전용이라 FC 로 아무것도 안 보낸다. 지나간 .ulg 분석은 shade01-log, 비행 전 점검(날려도 되나)은 shade01-test 쪽이다.
 ---
 
 # shade01-live — 실시간 상태 읽기
@@ -22,11 +22,13 @@ rim3 의 트래커(`shade-live`, `http://localhost:4400`)가 받는 **지금 이
 
 ```
 FC ─USB─ shade-bridge ─UDP 14551─► 트래커 (USB)
+ ├─GPS2 UART─ Pi5 shade-bridge ═LTE·Tailscale═ shadex-link ─UDP 14553─► 트래커 (LTE)
  └─ELRS─ 백팩 10.0.0.1 ─ shadex-link ─UDP 14552─► 트래커 (ELRS)
 트래커 ─ shade-livepush ─► 웹   (SHADEX 앱 「공유」 버튼이 켜고 끈다)
 ```
 
-- 둘 다 들어오면 **USB 우선**, USB 가 2초 조용하면 ELRS 로 넘어간다 (`LINK_PRIORITY`).
+- 여럿 들어오면 **USB → LTE → ELRS** 순으로 하나를 쓴다. 우선 경로가 2초 조용하면 아래로 넘어간다 (`LINK_PRIORITY`).
+  비행 중엔 촘촘한 LTE, 끊기면 ELRS 가 이어받는다.
 - 백팩 깨우기는 `shadex-link` 가 한다. 포트표·하트비트는 [`shadex/DESIGN.md`](../../shadex/DESIGN.md).
 - 브리지는 rim3 트래커로만 보낸다 — 다른 PC 를 `TARGETS` 에 넣지 마라 ([근거](../../shade-bridge/README.md#중계-대상)).
 
@@ -51,7 +53,7 @@ curl -s 'http://127.0.0.1:4400/api/state?track=0' \
 ## 안 들어올 때
 
 ```bash
-ss -ulnp | grep 1455                       # 누가 14550~14552 를 쥐었나
+ss -ulnp | grep 1455                       # 누가 14550~14553 을 쥐었나
 journalctl --user -u shade-live -n 30
 journalctl --user -u shadex-link -n 30
 ```
@@ -59,6 +61,7 @@ journalctl --user -u shadex-link -n 30
 | 증상 | 본다 |
 |---|---|
 | USB 없음 | `shade-bridge` 가 떠 있나, `pc_bridge.sh` 의 `TARGETS` 에 `127.0.0.1:14551` 이 있나 |
+| LTE 없음 | Pi5(`shade01`)가 Tailscale 에 보이나, Pi5 `shade-bridge` 가 떠 있나, `shadex-link` 가 떠 있나 (14553 으로 넘긴다) |
 | ELRS 없음 | 백팩 AP(10.0.0.1)에 붙었나, `shadex-link` 가 떠 있나 |
 | 웹만 끊김 | `systemctl --user status shade-livepush` — 앱 「공유」가 꺼져 있으면 정상 |
 

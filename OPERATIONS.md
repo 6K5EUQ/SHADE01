@@ -11,7 +11,7 @@
 | 기체 | [Striver Mini VTOL](airframes/striver-mini-vtol/README.md) (4+1), `MAV_TYPE=22` |
 | FC | [Pixhawk 6C Mini](components/fc/holybro-pixhawk-6c-mini/README.md) — `PX4_FMU_V6C`, HW `V6C002002` |
 | 펌웨어 | **PX4 v1.17.0 커스텀** (`37e76b278a`, 2026-09-12 빌드, 플래시 89.7%) — [빌드](docs/firmware/BUILD.md)·[플래시](docs/firmware/FLASHING.md) |
-| SD 카드 | FAT32 32 GiB — 2026-10-12 교체 |
+| SD 카드 | 옛 7.5 GiB 카드 — 2026-11-04 교체 (32 GiB 카드는 10/12~11/4). 로그 번호는 카드 사이에 겹칠 수 있다 — [FLIGHT-SYNC](FLIGHT-SYNC.md) |
 | 조종기 | [RadioMaster Boxer](components/transmitters/radiomaster-boxer/README.md) (EdgeTX 2.12.1) |
 | 수신기 | [RP4TD-M](components/receivers/radiomaster-rp4td-m/README.md) — TELEM1 MAVLink (`MAV_0_CONFIG=101`) |
 | 전원 | [PM08 DroneCAN](components/power/holybro-pm08-can/README.md) — `UAVCAN_ENABLE=2`, `BAT1_SOURCE=1` |
@@ -22,10 +22,12 @@
 
 ## 링크 구성
 
-**기체와 양방향인 것은 rim3 하나다.** 경로는 둘 — USB 직결과 ELRS 백팩.
+**링크는 셋이다 — USB · LTE · ELRS.** 지상국은 rim3, 기체 탑재 컴퓨터는 Pi5(`shade01`, `100.113.82.108`)다.
 
 ```
-FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (USB)  ─► livepush ─► 웹
+FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (USB)  ─► 앱·트래커
+ ├─GPS2 UART (MAV_1_CONFIG=202, 921600)─ Pi5 shade-bridge ═LTE·Tailscale═ rim3 (LTE) ─► 트래커 ─► 앱
+ │                                         └─ shade-livepush ─► 웹 (rim3 앱 「공유」 버튼으로 켜고 끈다)
  └─ELRS─ 백팩 10.0.0.1 ─► shadex-link ─────────► 트래커 127.0.0.1:14552 (ELRS)
                                └──────────────► SHADEX 앱 (읽기·쓰기, 하트비트)
 ```
@@ -33,12 +35,14 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | 경로 | 쓰는 때 | 비고 |
 |---|---|---|
 | **USB 직결** (`rim3`) | 지상 정비·파라미터·펌웨어·로그 회수 | 브리지는 rim3 트래커로만 보낸다 — [중계 대상](shade-bridge/README.md#중계-대상) |
-| **ELRS 백팩** (조종기 WiFi AP) | 비행 | `shadex-link` 가 깨우고 받아 트래커·앱으로 넘긴다 |
+| **LTE** (Pi5 ↔ rim3) | 비행 — 촘촘한 링크 | Pi5 브리지는 rim3 만 받는다. [`pi/`](pi/README.md) |
+| **ELRS 백팩** (조종기 WiFi AP) | 비행 — LTE 가 끊기면 | `shadex-link` 가 깨우고 받아 트래커·앱으로 넘긴다. RC 와 텔레메트리 겸용 |
 
-- 트래커 링크 우선순위는 **USB > ELRS** 다. 둘 다 살아 있으면 USB 경로를 쓴다.
+- 트래커 링크 우선순위는 **USB → LTE → ELRS** 다. 여럿이 살아 있으면 앞선 것 하나만 쓴다.
 - **지상국 하트비트는 rim3 의 SHADEX 앱만 보낸다** (`NAV_DLL_ACT=2`). 앱이 꺼져 있으면 시동이 안 걸리고,
   비행 중 끄면 약 10초 뒤 RTL. 포트표·백팩 깨우기는 [`shadex/DESIGN.md`](shadex/DESIGN.md).
-- **웹은 읽기 전용, 제어는 SHADEX 앱만.** ku·gram 앱은 rim3 백엔드를 거친다.
+- **웹은 읽기 전용, 제어는 SHADEX 앱만.** ku·gram·sw 앱은 **Pi5 백엔드**를 거친다. FC 미션 읽기·업로드·FC 값 쓰기는 **rim3 앱만**
+  (ku·gram·sw 는 Pi5 백엔드에서 403).
 - **RC 는 링크와 별개다.** MAVLink over ELRS → TELEM1. 브리지·앱이 죽어도 조종은 산다
   (RC 가 죽으면 `NAV_RCL_ACT=2` 로 RTL).
 - ⚠️ 백팩 AP 에는 인터넷이 없다. NetworkManager 프로파일에 `autoconnect-priority 100` + `never-default yes`.
@@ -80,22 +84,22 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 |---|---|---|
 | SA | CH5 | ARM |
 | **SB (3단)** | **CH6** | **비행모드** — 위 STAB(1173) / 중간 ALT(1347) / 아래 POS(1520) |
-| **SC + SF 래치** | **CH6 덮어쓰기** | SC위+SF → 988 = 슬롯1 **Mission** · SC아래+SF → 2011 = 슬롯6 **RTL** |
-| SD | CH7 | **천이** (`RC_MAP_TRANS_SW=7`, 2026-11-16) |
+| **SC (CH7) + SF 래치** | **CH6 덮어쓰기** | SC위+SF → 988 = 슬롯1 **Mission** · SC아래+SF → 2011 = 슬롯6 **RTL** |
+| SD | CH8 | **천이** (`RC_MAP_TRANS_SW=8`, 2026-11-16) |
 | SE | CH9 | KILL (`RC_MAP_KILL_SW=9`) |
 
 슬롯 간 여유는 가장 좁은 곳 63us (2026-09-09 실측). **CH6 RC 캘리브레이션 금지.**
 [상세·실측 PWM](components/transmitters/radiomaster-boxer/switch-mapping.md)
 
-## 현재 상태 (2026-11-16 — `params/px4_params_20261116-120335-post-fwprep.params`)
+## 현재 상태 (2026-11-16 — `params/px4_params_20261116-1240-post-transsw8.params`)
 
 | 항목 | 상태 |
 |---|---|
-| 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(`RC_MAP_TRANS_SW=7`) · 미션 `84`/`85`. `VT_ARSP_TRANS=15`, `VT_ELEV_MC_LOCK=1` |
+| 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(CH8, `RC_MAP_TRANS_SW=8`) · 미션 `84`/`85`. `VT_ARSP_TRANS=15`, `VT_ELEV_MC_LOCK=1` |
 | 고정익 속도 | 실속 10 / 최소 13 / 순항 18 / 최대 23 m/s (`FW_AIRSPD_*`, 제조사 실속 10·순항 18~21) |
 | 퀵슈트 | `VT_FW_MIN_ALT=15` · `VT_FW_QC_P=35` · `VT_FW_QC_R=50` · `VT_QC_ALT_LOSS=15` → 쿼드 복귀 후 RTL (`COM_QC_ACT=0`) |
 | 비행모드 | 슬롯1~6 = Mission / STAB / ALT / POS / POS / RTL (`COM_FLTMODE1..6` = 3/8/1/2/2/5) |
-| FC 미션 | [`01-square-5pt`](missions/01-square-5pt.plan) **6항목** (2026-10-17 SHADEX 업로드). `MIS_TAKEOFF_ALT=20` |
+| FC 미션 | 이름 없는 **3항목** (2026-11-10 SHADEX 업로드, `.plan` 정본 아님). `MIS_TAKEOFF_ALT=20` |
 | 미션 저장 | `SYS_DM_BACKEND=0` (SD). 실패 원인은 USB 분리 — [아래](#미션-실패--usb-분리) |
 | 기수 | `WV_EN=0` (2026-10-18), `MPC_YAW_MODE=4` — 웨이포인트로 기수를 먼저 돌리고 이동. 바람 센 날 비행 안 함 |
 | 수평 가속 | `MPC_ACC_HOR=2.0` · `MPC_JERK_AUTO=2.0` (2026-09-15, RTL 출발 경사 완화) |
@@ -107,7 +111,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | 지오펜스 | 꺼짐 — 의도한 것 (`GF_ACTION=0`). 거리 관리는 조종자 몫 |
 | 텔레메트리 | `MAV_0_RATE=1400`, `MAV_0_FORWARD=0`, 실측 936 B/s |
 | GPS | 위성 21~32, fix 3~4, eph 0.15~0.23m (야외 실측) |
-| 🔴 전류 | 최대 **90.2A** (9/5), 443초 중 239.8초가 45A 초과. **XT90 연속정격 45A** 의 2배 — 커넥터 교체 필요. ESC·모터가 6S 전용이라 12S 전환 불가 |
+| 🔴 전류 | 최대 **101 A** (9/15, [보고서](flights/2026-09-15-flight-report.md)) · 90.2A (9/5, 443초 중 239.8초가 45A 초과). **XT90 연속정격 45A** 의 2배 — 커넥터 교체 필요. ESC·모터가 6S 전용이라 12S 전환 불가 |
 | 🟡 기압계 | GPS 대비 **−10.4m** (9/11 실비행 10편 공중 구간 중앙값, 범위 −12.4~−7.6, 편차 1.6m). GPS 를 잃는 순간 고도에 실린다 |
 
 `GF_*`·`RTL_*` 는 **arm 한 자리(홈)** 가 원점이다. arm 후 지도에서 홈(H) 이 기체 위인지 본다.
@@ -136,7 +140,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 7. **RX failsafe 실측** — 조종기를 끄고 FC 가 RC 상실을 몇 초 만에 인지하는지.
 8. **기압계 −10.4m** — `EKF2_HGT_REF=1` 이라 GPS 가 있는 동안은 무해하다.
 9. **자기 간섭 저감** — GPS 마스트 높이기, 전력선 이격·트위스트.
-10. **지상테스트용 임시 파라미터 원복 확인** — `COM_DISARM_PRFLT`, `SYS_HAS_NUM_ASPD`. (`COM_PREARM_MODE=2` 는 2026-11-16 부터 상시값이다)
+10. **지상테스트용 임시 파라미터 원복 확인** — `COM_DISARM_PRFLT` 는 기본값(10)이라 끝. `SYS_HAS_NUM_ASPD=1` 은 기본값(0)이 아니다 — 의도한 값인지 확인. (`COM_PREARM_MODE=2` 는 2026-11-16 부터 상시값이다)
 11. 🟡 **Kill 대신 정상 disarm** — Kill 은 비상용이다.
 12. **에어스피드 배율 학습** — 고정익 구간이 있어야 하고 12개 방위 구간(30°씩)을 채워야 갱신되므로
     첫 고정익 비행에 원선회를 넣어라.

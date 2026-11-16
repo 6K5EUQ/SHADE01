@@ -1,13 +1,13 @@
 [Unit]
 # 라이브 중계 — 이 PC 의 트래커 상태를 shade01.shade-signals.com 로 밀어 올린다.
 #
-# 🔴 **현장 노트북(rim3)에서만 의미가 있다.** 비행 나갈 때 들고 나가는 PC 가
-#    rim3 이고 FC 는 거기에 붙는다. 다른 PC 에 켜 두면 기체가 없으므로
-#    "끊김" 만 올라간다.
+# 🔴 **기체 Pi5(`shade01`)가 돌린다** (2026-11-06) — FC 를 보는 트래커가 거기 있고 LTE 로 올린다.
+#    rim3 의 옛 중계는 껐다. rim3 SHADEX 앱의 「공유」 버튼이 Pi5 의 이 유닛을 켜고 끈다
+#    (기본 꺼짐). 기체가 없는 PC 에 켜 두면 "끊김" 만 올라간다.
 #
 # 🔴 한 방향이다. 트래커에게 GET 해서 서버로 POST 할 뿐, 서버에서 FC 로
 #    가는 경로는 없다 — web/live/livepush.py 참조.
-Description=SHADE01 live relay (rim3 -> shade01.shade-signals.com, one way)
+Description=SHADE01 live relay (Pi5 over LTE -> shade01.shade-signals.com, one way)
 After=network-online.target shade-live.service
 Wants=network-online.target
 

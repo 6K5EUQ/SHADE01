@@ -29,8 +29,8 @@ WAIT_BACKEND = 15.0
 ALIVE_PERIOD = 1.0
 STATUS_PERIOD = 5.0
 
-LINK_ARG = {'auto': 'auto', 'usb': 'USB', 'wifi': 'ELRS', 'elrs': 'ELRS'}
-LINK_NAME = {'auto': '자동', 'USB': 'USB', 'ELRS': 'WiFi'}
+LINK_ARG = {'auto': 'auto', 'usb': 'USB', 'lte': 'LTE', 'wifi': 'ELRS', 'elrs': 'ELRS'}
+LINK_NAME = {'auto': '자동', 'USB': 'USB', 'LTE': 'LTE', 'ELRS': 'WiFi'}
 MIS_STATE = {2: '시작 전', 3: '진행 중', 4: '일시정지', 5: '완료'}
 CMD_NAME = {16: '경유', 19: '호버', 21: '착륙', 22: '이륙', 84: 'VTOL 이륙', 85: 'VTOL 착륙'}
 ERRORS = {
@@ -167,8 +167,9 @@ def link_line(lk):
     s = '%s · %s' % (LINK_NAME.get(lk['mode'], lk['mode']), LINK_NAME.get(act, act) if act else '없음')
     if lk.get('fallback'):
         s += ' (폴백)'
-    ups = '  '.join('%s %s' % (LINK_NAME[k], '●' if (lk.get('links') or {}).get(k, {}).get('up') else '○')
-                    for k in ('USB', 'ELRS'))
+    links = lk.get('links') or {}
+    ups = '  '.join('%s %s' % (LINK_NAME[k], '●' if links.get(k, {}).get('up') else '○')
+                    for k in ('USB', 'LTE', 'ELRS') if k != 'LTE' or k in links)   # LTE 는 꺼 둔 PC 가 있다 — 서비스가 안 내면 뺀다
     return '%s   %s' % (s, ups)
 
 

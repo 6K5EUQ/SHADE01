@@ -11,8 +11,8 @@
 같은 점검을 대화로 하면 왕복이 수십 번이다 — 파라미터 하나 읽고, 판정 묻고,
 다음 것 읽고. 실측 결과 그 방식은 수 분이 걸렸다. 여기서는
 
-  ① 한 번 연결한다 (시리얼이 비었으면 직결, 아니면 브리지 UDP)
-  ② 필요한 파라미터 **약 40개만** 한꺼번에 요청한다 (전량 1354개를 받지 않는다)
+  ① 한 번 연결한다 (시리얼이 비었으면 직결, 아니면 브리지 UDP — 로컬 또는 Tailscale 의 rim3·Pi5(LTE))
+  ② 필요한 파라미터 **65개만** 한꺼번에 요청한다 (전량 약 1350개를 받지 않는다)
   ③ 그 응답을 기다리는 **동안** 텔레메트리를 같은 소켓에서 주워 담는다
   ④ 미션을 받아 이착륙 명령을 확인한다
   ⑤ 판정표를 한 장 찍는다
@@ -38,6 +38,7 @@ import time
 #
 # (기대값, 판정등급, 왜)  — 등급: 'blk' 진행불가 / 'warn' 확인필요
 EXPECT = {
+    'RC_MAP_TRANS_SW': (8, 'blk', 'SD(CH8) 천이 — CH7 은 SC(모드 래치), 7 이면 SC 로 천이가 걸린다 (2026-11-16 실기 확인)'),
     'VT_ELEV_MC_LOCK': (1, 'blk', 'MC 구간에서 제어면이 안 잠기면 천이 자세가 섞인다'),
     # 🛩 고정익 (2026-11-16 열림, FC_CHANGELOG 같은 날 절). 실속은 제조사 10 m/s, 순항 18~21 m/s.
     'VT_ARSP_TRANS':   (15, 'warn', '천이 완료 대기속도 — 최소속도 13 위 (2026-11-16)'),
@@ -88,6 +89,7 @@ EXPECT = {
     # 착륙·arm. 지상 시험용으로 바꿔 둔 것이 남아 있기 쉬운 자리다.
     'COM_DISARM_LAND': (2.0, 'warn', '착륙 2초 뒤 자동 disarm'),
     'COM_ARM_MAG_ANG': (60, 'warn', '지자기 편차 허용각 60°'),
+    'COM_PREARM_MODE': (2, 'warn', '시동 전 조종면 점검용 상시값'),
     'SENS_BOARD_ROT':  (0, 'blk', 'FC 장착 방향. 틀리면 자세가 통째로 뒤집힌다'),
 
     # 쿼드 기동 한계. 넘으면 이 기체가 실측으로 겪어 본 적 없는 영역이다.
@@ -128,9 +130,8 @@ INFORM = {
     'COM_RC_IN_MODE':  '0=RC only, 1=MAVLink, 3=둘 다',
     'COM_ARM_WO_GPS':  '1 이어도 Position·Mission 은 자체 검사가 막는다',
     'MIS_TAKEOFF_ALT': '미션 이륙 고도',
-    'NAV_FORCE_VT':    '기체가 이미 FW 일 때만 동작한다 — 84 를 막지 못한다',
+    'NAV_FORCE_VT':    '기체가 이미 FW 일 때만 동작한다',
     'COM_DISARM_PRFLT': 'arm 후 이륙 안 하면 자동 disarm 까지의 초',
-    'COM_PREARM_MODE': '사전 arm 모드 — 2(상시)가 정상 (2026-11-16). 시동 전에도 조종면이 움직인다',
     'SDLOG_MODE':      '로깅 시점. 0=arm 부터 / -1=끔 / 1=부팅부터. '
                        '이 리포는 로그가 유일한 영구 기록이다',
     'SDLOG_PROFILE':   '로그에 담는 항목 묶음',
@@ -164,7 +165,7 @@ CMD_NAME = {16: 'WAYPOINT', 20: 'RTL', 21: 'LAND', 22: 'TAKEOFF',
             84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 189: 'DO_LAND_START'}
 FW_MISSION_CMDS = {84: 'VTOL_TAKEOFF', 85: 'VTOL_LAND', 3000: 'DO_VTOL_TRANSITION'}
 
-ALL_PARAMS = (['RC_MAP_TRANS_SW'] + list(EXPECT) + list(MUST_BE_MAPPED) + list(INFORM)
+ALL_PARAMS = (list(EXPECT) + list(MUST_BE_MAPPED) + list(INFORM)
               + list(CBRK_OPEN) + FLTMODE_PARAMS)
 
 
@@ -218,7 +219,7 @@ def find_serial():
 
 
 def connect(explicit, verbose):
-    """시리얼이 비었으면 직결, 아니면 브리지 UDP. 실패 사유를 사람 말로 남긴다."""
+    """시리얼이 비었으면 직결, 아니면 브리지 UDP(로컬·rim3·Pi5). 실패 사유를 사람 말로 남긴다."""
     from pymavlink import mavutil
 
     tries = []
@@ -642,12 +643,8 @@ def check_params(r, p):
         'MIS_DIST_1WP': '항법·미션', 'EKF2_HGT_REF': 'GPS·추정',
     }
 
-    # 천이 스위치 — 판정 없이 값만 낸다. 0 이면 조종기 스위치를 켜도 FC 가 천이하지 않는다.
-    #   🔴 자동 천이를 막는 것은 이 값이 아니라 **미션 이착륙 22/21** 이다 (아래 미션 점검).
-    r.group = '고정익·천이'
-    if 'RC_MAP_TRANS_SW' in p:
-        ch = int(p['RC_MAP_TRANS_SW'])
-        r.add('info', 'RC_MAP_TRANS_SW', '막힘 (0)' if ch == 0 else 'CH%d 로 천이' % ch)
+    # 천이 스위치 RC_MAP_TRANS_SW 는 EXPECT 가 판정한다 (8 = SD/CH8, 2026-11-16).
+    #   고정익은 열려 있다 — 미션 84/85 도 허용이라 정보로만 낸다 (아래 미션 점검).
 
     # 기대값 대조
     for name, (want, level, why) in EXPECT.items():
@@ -747,7 +744,7 @@ def check_mission(r, mission):
 
     fw = [(it.seq, FW_MISSION_CMDS[it.command]) for it in items
           if it.command in FW_MISSION_CMDS]
-    alts = [it.z for it in items if it.command in (16, 22)]
+    alts = [it.z for it in items if it.command in (16, 22, 84)]
     desc = ' '.join('%d:%s' % (it.seq, CMD_NAME.get(it.command, it.command))
                     for it in items)
 
@@ -960,7 +957,7 @@ def check_live(r, tel, msgs):
     #
     # 이력: -4.52(고장, -5.0 m/s) → 9/11 낮 -1.8096(-1.3 m/s, 기준 충족)
     #       → 9/11 16:48 -3.0643 (정지 값은 바람 따라 흔들리지만 7 m/s 이상 비행에서 GPS 와 −1 m/s 안 —
-    #         2026-10-13 판정). 되돌릴 이유 없음.
+    #         2026-10-13 판정) → 11-09 22.41 (영점은 센서 온도에 따라 흐른다 — 11월 값).
     # ⚠️ 실내에서는 **에어컨 바람**이 그대로 읽힌다 (2026-09-13 실측 +2.2 m/s).
     #    그 값으로 영점을 판정하지 마라 — 한 번 「과보정」이라 오판하고 철회했다.
     #    판정은 야외 무풍 또는 실비행 로그로 한다 (CLAUDE.md 「값을 뽑을 때」).
@@ -1148,7 +1145,7 @@ def paint(on):
 
 # ── 묶음별로 무엇이 와야 판정이 서는가 ─────────────────────────────────────
 #
-# 🔴 점검은 **병렬이다.** 파라미터 40개 요청과 미션 요청을 한 번에 던지고,
+# 🔴 점검은 **병렬이다.** 파라미터 65개 요청과 미션 요청을 한 번에 던지고,
 #    그 응답을 기다리는 동안 같은 소켓에서 텔레메트리를 줍는다. 그래서 묶음이
 #    끝나는 순서는 정해져 있지 않다 — 자기 데이터가 먼저 도착한 묶음이 먼저
 #    끝난다. 화면도 그 순서대로 채워진다.
@@ -1230,7 +1227,7 @@ AIRFRAME = {
     'type': 'Striver Mini VTOL (4+1)',
     'fc': 'Pixhawk 6C Mini',
     'fw': 'PX4 v1.17.0 커스텀 (37e76b278a)',
-    'link': 'FC USB → rim3 브리지',
+    'link': 'USB · LTE(Pi5) · ELRS',
 }
 
 # 화면에 낼 점검 이름. 🔴 판정이 아니라 **무엇을 보고 있는지**를 적는다.
@@ -1285,7 +1282,7 @@ def group_progress(name, params, mission, tel, elapsed, secs):
 
 
 # 묶음을 화면에 낼 순서. 여기 없는 이름은 뒤에 붙는다.
-# 🔴 순서는 **현장 점검 순서**다 — 먼저 막을 것(쿼드 잠금·failsafe)을 위로 둔다.
+# 🔴 순서는 **현장 점검 순서**다 — 먼저 막을 것(고정익·천이·failsafe)을 위로 둔다.
 GROUP_ORDER = ['고정익·천이', 'failsafe', '회로차단기', '지오펜스', '미션',
                '항법·미션', 'ARM 조건', 'GPS·추정', '전원', '센서', '기체 상태',
                '기동 한계', '링크', '기록', '파라미터', 'FC 자신의 말']
@@ -1511,7 +1508,7 @@ def wrap(s, w):
 def main():
     ap = argparse.ArgumentParser(
         description='SHADE01 비행 전 점검 (읽기 전용 — FC 값을 바꾸지 않는다)')
-    ap.add_argument('--conn', help='mavlink 연결 문자열. 안 주면 시리얼→브리지 순으로 찾는다')
+    ap.add_argument('--conn', help='mavlink 연결 문자열. 안 주면 시리얼 → 로컬 브리지 → Tailscale 의 rim3·Pi5(shade01) 브리지 순으로 찾는다')
     ap.add_argument('-t', '--secs', type=float, default=6.0,
                     help='텔레메트리 수집 시간 (기본 6초)')
     ap.add_argument('-v', '--verbose', action='store_true', help='정상 항목까지 전부')
@@ -1546,7 +1543,7 @@ def main():
                 'notes': notes,
                 'hints': ['FC USB 가 그 PC 에 꽂혀 있나 (ls /dev/serial/by-id/)',
                           '누가 포트를 쥐고 있나 (fuser -v %s)' % fcport.BY_ID,
-                          '브리지가 떠 있나 (pgrep -af mav_bridge)'],
+                          '브리지가 떠 있나 (pgrep -af mav_bridge) — Pi5(shade01)는 tailscale status 로 보이는지'],
                 'groups': [], 'standing': [],
                 'counts': {'blk': 1, 'warn': 0, 'ok': 0, 'info': 0},
                 # 스트림을 읽는 쪽이 종류로 갈라 보므로 이것도 이름을 붙인다.
@@ -1562,7 +1559,7 @@ def main():
         print('%s확인할 것:%s' % (C['b'], C['0']))
         print('  · FC USB 가 이 PC 에 꽂혀 있나  (ls /dev/serial/by-id/)')
         print('  · 누가 포트를 쥐고 있나          (fuser -v %s)' % fcport.BY_ID)
-        print('  · 브리지가 떠 있나               (pgrep -af mav_bridge)')
+        print('  · 브리지가 떠 있나               (pgrep -af mav_bridge) — Pi5(shade01)는 tailscale status 로 보이는지')
         return 1
 
     meta = {'how': how, 'notes': notes if verbose else []}

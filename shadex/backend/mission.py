@@ -1,6 +1,6 @@
 """SHADEX 미션 API — 다운로드·검사·업로드·되읽기·자동 기록.
 
-설계 정본은 shadex/DESIGN.md 「2. SHADEX 백엔드」 미션 API·자동 기록.
+설계 정본은 shadex/DESIGN.md 「SHADEX 백엔드」 미션 API·자동 기록.
 로직은 tools/fc/missionlib.py (mission_push.py 와 같은 코드)를 쓴다.
 
 연결 (환경변수 SHADEX_MAV):

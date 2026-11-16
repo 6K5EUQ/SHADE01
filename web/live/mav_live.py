@@ -11,15 +11,16 @@ HTTP 로 내준다. 로그(.ulg) 재생이 아니라 **현재 프레임**이다.
    pymavlink 의 mavutil.mavlink_connection() 을 쓰지 않는 이유가 이것이다 —
    그 래퍼는 heartbeat 를 자동으로 되쏘고 param/mission 요청을 보낼 길을 열어
    둔다. 여기서는 socket.recvfrom() 만 하고 sendto() 는 코드에 없다. 브라우저가
-   무엇을 하든 FC 로 나가는 바이트는 0 이다 (README "상행이 열려 있다" 참조).
+   무엇을 하든 FC 로 나가는 바이트는 0 이다 (README 「상행이 없다」 참조).
 
-받는 경로는 둘이다. **둘을 동시에 듣는다** — 갈아타는 데 재시작이 필요 없다:
-  - ELRS 백팩   조종기 AP(10.0.0.1) → PC. TELEM1 경유
-  - shade-bridge  FC USB → UDP 중계
+받는 경로는 셋이다. **셋을 동시에 듣는다** — 갈아타는 데 재시작이 필요 없다:
+  - USB   shade-bridge  FC USB → UDP 중계 (127.0.0.1:14551)
+  - LTE   기체 Pi5 브리지 → Tailscale → shadex-link 가 127.0.0.1:14553 으로 넘긴다
+  - ELRS  백팩 → shadex-link 가 127.0.0.1:14552 로 넘긴다 (TELEM1 경유)
 
-둘 다 살아 있으면 **USB 를 쓴다** — USB 우선 (2026-10-16 사용자 결정 — 둘 다
-살아 있으면 USB). 근거는 아래 `LINK_PRIORITY` 주석. 우선 경로가 조용해지면
-`LINK_FALLBACK_AFTER` 초 뒤 아래 경로가 이어받는다.
+여럿이 살아 있으면 **USB → LTE → ELRS** 순으로 하나를 쓴다 (`LINK_PRIORITY`,
+USB 우선 2026-10-16, LTE 는 2026-11-06). 근거는 아래 `LINK_PRIORITY` 주석. 우선
+경로가 조용해지면 `LINK_FALLBACK_AFTER` 초 뒤 아래 경로가 이어받는다.
 
     ./mav_live.py --listen 14550 --listen 10.0.0.100:14550
 
@@ -82,7 +83,7 @@ LINK_TIMEOUT = 3.0
 #       2026-09-11 에 실제로 그 오류를 한 번 저질렀다.
 #       현재 링크 제원은 리포 README 「ELRS」 와 FC_CHANGELOG 9/9 항목이 정본이다.
 #
-# 두 경로가 동시에 들어올 때 무엇을 화면에 쓸지 — 앞이 강하다.
+# 여러 경로가 동시에 들어올 때 무엇을 화면에 쓸지 — 앞이 강하다.
 #
 # 🔴 **USB 가 우선이다** — USB 우선 (2026-10-16 사용자 결정 — 둘 다 살아 있으면
 #    USB). SHADEX 링크 서비스의 명령 경로 선택(auto = USB 우선)과 맞춘 것이다 —
@@ -90,7 +91,7 @@ LINK_TIMEOUT = 3.0
 #
 #    2026-09-11 ~ 10-16 에는 ELRS 우선이었다 (지상에서도 날 때와 같은 링크를
 #    보려고). ELRS 를 지상에서 보고 싶으면 `/api/link?pin=ELRS` 로 고정한다.
-#    USB 는 지상에서만 붙어 있으므로, 비행에 나가 케이블이 빠지면 ELRS 가
+#    USB 는 지상에서만 붙어 있으므로, 비행에 나가 케이블이 빠지면 LTE → ELRS 순으로
 #    이어받는다.
 #
 #    백팩 대역폭 실측 (2026-09-11, FC_CHANGELOG): 설정 Hz 의 **94%** 도착,
@@ -712,7 +713,7 @@ class Player:
 _REC_NAME = re.compile(
     r'^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})_KST(?:_(ELRS|LTE|USB|FC))?\.tlog$')
 
-# 같은 비행으로 묶는 시각 허용치(초). 두 경로의 첫 프레임이 정확히 같은 순간에
+# 같은 비행으로 묶는 시각 허용치(초). 여러 경로의 첫 프레임이 정확히 같은 순간에
 # 오지는 않는다 — 한 세션에서 같은 stamp 로 열므로 보통 0 이지만, 옛 파일과
 # 서버 재시작을 건너뛰지 않으려면 여유가 필요하다.
 #
@@ -911,9 +912,9 @@ class State:
         self.sysid = None
         self.compid = None
 
-        # 경로별 마지막 수신 시각(monotonic). 두 경로를 동시에 듣기 때문에
+        # 경로별 마지막 수신 시각(monotonic). 여러 경로를 동시에 듣기 때문에
         # "지금 어느 쪽이 살아 있나" 를 링크 종류별로 따로 들고 있어야 한다.
-        #   {'USB': monotonic, 'ELRS': monotonic}
+        #   {'USB': monotonic, 'LTE': monotonic, 'ELRS': monotonic}
         self.link_seen = {}
 
         # 조종자가 화면에서 고정한 경로. None 이면 자동(LINK_PRIORITY).
@@ -969,9 +970,9 @@ class State:
         있어도 유지한다: 조용하다는 사실 자체가 보려던 정보이고, 말없이 다른
         경로로 넘어가면 그것을 못 본다.
 
-        ⚠️ 고정 기능은 "USB 우선이라 ELRS 를 못 본다" 를 푸는 손잡이다.
-        USB 우선 (2026-10-16 사용자 결정 — 둘 다 살아 있으면 USB) 이라
-        USB 가 붙어 있는 동안 ELRS 를 보려면 ELRS 로 고정한다.
+        ⚠️ 고정 기능은 "USB 우선이라 LTE·ELRS 를 못 본다" 를 푸는 손잡이다.
+        USB 우선 (2026-10-16 사용자 결정) 이라 USB 가 붙어 있는 동안
+        LTE·ELRS 를 보려면 그 경로로 고정한다 (`/api/link?pin=USB|LTE|ELRS|auto`).
         """
         now = time.monotonic() if now is None else now
         if self.pin in LINK_PRIORITY:
@@ -1025,7 +1026,7 @@ class State:
                 'bytes': self.bytes,
                 'src': '%s:%d' % self.src if self.src else None,
                 'link': self._active_locked(),
-                # 지금 붙어 있는 경로 전부. 둘 다 살아 있으면 둘 다 true 다 —
+                # 지금 붙어 있는 경로 전부. 여럿이 살아 있으면 전부 값이 있다 —
                 # 화면은 `link` 를 쓰지만, 어느 쪽이 더 붙어 있는지 진단할 때
                 # 이것을 본다.
                 'links': {
@@ -1059,13 +1060,15 @@ ALLOW_SRC = {x.strip() for x in os.environ.get('LIVE_ALLOW_SRC', '').split(',') 
 
 
 def _link_kind(src, port=None):
-    """이 프레임이 어느 경로로 왔나 — 'ELRS' 또는 'USB'.
+    """이 프레임이 어느 경로로 왔나 — 'ELRS' · 'LTE' · 'USB'.
 
-    둘은 대역폭도 갱신 주기도 달라서 지금 무엇을 보고 있는지가 화면에
+    셋은 대역폭도 갱신 주기도 달라서 지금 무엇을 보고 있는지가 화면에
     드러나야 한다 (⚠️ 수치는 「낡은 실측값」 참조).
 
       받은 로컬 포트가 LIVE_ELRS_PORTS(기본 14552) → 'ELRS'
          shadex-link 가 백팩 하행을 127.0.0.1 로 넘기므로 송신 IP 로는 못 가른다
+      받은 로컬 포트가 LIVE_LTE_PORTS(기본 14553)  → 'LTE'
+         shadex-link 가 Pi5 브리지 하행을 127.0.0.1 로 넘긴다
       10.0.0.x   조종기 ELRS 백팩 AP → 'ELRS'
       그 외      shade-bridge 가 FC USB 를 중계 → 'USB'
 
@@ -1584,7 +1587,7 @@ def receiver(sock, st, alive=None):
             #    과거와 현재가 한 화면에서 엎치락뒤치락한다. 기록은 계속한다 —
             #    재생을 보는 사이에도 실제 비행이 벌어질 수 있다.
             replaying = st.player is not None and st.player.frames
-            # 🔴 두 경로를 동시에 듣는다. 화면(`st.d`)에 쓰는 것은 **우선 경로
+            # 🔴 여러 경로를 동시에 듣는다. 화면(`st.d`)에 쓰는 것은 **우선 경로
             #    하나뿐**이다 — 둘의 프레임을 같은 d 에 섞으면 갱신 주기가 다른
             #    두 링크가 서로 덮어써 고도·자세가 튄다 (갱신 주기가 다르다).
             #    아래 경로의 프레임도 버리지는 않는다: 기록기가 경로별로 따로
@@ -1900,8 +1903,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         query = self.path.split('?')[1] if '?' in self.path else ''
 
-        # 콕핏(web/public/cockpit.html)을 이 PC 에서 바로 연다 — 웹은 rim3 → 인터넷 → 랩서버 →
-        # 다시 인터넷을 두 번 거쳐 실측 1~3초 늦는다. 여기서 열면 FC 에서 화면까지 이 PC 안에서 끝난다.
+        # 콕핏(web/public/cockpit.html)을 이 PC 에서 바로 연다 — 웹은 (Pi5 →) LTE → 랩서버 →
+        # 다시 인터넷을 거쳐 실측 1~3초 늦는다 (옛 rim3 중계 때 잰 값). 여기서 열면 FC 에서 화면까지 이 PC 안에서 끝난다.
         # 콕핏은 웹서버 이름(/api/live/state)으로 부르므로 같은 상태를 그 이름으로도 낸다.
         if path in ('/cockpit', '/cockpit/'):
             path = '/cockpit.html'
@@ -2327,8 +2330,8 @@ def main():
                          '브리지(tailscale)가 서로 다른 인터페이스로 들어오기 때문이다')
     ap.add_argument('--listen', action='append', metavar='[주소:]포트',
                     default=[x for x in os.environ.get('LIVE_LISTEN', '').split(',') if x.strip()],
-                    help='들을 곳. 여러 번 줄 수 있다 — 두 경로를 **동시에** 듣고 '
-                         '살아 있는 쪽을 쓴다 (USB 우선). 예: '
+                    help='들을 곳. 여러 번 줄 수 있다 — USB·LTE·ELRS 를 **동시에** 듣고 '
+                         '살아 있는 쪽을 쓴다 (USB → LTE → ELRS). 예: '
                          "--listen 14550 --listen 10.0.0.100:14550. "
                          '주면 --bind/--port 대신 이것을 쓴다')
     ap.add_argument('--rec-dir', default=LIVE_DIR,
@@ -2400,7 +2403,7 @@ def main():
               % WATCH_SEC)
     else:
         print('             백팩 자동 바인딩 꺼짐 (LIVE_BACKPACK_AUTOBIND=0)')
-    print('             둘 다 들어오면 %s 를 쓴다' % LINK_PRIORITY[0])
+    print('             여럿 들어오면 %s 를 쓴다' % ' → '.join(LINK_PRIORITY))
     print('라이브 페이지  http://127.0.0.1:%d' % args.http)
     if st.rec.enabled:
         print('기록          %s  (ARM 마다 새 .tlog)' % os.path.abspath(args.rec_dir))

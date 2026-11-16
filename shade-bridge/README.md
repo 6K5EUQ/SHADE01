@@ -1,13 +1,18 @@
 # PC 직결 브리지
 
 FC 를 **rim3 에 USB 로 직결**하고, 그 시리얼을 localhost UDP 로 중계한다.
-기체와 양방향인 PC 는 rim3 하나다 (USB + ELRS 백팩).
+기체와 양방향인 PC 는 rim3 하나다 (USB + ELRS 백팩 + 기체 Pi5 LTE).
 
 ```
-FC ─USB─ mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (읽기 전용) ─► 웹
+FC ─USB─ mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (읽기 전용, USB 경로)
                        ▲
                        └─ shadex-link 가 피어로 붙는다 (SHADEX 앱·QGC 의 상행)
 ```
+
+🔴 **웹 중계는 rim3 가 아니라 기체 Pi5 가 한다** (2026-11-06) — Pi5 가 FC 를 UART(예비 USB)로 잡아 **같은
+`mav_bridge.py`** 를 돌린다 ([`pi/shade-bridge.service`](../pi/shade-bridge.service)). Pi5 는 로컬 트래커로 보내고
+(`127.0.0.1:14551`), Tailscale 주소(`100.113.82.108:14550`)에 열어 rim3 링크 서비스(LTE 경로)에만 상행을 허용한다.
+rim3 의 이 브리지는 USB 경로(지상 작업)이고 localhost 에만 열려 있다.
 
 ## 쓰는 법
 
@@ -53,7 +58,7 @@ FC ─USB─ mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 (읽�
 
 | 환경변수 | 뜻 |
 |---|---|
-| `MAV_BIND` | 바인딩 주소. rim3 은 `127.0.0.1` |
+| `MAV_BIND` | 바인딩 주소. rim3 은 `127.0.0.1`, Pi5 는 Tailscale `100.113.82.108` (`MAV_ALLOW` 로 rim3 만 상행) |
 | `MAV_ALLOW` | 허용 송신자 추가 (쉼표 구분) |
 | `MAV_ALLOW_ANY=1` | 송신자 검사를 끈다. **쓰지 마라** |
 | `MAV_SERIAL` | 시리얼 경로. 주면 by-id 링크로 준다 (`ttyACMn` 은 다시 꽂으면 다른 장치가 받을 수 있다) |

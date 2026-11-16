@@ -1,5 +1,5 @@
 [Unit]
-Description=SHADE01 MAVLink bridge (FC USB -> UDP 14550 over Tailscale)
+Description=SHADE01 MAVLink bridge (FC USB -> UDP 127.0.0.1:14550, localhost only)
 After=network-online.target
 
 [Service]

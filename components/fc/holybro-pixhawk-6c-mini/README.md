@@ -106,7 +106,7 @@ PX4 v1.17.0 + dataman 수정 2개, 모듈 6종 제거. 플래시 **89.7%**. 빌�
 
 ### ✅ 실기 배치 (2026-09-01 FC 실측 — 확정)
 
-현행 값 (`params/px4_params_20261018-0130-post-wven0.params` 와 일치). 요약은 [OPERATIONS.md](../../../OPERATIONS.md#출력-배치-2026-09-01-실측).
+현행 값 (`params/px4_params_20261116-1240-post-transsw8.params` 와 일치). 요약은 [OPERATIONS.md](../../../OPERATIONS.md#출력-배치-2026-09-01-실측).
 
 | 헤더 | 채널 | `FUNC` | 기능 | PWM | 해제 시 |
 |---|---|---|---|---|---|

@@ -64,12 +64,12 @@ ssh ku@100.99.120.110 'cd ~/SHADE01 && git pull && \
 45A 는 [PM08 의 XT90 병목](../components/power/holybro-pm08-can/README.md#-전류-용량-주의)에서 온 값이고,
 다른 기체에서는 틀린 값이다. 스킬과 기체 문서가 같이 움직여야 한다.
 
-`shade01-live` 도 마찬가지다 — 트래커 포트(USB 14551 · ELRS 14552), 상행이
+`shade01-live` 도 마찬가지다 — 트래커 포트(USB 14551 · ELRS 14552 · LTE 14553), 상행이
 막혀 있다는 보장, NaN 함정이 전부 이 리포의 구현에 묶여 있다.
 
 `shade01-sync` 의 1MB 크기 문턱과 재연결 7.7초는 **이 FC 의 MAVFTP 실측치**다
 ([FLIGHT-SYNC.md](../FLIGHT-SYNC.md)). 브리지 유닛 이름도 이 기체의 PC 구성에서 온다.
 
 `shade01-test` 의 기대값은 전부 [FC_CHANGELOG.md](../FC_CHANGELOG.md) 에서 왔다 —
-`GF_*=0`(지오펜스를 **일부러** 껐다), 미션 이착륙 `22/21`(`84` 는 고정익 전환을
-건다), `MPC_THR_HOVER=0.65`. 다른 기체에서는 전부 틀린 값이다.
+`GF_*=0`(지오펜스를 **일부러** 껐다), `RC_MAP_TRANS_SW=8`(SD=CH8, 2026-11-16 실기 확인),
+`VT_ARSP_TRANS=15`, `MPC_THR_HOVER=0.65`. 다른 기체에서는 전부 틀린 값이다.

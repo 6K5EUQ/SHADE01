@@ -7,9 +7,11 @@ SHADE01 을 다루는 PC 들. **전부 Tailscale 주소로 붙는다** — 집/�
 
 | 호스트 | Tailscale | SSH | 리포 | 비고 |
 |---|---|---|---|---|
-| `rim3` | 100.117.47.105 | `ssh rim3@100.117.47.105` | `~/SHADE01` | **기체와 양방향인 유일한 PC** (FC USB + ELRS 백팩). MagicDNS 이름 `rim3` 도 같다 |
+| `rim3` | 100.117.47.105 | `ssh rim3@100.117.47.105` | `~/SHADE01` | **비행 지상국** — FC USB 직결 + ELRS 백팩 + Pi5 LTE 링크를 모두 받는 유일한 PC (FC 값 쓰기·미션 업로드·하트비트도 이 PC 의 앱만). MagicDNS 이름 `rim3` 도 같다 |
+| `shade01` | 100.113.82.108 | `ssh shade01@100.113.82.108` | `~/SHADE01` | **기체 탑재 Pi5** — FC GPS2 UART·LTE 링크·카메라·웹 중계. ku·gram·sw 앱의 백엔드. [`pi/`](../pi/README.md) |
 | `ku-dgs1` | 100.99.120.110 | `ssh ku@100.99.120.110` | `~/SHADE01` | 유선뿐 |
 | `gram` | 100.99.245.29 | `ssh dsa@100.99.245.29` | `~/SHADE01` | 들고 나가는 노트북 — 꺼져 있거나 절전이면 안 붙는다 |
+| `sw` | 100.118.253.39 | — | — | SHADEX 앱 PC (Pi5 백엔드로 붙는다, 읽기·제어). SSH 사용자명 미확인 |
 | `ku-labserver` | 100.86.239.31 | `ssh ku@100.86.239.31` | — | 웹(shade01.shade-signals.com)·**로그 정본** `~/shade01-data/logs/` |
 | `rim` | 100.107.83.47 | `ssh rim@100.107.83.47` | `~/SHADE01` | 🟡 **수동 갱신 전용** — 원격 push·scp·ssh 조작 안 함, 그 PC 에서 `git pull` |
 

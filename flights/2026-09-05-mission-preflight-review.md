@@ -250,6 +250,8 @@ EKF test ratio 는 1.0 이 경고선인데 우리는 **0.14 이하**다. 센서 
 [AirspeedValidator.cpp](https://github.com/PX4/PX4-Autopilot/blob/d6f12ad1c4f7/src/modules/airspeed_selector/AirspeedValidator.cpp)
 의 모든 검사가 `_in_fixed_wing_flight` 로 게이트돼 있다. 쿼드 전용인 동안은 돌지 않는다.
 
+> → 2026-11-16: 천이가 열렸다 (SD=CH8, 미션 84/85) — 이제 고정익 구간에서는 에어스피드 검사가 돈다. 영점은 센서 온도에 따라 이동한다 (11월 `22.41`) — [근거](../FC_CHANGELOG.md#2026-11-16-1203--고정익-비행-준비-속도퀵슈트rtl천이-스위치).
+
 **`MIS_LND_ABRT_ALT=30` 이 RTL 20 m 보다 높다** — 무관하다. 파라미터 설명이
 "Only applies to fixed-wing vehicles" 로 못박고 있다.
 

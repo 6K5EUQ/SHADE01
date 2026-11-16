@@ -41,10 +41,11 @@ REC_NAME = re.compile(r'^\d{8}_\d{6}(_\d+)?\.mp4$')   # pi/cam/shadex_cam.py 와
 REC_RETRY_S = 10.0          # 받기에 실패한 녹화는 이만큼 뒤에 다시
 REC_CHUNK = 256 * 1024
 
-# ── 원격 앱 (ku·gram) ──
-# rim3(master) 가 기체와 붙는다. ku·gram(remote) 의 앱은 같은 화면을 띄우고, 화면이 부르는 /api/* 를
-# rim3 백엔드로 넘긴다 — 켜져 있는 동안에만 그 PC 가 rim3 에 묻는다(끄면 rim3 에서 나가는 것이 0).
-# 지도 타일·3D 모델은 그 PC 가, 로그 목록·재생은 웹(랩서버)이 준다 — rim3 업링크를 쓰지 않는다.
+# ── 원격 앱 (ku·gram·sw) ──
+# rim3(master)가 기체와 붙는다 (FC 직결·ELRS·LTE 링크, 하트비트). ku·gram·sw(remote)의 앱은 같은 화면을 띄우고,
+# 화면이 부르는 /api/* 를 기체 Pi5 백엔드(DEFAULT_MASTER, master 역할)로 넘긴다 — 켜져 있는 동안에만 그 PC 가
+# Pi5 에 묻는다(끄면 Pi5 LTE 업링크에서 나가는 것이 0). FC 미션·값 쓰기는 Pi5 가 403 이다 (rim3 앱만).
+# 지도 타일·3D 모델은 그 PC 가, 로그 목록·재생은 웹(랩서버)이 준다 — Pi5 LTE 업링크를 쓰지 않는다.
 MASTER_HOST = 'rim3'
 DEFAULT_MASTER = 'http://100.113.82.108:4500'                 # 기체 Pi5(shade01) Tailscale — ku 앱이 붙는다
 DEFAULT_PEERS = ('100.99.120.110', '100.117.47.105', '100.99.245.29', '100.118.253.39')   # ku-dgs1, rim3, gram, sw (2026-11-08 다시 넣었다 — 앱 PC 는 제어도 한다. sw 2026-11-10)
@@ -583,9 +584,9 @@ class Ctx:
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
                  master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True):
-        # role: master = rim3 (FC 와 붙는다) · remote = ku·gram (화면은 같고 /api 는 rim3 로 넘긴다)
+        # role: master = rim3·Pi5 (FC 와 붙는다) · remote = ku·gram·sw (화면은 같고 /api 는 master(Pi5)로 넘긴다)
         self.role = role
-        # 🔴 FC 미션·파라미터는 rim3 에서만 (SHADEX_FC_CONTROL=0 — Pi5 백엔드). ku·gram 은 Pi5 로 넘기므로 같이 막힌다
+        # 🔴 FC 미션·파라미터는 rim3 에서만 (SHADEX_FC_CONTROL=0 — Pi5 백엔드). ku·gram·sw 는 Pi5 로 넘기므로 같이 막힌다
         self.fc_control = fc_control
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
@@ -609,7 +610,7 @@ class Ctx:
         self.preflight_cmd = preflight_cmd or (
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
         self.pf_lock = threading.Lock()
-        if role == 'remote':          # 원격은 FC 와 말하지 않는다 — 미션·로그 올리기는 rim3 가 한다
+        if role == 'remote':          # 원격은 FC 와 말하지 않는다 — 미션·로그 올리기는 master 가 한다
             mission = mission or False
             logsync = logsync or False
         if mission is None:
@@ -642,7 +643,7 @@ class Ctx:
 
 
 def make_handler(ctx, peer=False):
-    """peer=True 는 rim3 가 Tailscale 주소로 여는 두 번째 입구 — ku·gram 의 앱 백엔드만 받는다."""
+    """peer=True 는 master 백엔드(Pi5·rim3)가 Tailscale 주소로 여는 두 번째 입구 — ku·gram·sw 의 앱 백엔드만 받는다."""
     class H(BaseHTTPRequestHandler):
         server_version = 'SHADEX'
 
@@ -655,7 +656,7 @@ def make_handler(ctx, peer=False):
             extra = dict(extra or {})
             if (peer and len(body) > 1024 and 'gzip' in (self.headers.get('Accept-Encoding') or '')
                     and not ctype.startswith('image/')):
-                body = gzip.compress(body, 6)          # 상태 JSON 5 KB → 1 KB (rim3 업링크)
+                body = gzip.compress(body, 6)          # 상태 JSON 5 KB → 1 KB (Pi5 LTE 업링크)
                 extra['Content-Encoding'] = 'gzip'
             self.send_response(code)
             self.send_header('Content-Type', ctype)
@@ -928,7 +929,7 @@ def make_handler(ctx, peer=False):
                 except OSError:
                     self.close_connection = True
 
-        # --- 원격(ku·gram) → rim3 ---
+        # --- 원격(ku·gram·sw) → master(Pi5) ---
         def _upstream(self, base, pathq, method='GET', body=None, extra=None, timeout=15):
             hdr = {'Accept-Encoding': 'gzip', **(extra or {})}
             if body is not None:
@@ -944,11 +945,11 @@ def make_handler(ctx, peer=False):
             return r.status if hasattr(r, 'status') else r.code, data, r.headers.get('Content-Type', 'application/json')
 
         def _remote(self, u):
-            """원격 앱: /api/* 를 rim3(로그·재생은 웹)로 넘긴다."""
+            """원격 앱: /api/* 를 master(Pi5 백엔드. 로그·재생은 웹)로 넘긴다."""
             p, pathq = u.path, self.path
             body = self._body() if self.command == 'POST' else None
             if p == '/api/alive':
-                return self._send(200, {'ok': True})   # 이 창의 alive 는 어디로도 안 간다 — 하트비트는 rim3 창만
+                return self._send(200, {'ok': True})   # 이 창의 alive 는 어디로도 안 간다 — 하트비트는 rim3 앱 창만
             if p == '/api/role':
                 return self._send(200, {'role': ctx.role, 'master': ctx.master, 'nonce': NONCE})
             if p == '/api/links':
@@ -983,7 +984,7 @@ def make_handler(ctx, peer=False):
                         ctx.peer_cache[key] = (time.monotonic(), (code, data, ct))
                 return self._send(code, data, ct)
             except Exception:
-                return self._send(503, {'error': 'rim3 unavailable'})
+                return self._send(503, {'error': 'master unavailable'})
 
         def _remote_stream(self, pathq, body):
             req = urllib.request.Request(ctx.master + pathq, data=body or b'{}', method='POST',
@@ -1017,14 +1018,14 @@ def make_handler(ctx, peer=False):
                — X-SHADEX 같은 비표준 헤더는 사전 확인(OPTIONS)을 거쳐야 하는데 이 서버는 OPTIONS 를 안 받는다.
             """
             if peer:
-                # 원격 입구: ku·gram 의 앱 백엔드(파이썬)만. 브라우저(Origin)·다른 주소·헤더 없는 요청은 거부.
+                # 원격 입구: ku·gram·sw 의 앱 백엔드(파이썬)만. 브라우저(Origin)·다른 주소·헤더 없는 요청은 거부.
                 p = urllib.parse.urlparse(self.path).path
                 if self.client_address[0] not in ctx.peers:
                     bad = 'peer'
                 elif self.headers.get('Origin') or self.headers.get('X-SHADEX') != '1':
                     bad = 'header'
                 elif not p.startswith('/api/') or p == '/api/alive':
-                    bad = 'path'                       # 🔴 지상국 하트비트(alive)는 rim3 창만 살린다
+                    bad = 'path'                       # 🔴 지상국 하트비트(alive)는 rim3 앱 창만 살린다 — peer 입구는 alive 를 거부한다
                 elif (self.command == 'POST'
                       and (self.headers.get('Content-Type') or '').split(';')[0].strip() != 'application/json'):
                     bad = 'content-type'
@@ -1297,8 +1298,8 @@ def tailscale_ip():
 
 
 def peer_entry(ctx, port, stop, period=PEER_RETRY_S):
-    """Tailscale 입구(ku·gram 앱)를 연다. 주소가 없거나 못 열면 period 초마다 다시 — 절대 죽지 않는다.
-    (Pi5 가 재부팅되면 tailscaled 보다 먼저 떠서 주소가 없다 — 그때 한 번만 보고 포기하면 ku·gram 이 영영 못 붙는다.)"""
+    """Tailscale 입구(ku·gram·sw 앱)를 연다. 주소가 없거나 못 열면 period 초마다 다시 — 절대 죽지 않는다.
+    (Pi5 가 재부팅되면 tailscaled 보다 먼저 떠서 주소가 없다 — 그때 한 번만 보고 포기하면 ku·gram·sw 가 영영 못 붙는다.)"""
     said = False
     while not stop.is_set():
         ip = tailscale_ip()
@@ -1308,7 +1309,7 @@ def peer_entry(ctx, port, stop, period=PEER_RETRY_S):
             psrv = make_server(ctx, ip, port, peer=True)
         except Exception as e:
             if not said:
-                print(f'peer entry: {e} — {period:g}초마다 다시 (ku·gram 원격 앱은 아직 못 붙는다)',
+                print(f'peer entry: {e} — {period:g}초마다 다시 (ku·gram·sw 원격 앱은 아직 못 붙는다)',
                       file=sys.stderr, flush=True)
                 said = True
             stop.wait(period)
@@ -1343,12 +1344,12 @@ def main():
     ap.add_argument('--cache', default=str(DEFAULT_CACHE))
     ap.add_argument('--tracker', default=os.environ.get('SHADEX_TRACKER', 'http://127.0.0.1:4400'))
     ap.add_argument('--hb-port', type=int, default=14561)
-    # 하트비트·RTL 을 보낼 곳. rim3 는 shadex-link 상행(127.0.0.1:14561), Pi5 는 자기 브리지(<tailscale>:14550)
+    # 하트비트·RTL 을 보낼 곳. rim3 는 shadex-link 상행(127.0.0.1:14561 → USB·LTE·ELRS 전부), Pi5 는 자기 브리지(<tailscale>:14550)
     ap.add_argument('--fc-udp', default=os.environ.get('SHADEX_FC_UDP', ''))
     ap.add_argument('--lte', default=os.environ.get('SHADEX_LTE', DEFAULT_LTE),
                     help="LTE 링크 품질을 물을 Pi5 백엔드. 'off' 면 안 묻는다 (원격 앱은 master 를 묻는다)")
     ap.add_argument('--linkctl', default='http://127.0.0.1:4590')
-    # rim3 면 master, 아니면 remote. SHADEX_ROLE 로 덮는다.
+    # rim3 면 master, 아니면 remote (ku·gram·sw). Pi5 는 SHADEX_ROLE=master 로 덮는다.
     ap.add_argument('--role', choices=('master', 'remote'),
                     default=os.environ.get('SHADEX_ROLE') or ('master' if socket.gethostname() == MASTER_HOST else 'remote'))
     ap.add_argument('--master', default=os.environ.get('SHADEX_MASTER', DEFAULT_MASTER))

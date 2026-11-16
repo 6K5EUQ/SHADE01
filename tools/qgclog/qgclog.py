@@ -47,7 +47,7 @@ CELL_LOW_V = 3.5          # 6S LiPo 셀당 경고선
 VIB_WARN = 10.0           # accel_vibration_metric 경고
 VIB_BAD = 30.0            # 동 위험
 INNOV_WARN = 1.0          # EKF innovation test ratio 정상 상한
-TILT_WARN = 45.0          # 멀티로터 자세 경고 (deg)
+TILT_WARN = 45.0          # 멀티로터 자세 경고 (deg) — 고정익(vtol FW) 구간은 뺀다 (2026-11-16)
 
 # 🔴 정본은 이 펌웨어의 msg/versioned/VehicleStatus.msg 다 (2026-09-11 대조).
 #    옛 표를 그대로 쓰면 조용히 틀린 이름이 나온다 — 6/7/8/9/11/16 이 통째로
@@ -753,7 +753,8 @@ def analyse(path):
             if rep["as_mean"] < 0:
                 rep["findings"].append(
                     ("에어스피드", "평균 %.1f m/s — 음수 (물리적으로 불가)" % rep["as_mean"],
-                     "피토관 튜브 역결선 또는 영점 오류. 고정익 전환 전 필수 수정"))
+                     "피토관 튜브 역결선 또는 영점 오류. 영점은 센서 온도에 따라 흐른다 (11월 22.41) — "
+                     "정지·저속 값만으로 단정하지 말고 고정익 비행 구간 GPS 대조로 판정"))
 
     # ── 자세 ─────────────────────────────────────────────────────
     att = get(ulog, "vehicle_attitude")
@@ -778,6 +779,12 @@ def analyse(path):
         # 실측: log_181 은 1777개 중 1개가 norm 4.25e37 이라 roll_max 가 180° 로 찍혔다.
         qnorm = np.sqrt(sum(x ** 2 for x in q))
         flying &= np.isfinite(qnorm) & (np.abs(qnorm - 1.0) < _QUAT_NORM_TOL)
+        # 고정익 구간(vtol 상태 FW=4)은 뺀다 — 선회 롤이 45° 를 넘는 것은 정상이다 (2026-11-16 고정익 해금).
+        # vtol 토픽이 없으면(쿼드 전용 시절 로그) 전부 멀티로터로 본다.
+        if vtol is not None and "vehicle_vtol_state" in vtol.data and vtol.data["timestamp"].size:
+            vt = vtol.data["timestamp"] / 1e6
+            vst = vtol.data["vehicle_vtol_state"]
+            flying &= vst[np.clip(np.searchsorted(vt, tw, side="right") - 1, 0, len(vt) - 1)] != 4
         if flying.any():
             rep["roll_max"] = stat(np.abs(roll[flying]), np.max, 0.0)
             rep["pitch_max"] = stat(np.abs(pitch[flying]), np.max, 0.0)
@@ -789,7 +796,7 @@ def analyse(path):
                     # "@1263.9s" 로 나왔다.
                     ("자세", "최대 경사 roll %.0f° / pitch %.0f° @ %.1fs"
                      % (rep["roll_max"], rep["pitch_max"], rep["tilt_t"] - t0),
-                     "제어 상실 의심 구간. 해당 시점 모터 출력·조종 입력 확인"))
+                     "제어 상실 의심 구간 (고정익 구간은 제외). 해당 시점 모터 출력·조종 입력 확인"))
 
     # ── 제어 배분 포화 ───────────────────────────────────────────
     alloc = get(ulog, "control_allocator_status")

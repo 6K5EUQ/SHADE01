@@ -11,7 +11,9 @@
 ```mermaid
 flowchart LR
   FC["FC · PX4"] -- "USB / ELRS" --> PC["지상 PC<br/>MAVLink 수신"]
-  PC -- 중계 --> SV["자체 서버"]
+  FC -- "GPS2 UART" --> PI["기체 탑재 Pi5"]
+  PI -- "LTE · Tailscale" --> PC
+  PI -- 중계 --> SV["자체 서버"]
   LOG["비행 로그 .ulg"] -- 업로드 --> SV
   SV -- "Cloudflare Tunnel" --> WEB["shade01.shade-signals.com"]
 ```

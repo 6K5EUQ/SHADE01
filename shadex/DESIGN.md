@@ -5,12 +5,12 @@ SHADE01 데스크톱 지상국 앱. 실행·CLI 는 [README.md](README.md). **�
 - 웹(shade01.shade-signals.com)은 **읽기 전용**이다. 제어(미션 업로드·RTL)는 SHADEX 앱만 한다.
 - 화면은 웹과 같은 콕핏(`web/public/cockpit.*`)이고 `?app=1` 일 때만 미션 편집·공유·하트비트·로그 업로드가 켜진다.
   미션 탭은 웹에도 있지만 보기만 한다.
-- rim3 앱(master)이 기체와 붙는다. ku·gram 앱(remote)은 같은 화면에서 기체 Pi5 백엔드를 거친다 (FC 미션·값 쓰기는 rim3 만, 2026-11-08) — [README](README.md#kugram-원격-앱).
+- rim3 앱(master)이 기체와 붙는다 (USB·LTE·ELRS). ku·gram·sw 앱(remote)은 같은 화면에서 기체 Pi5 백엔드를 거친다 (FC 미션·값 쓰기는 rim3 만, 2026-11-08) — [README](README.md#kugramsw-원격-앱).
 
 | 항목 | 결정 (2026-10-15) |
 |---|---|
 | 스택 | Electron + 로컬 Python 백엔드 |
-| 연결 | FC USB(브리지) · ELRS 백팩 WiFi |
+| 연결 | FC USB(브리지) · LTE(기체 Pi5, GPS2 UART → Tailscale) · ELRS 백팩 WiFi |
 | 업로드 | **시동 꺼짐에서만** (어느 링크든) |
 | 기록 | 업로드하면 `FC_CHANGELOG.md` 자동 기록 + 커밋. 푸시는 인터넷 될 때 |
 | QGC | 평소 끔. 필요할 때만 shadex-link 포트로 붙는다 |
@@ -26,42 +26,51 @@ PX4 근거 (소스):
 그래서:
 
 1. **GCS 하트비트는 rim3 SHADEX 앱만 보낸다.** 백엔드가 `127.0.0.1:14561`(shadex-link 상행)로 1 Hz
-   `HEARTBEAT(type=GCS, sysid 255 / comp 190)` 를 보내고, shadex-link 가 **활성 링크 전부**(USB·ELRS)로 내보낸다.
-2. 창이 `POST /api/alive` 를 1초마다 보내고, 3초 끊기면 백엔드가 하트비트를 멈춘다. 창이 멈추거나 백엔드가 죽어도 멈춘다.
+   `HEARTBEAT(type=GCS, sysid 255 / comp 190)` 를 보내고, shadex-link 가 **활성 링크 전부**(USB·LTE·ELRS)로 내보낸다.
+2. 창(preload)이 1초마다 IPC 로 신호를 주면 `main.js` 가 `POST /api/alive` 를 보내고(창의 fetch 가 아니다), 3초 끊기면 백엔드가 하트비트를 멈춘다. 창이 멈추거나 백엔드가 죽어도 멈춘다.
 3. **앱이 꺼진 채로는 시동이 안 걸리고**, 비행 중 앱이 꺼지면 **약 10초 뒤 RTL** 이다 — 비가시권 비행을 위한 의도된 동작이다.
    ARM 중에 창을 닫으려 하면 확인창이 뜬다.
-4. ku·gram 원격 앱은 하트비트와 무관하다 (`alive` 를 rim3 가 거부한다).
+4. ku·gram·sw 원격 앱은 하트비트와 무관하다 — 원격 앱 백엔드는 `alive` 를 어디로도 안 넘기고, Pi5 백엔드의 Tailscale 입구(peer entry)는 `alive` 를 403 으로 거부한다.
 5. shadex-link 는 GCS 하트비트를 보내지 않는다. QGC 를 켜면 QGC 도 GCS 하트비트를 보낸다.
 
 ## 구조와 포트표
 
 ```
- FC ─USB─ mav_bridge 127.0.0.1:14550 ─► 트래커 127.0.0.1:14551 (USB) ─► livepush(「공유」) ─► 웹
-              ▲                                  ▲
-              │                                  └ 127.0.0.1:14552 (ELRS) ◄─┐
- FC ─ELRS─ 백팩 10.0.0.1 ◄──────────────────────────────────────── shadex-link (항상 켜짐)
-                                                                    ├─► 127.0.0.1:14560 ─► SHADEX 백엔드
-                                                                    │   ◄─ 127.0.0.1:14561 (상행)
-                                                                    └─► 127.0.0.1:14570 ─► QGC (원할 때만)
-                                                                        ◄─ 127.0.0.1:14571 (상행)
+ FC ─USB─ mav_bridge 127.0.0.1:14550 ──┬─► 트래커 127.0.0.1:14551 (USB)
+                                       │
+ FC ─ELRS─ 백팩 10.0.0.1 ──────────────┤
+ FC ─GPS2─ Pi5 브리지 100.113.82.108:14550 ┤  (Tailscale · LTE)
+                                       ▼
+                                  shadex-link (항상 켜짐)
+                                   ├─► 127.0.0.1:14552 트래커 (ELRS)
+                                   ├─► 127.0.0.1:14553 트래커 (LTE)
+                                   ├─► 127.0.0.1:14560 ─► SHADEX 백엔드
+                                   │   ◄─ 127.0.0.1:14561 (상행)
+                                   └─► 127.0.0.1:14570 ─► QGC (원할 때만)
+                                       ◄─ 127.0.0.1:14571 (상행)
  SHADEX 앱 (Electron) ── http://127.0.0.1:4500 ── SHADEX 백엔드 (Python)
+ Pi5: 브리지 127.0.0.1:14551 ─► Pi5 트래커 ─► shade-livepush(「공유」) ─► 웹
 ```
+
+웹 중계(`shade-livepush`)는 기체 Pi5 가 한다. rim3 앱의 「공유」 버튼은 Pi5 백엔드 `/api/share` 로 켜고 끈다 (기본 꺼짐).
 
 | 포트 | 누가 듣나 | 무엇 |
 |---|---|---|
 | `127.0.0.1:14550` | 브리지 | FC USB 시리얼 ↔ UDP. shadex-link 가 피어로 붙는다 |
+| `100.113.82.108:14550` | Pi5 브리지 | FC GPS2 UART(예비 USB) ↔ UDP, Tailscale 주소. 상행은 rim3(`100.117.47.105`)만 허용 — shadex-link LTE 링크가 피어로 붙는다 |
 | `127.0.0.1:14551` | 트래커 | 브리지 하행 (USB). 이 포트의 상행은 브리지가 버린다 |
 | `127.0.0.1:14552` | 트래커 | shadex-link 가 넘기는 ELRS 하행 |
+| `127.0.0.1:14553` | 트래커 | shadex-link 가 넘기는 LTE 하행 |
 | `127.0.0.1:14560` | SHADEX 백엔드 | shadex-link 하행 (미션 응답 등) |
 | `127.0.0.1:14561` | shadex-link | 백엔드 상행 (하트비트·RTL·미션) |
 | `127.0.0.1:14570` | QGC | shadex-link 하행 |
 | `127.0.0.1:14571` | shadex-link | QGC 상행 |
 | `127.0.0.1:4400` | 트래커 | `/api/state`·`/api/playback/*` |
-| `127.0.0.1:4500` | SHADEX 백엔드 | 앱 화면·API. rim3 은 Tailscale `100.117.47.105:4500` 도 연다 (ku·gram 만 받는다) |
+| `127.0.0.1:4500` | SHADEX 백엔드 | 앱 화면·API. master 백엔드는 Tailscale 입구도 연다 — Pi5 `100.113.82.108:4500` (ku·gram·sw 가 기본으로 붙는다, `SHADEX_MASTER`), rim3 `100.117.47.105:4500` (peer 만 받는다) |
 | `127.0.0.1:4590` | shadex-link | 링크 선택 제어 (`GET /state`, `POST /select`) |
 
-트래커는 **받은 포트로** 경로를 가른다 (14551 = USB, 14552 = ELRS, `LIVE_BACKPACK_AUTOBIND=0`).
-화면에 쓰는 링크는 USB > ELRS 순이다.
+트래커는 **받은 포트로** 경로를 가른다 (14551 = USB, 14552 = ELRS, 14553 = LTE, `LIVE_BACKPACK_AUTOBIND=0`).
+화면에 쓰는 링크는 USB > LTE > ELRS 순이다 (`LINK_PRIORITY`).
 
 ## shadex-link — 링크 서비스
 
@@ -69,13 +78,13 @@ PX4 근거 (소스):
 
 - **USB**: 브리지 `127.0.0.1:14550` 에 피어로 붙는다.
 - **ELRS**: 백팩 AP 에 붙어 `10.0.0.x` 주소가 생기면 그 주소의 백팩 send 포트를 잡는다 (3초마다 확인).
-- **Pi**: 자리만 있다 (`--pi`, 기본 꺼짐).
+- **LTE**: 기체 Pi5 브리지(`--pi` / `SHADEX_LINK_PI` = `100.113.82.108:14550`, Tailscale)에 피어로 붙는다. 기본 꺼짐 — rim3 의 `~/.config/shadex-link.env` 가 켠다.
 - **깨우기**: 링크마다 1 Hz 로 보낸다. 백팩·브리지가 「말을 건 곳」을 배우게 할 뿐 지상국으로 세지 않는다 —
   기본 `heartbeat-generic`(`MAV_TYPE_GENERIC`, sysid 250 / comp 191). `SHADEX_LINK_WAKE=raw|off` 로 바꾼다.
-- **하행**: 받은 바이트를 그대로 트래커(ELRS 만 → 14552)·백엔드(14560)·QGC(14570)로 보낸다.
+- **하행**: 받은 바이트를 그대로 트래커(ELRS → 14552, LTE → 14553 — USB 는 브리지가 14551 로 직접 준다)·백엔드(14560)·QGC(14570)로 보낸다.
 - **상행**: 프레임 단위로 파싱한다.
   - HEARTBEAT·RTL(`COMMAND_LONG` `MAV_CMD_NAV_RETURN_TO_LAUNCH`)은 **활성 링크 전부**로, 그 밖은 **선택 링크 하나**로만.
-  - 선택: `auto`(기본 — USB 가 살아 있으면 USB, 아니면 ELRS) · `USB` · `ELRS`. 「살아 있음」= 최근 3초 안에 바이트를 받았다.
+  - 선택: `auto`(기본 — USB → LTE → ELRS 순으로 처음 살아 있는 링크) · `USB` · `LTE` · `ELRS`. 「살아 있음」= 최근 3초 안에 바이트를 받았다.
     고정한 링크가 5초 넘게 끊기면 살아 있는 다른 링크로 넘어가고, 살아나면 되돌아온다.
   - **미션 잠금**: `MISSION_REQUEST_LIST`·`MISSION_COUNT` 를 보낸 클라이언트가 잠금을 잡고(ACK 또는 10초), 그동안
     다른 클라이언트의 `MISSION_*` 는 버리고 로그를 남긴다.
@@ -142,6 +151,6 @@ nmcli -f 802-11-wireless.ssid,connection.autoconnect-priority,ipv4.never-default
   읽거나 올린 미션은 `~/.cache/shadex/fc_mission.json` → 트래커 → 웹 미션 탭으로 간다.
 - **점검**: `POST /api/preflight/stream` 이 `tools/preflight/preflight.py --stream` 을 실행한다.
 - **로그**: `logsync.py` — FC 로그 → 랩서버 (`shadex logs sync`).
-- **공유**: `POST /api/share {on}` 이 `systemctl --user start|stop shade-livepush`. 상태는 `GET /api/share`.
+- **공유**: `POST /api/share {on}` — rim3 백엔드는 Pi5 백엔드로 넘기고(`share_via`), Pi5 가 `systemctl --user start|stop shade-livepush` 한다. 상태는 `GET /api/share`.
 - **링크 선택**: `/api/linkctl` → shadex-link `127.0.0.1:4590`.
 - **지도 타일**: `/tiles/{z}/{x}/{y}` 는 `~/.cache/shadex/tiles` 를 먼저 보고 없으면 받아 저장한다.

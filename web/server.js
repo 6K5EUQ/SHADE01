@@ -23,8 +23,8 @@ const { execFile } = require('child_process');
 
 const REPO = path.dirname(__dirname);
 const PUBLIC = path.join(__dirname, 'public');
-// 라이브 화면은 로컬 트래커와 **같은 파일**을 쓴다 (web/live/public/).
-// 사본을 두면 한쪽만 고쳐져 두 화면이 갈라진다 — 그래서 여기서 그대로 낸다.
+// 웹의 실시간 화면은 콕핏(public/cockpit.*)이다. 로컬 트래커 화면(web/live/public/, :4400)은
+// 여기서 내지 않는다 — 웹에는 `/live` 경로가 없다 (→ 2026-11-16).
 
 const PORT = parseInt(process.env.PORT || '4300', 10);
 const BIND = process.env.BIND_ADDR || '127.0.0.1';
@@ -39,7 +39,7 @@ const PY = process.env.QGCLOG_PYTHON || path.join(REPO, '.venv', 'bin', 'python'
 const EXTRACT = path.join(__dirname, 'extract.py');
 const UPLOAD_PASSWORD = process.env.UPLOAD_PASSWORD || '';
 const MAX_UPLOAD = parseInt(process.env.MAX_UPLOAD || String(64 * 1024 * 1024), 10);
-// 라이브 중계용 암호. rim3 의 livepush.py 가 같은 값을 보낸다.
+// 라이브 중계용 암호. 기체 Pi5 의 livepush.py 가 같은 값을 보낸다.
 // 🔴 비우면 라이브 **수신**이 막힌다 (보기는 계속 공개다).
 const LIVE_PUSH_KEY = process.env.LIVE_PUSH_KEY || '';
 // 비행 전 점검은 웹에서 제거했다 (2026-10-16). 점검은 rim3 의 SHADEX 앱에서만 한다 —
@@ -386,8 +386,8 @@ async function handleUpload(req, res) {
  *  HTML 자체는 `no-cache` 로 매번 새로 오므로(엣지도 DYNAMIC 이다) 이
  *  치환 결과가 곧바로 반영된다.
  *
- *  로컬호스트(mav_live.py)는 CDN 이 없어 원래 문제가 없다. 같은 파일을
- *  쓰므로 화면은 양쪽이 동일하고, 여기서 붙는 쿼리는 무시해도 무해하다.
+ *  로컬호스트(mav_live.py)는 CDN 이 없어 원래 문제가 없다. 지금 웹은 live.js 를 내지 않고
+ *  콕핏(cockpit.js)을 쓴다 (→ 2026-11-16) — 이 치환은 HTML 이 로컬 파일을 부를 때만 의미가 있다.
  */
 const assetTag = (buf) =>
   crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 10);
@@ -447,17 +447,18 @@ async function serveStatic(req, res, urlPath) {
 }
 
 // ── 라이브 중계 ──────────────────────────────────────────────────────
-// 🔴 **현장 노트북은 rim3 다.** 비행 나갈 때 들고 나가는 PC 가 rim3 이고, FC 는
-//    거기에 USB 나 ELRS 백팩으로 붙는다. 이 서버는 FC 를 **직접 못 본다** —
-//    rim3 의 livepush.py 가 1초마다 밀어 올리는 것을 받아 들고 있을 뿐이다.
-//    그래서 rim3 가 꺼져 있거나 인터넷이 없으면 라이브도 없다. 정상이다.
+// 🔴 **중계는 기체 Pi5 가 한다** (2026-11-06). FC 는 Pi5 에 UART/USB 로 붙고, Pi5 의
+//    shade-livepush 가 LTE 로 0.1초마다(livepush.py 기본 주기) 밀어 올린다. 이 서버는 FC 를
+//    **직접 못 본다** — 그것을 받아 들고 있을 뿐이다. rim3 SHADEX 앱의 「공유」 버튼이
+//    Pi5 의 중계를 켜고 끄며 기본은 꺼짐이다. 그래서 공유가 꺼져 있거나 Pi5 가 LTE 를
+//    잃으면 라이브도 없다. 정상이다.
 //
 // 🔴 **한 방향뿐이다.** 받기만 하고, 여기서 기체로 나가는 경로는 없다.
 //    트래커(mav_live.py)가 소켓에 쓰는 코드 0줄이라는 성질을 웹까지 이어 놓은
 //    것이다 — 웹에서 ARM·모드변경을 할 길이 구조적으로 존재하지 않는다.
 //
 // 메모리에만 둔다. 디스크에 안 쓰는 이유: 라이브는 지금 이 순간의 값이고,
-// 재시작하면 rim3 가 다음 초에 다시 보낸다. 정본은 비행 후 .ulg 로 올라온다.
+// 재시작하면 Pi5 가 곧 다시 보낸다. 정본은 비행 후 .ulg 로 올라온다.
 const live = {
   at: 0,            // 마지막으로 받은 시각 (Date.now)
   state: null,      // 마지막 스냅샷 (항적 제외)
@@ -472,7 +473,7 @@ const live = {
 // 항적 상한. 트래커와 같은 값이다 — 5Hz 로 40분이면 12000 점.
 const LIVE_TRACK_MAX = 12000;
 
-// 이 시간 동안 안 올라오면 「끊김」으로 본다. 중계 주기(1초)의 몇 배로 잡는다 —
+// 이 시간 동안 안 올라오면 「끊김」으로 본다. 중계 주기(0.1초)보다 한참 넉넉하게 잡는다 —
 // LTE 로 올리면 한두 번은 늦을 수 있다.
 const LIVE_STALE_MS = 12000;
 
@@ -506,7 +507,7 @@ async function handleLivePush(req, res) {
 
   // 🔴 항적은 **증분**으로 온다. `track_from` 이 이 묶음의 첫 점이 전체에서
   //    몇 번째인지 말해 준다. 그것이 우리가 가진 개수와 맞을 때만 이어 붙이고,
-  //    어긋나면(서버 재시작·rim3 재시작) 통째로 갈아 끼운다 — 안 그러면
+  //    어긋나면(서버 재시작·Pi5 재시작) 통째로 갈아 끼운다 — 안 그러면
   //    지도에 궤적이 조용히 빠지거나 겹친다.
   const inc = Array.isArray(snap.track) ? snap.track : [];
   const from = Number.isInteger(snap.track_from) ? snap.track_from : 0;
@@ -556,8 +557,8 @@ async function handleLivePush(req, res) {
   return sendJson(req, res, 200, { ok: true, track_n: live.dropped + live.track.length, msg_n: live.mdropped + live.msgs.length });
 }
 
-/** 라이브 페이지가 폴링한다. 트래커의 /api/state 와 **같은 모양**이어야 한다 —
- *  같은 live.js 가 로컬에서도 여기서도 돌기 때문이다. */
+/** 콕핏이 폴링한다. 트래커의 /api/state 와 **같은 모양**이어야 한다 —
+ *  콕핏·로컬 화면이 같은 값·같은 판정을 읽기 때문이다. */
 function handleLiveState(req, res, url) {
   const stale = !live.state || (Date.now() - live.at) > LIVE_STALE_MS;
   if (!live.state) {
@@ -581,8 +582,8 @@ function handleLiveState(req, res, url) {
   const ageS = (Date.now() - live.at) / 1000;
   const out = {
     ...live.state,
-    // 🔴 중계가 끊기면 화면도 끊긴 것으로 보여야 한다. rim3 가 보낸 마지막
-    //    `live: true` 를 그대로 흘리면, 노트북을 닫고 집에 온 뒤에도 웹은
+    // 🔴 중계가 끊기면 화면도 끊긴 것으로 보여야 한다. Pi5 가 보낸 마지막
+    //    `live: true` 를 그대로 흘리면, 공유를 끄고 집에 온 뒤에도 웹은
     //    기체가 떠 있는 것처럼 보인다.
     live: stale ? false : !!live.state.live,
     age: stale ? ageS : live.state.age,
@@ -593,7 +594,7 @@ function handleLiveState(req, res, url) {
     // 로컬 트래커에는 없는 칸. 어느 PC 가 언제 올렸는지 화면이 말할 수 있게.
     relay: { pusher: live.pusher, age: Math.round(ageS * 10) / 10, note: null },
   };
-  // 재생은 로컬 트래커에만 있다. 웹에서는 지난 비행을 /log/<id> 로 본다.
+  // 이 상태 응답에는 재생이 없다 (play 는 로컬 트래커 칸). 웹 재생은 콕핏이 /api/playback/* (→ :4401)로 한다.
   out.play = null;
   return sendJson(req, res, 200, out);
 }
@@ -649,7 +650,7 @@ async function route(req, res) {
   // 🔴 스트림 쪽은 묶음이 **끝나는 대로** 한 줄씩 나간다. 완료 순서는
   //    정해져 있지 않다 — 자기 데이터가 먼저 온 묶음이 먼저 나간다.
 
-  // 라이브 — rim3 가 밀어 올리고(POST), 브라우저가 폴링한다(GET).
+  // 라이브 — Pi5 가 밀어 올리고(POST), 브라우저가 폴링한다(GET).
   if (p === '/api/live/push' && req.method === 'POST') return handleLivePush(req, res);
   if (p === '/api/live/state' && req.method === 'GET') return handleLiveState(req, res, url);
 

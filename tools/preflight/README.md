@@ -11,12 +11,12 @@ SHADEX 앱                                   콕핏 점검 탭
 
 ## 🔴 점검은 병렬이다 — 끝나는 순서가 없다
 
-파라미터 40개 요청과 미션 요청을 한 번에 던지고, 그 응답을 기다리는 **동안**
+파라미터 65개 요청과 미션 요청을 한 번에 던지고, 그 응답을 기다리는 **동안**
 같은 소켓에서 텔레메트리를 줍는다. 그래서 묶음은 **자기 데이터가 먼저 온
 것이 먼저 끝난다.** 실측(2026-09-20, rim3 FC):
 
 ```
-0.15s  쿼드 전용 잠금 · failsafe · 지오펜스 · 미션 · 항법·미션   (다섯이 동시에)
+0.15s  고정익·천이 · failsafe · 지오펜스 · 미션 · 항법·미션   (다섯이 동시에)
 0.31s  전원 · 센서
 0.61s  GPS·추정
 1.07s  기체 상태
@@ -62,7 +62,7 @@ SHADEX 앱 ──▶ rim3 백엔드(shadex/backend/server.py)   POST /api/prefli
              preflight.py ──MAVLink──▶ FC
 ```
 
-ku·gram 앱은 rim3 백엔드를 거쳐 같은 줄을 받는다. NDJSON 은 **해석 없이** 그대로
+ku·gram·sw 앱은 Pi5 백엔드를 거쳐 같은 줄을 받는다. NDJSON 은 **해석 없이** 그대로
 흘러온다. 동시 실행은 하나로 제한한다 (두 번째는 409).
 
 ## 읽기 전용이라는 사실이 서는 자리
@@ -86,9 +86,10 @@ FC 값이 안 바뀌고, `FC_CHANGELOG.md` 에 적을 일이 없다.
 ./shade01 test -t 5 --conn udpout:127.0.0.1:14999 --json | python3 -m json.tool
 ```
 
-⚠️ **`good` 이 지금 「확인 후 판단」 을 낸다** (2026-09-20 확인). `fakefc.py` 가
-`EXPECT` 최신값을 안 따라간 탓이다 — `VT_ARSP_TRANS`·`MAV_0_FORWARD` 미제공,
-대기속도 −4.9. **판정 코드가 아니라 가짜 FC 쪽 문제다.**
+`good` 은 GO 를 낸다 (2026-11-16 확인). `BASE_PARAMS` 는 최신 스냅샷
+(`params/px4_params_20261116-1240-post-transsw8.params`)을 따른다 — `EXPECT` 를 바꾸면 여기도 맞춘다.
+`fw` 는 `RC_MAP_TRANS_SW=7`(SC 로 천이가 걸린다) · `VT_ELEV_MC_LOCK=0` · `COM_PREARM_MODE=0` 이라 NO GO 가 나와야 한다.
+`MIS_DIST_1WP`·`CBRK_AIRSPD_CHK` 는 덤프에 없어 PX4 기본값을 넣었다.
 
 관련: [`skills/shade01-test/SKILL.md`](../../skills/shade01-test/SKILL.md) 에이전트용 절차 ·
 [`shadex/README.md`](../../shadex/README.md) 앱 · [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) 임계값 근거

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """로컬 트래커의 라이브 상태를 shade01.shade-signals.com 로 밀어 올린다.
 
-    [FC] ──USB/ELRS──> [rim3 트래커 :4400] ──HTTPS POST──> [랩서버] ──> 웹
+    [FC] ─UART/USB─> [Pi5 트래커 :4400] ──HTTPS POST (LTE)──> [랩서버] ──> 웹
 
-🔴 **rim3 가 현장 노트북이다.** 비행 나갈 때 들고 나가는 PC 가 rim3 이고,
-   FC 는 거기에 USB 나 ELRS 백팩으로 붙는다. 그래서 라이브 중계는 **rim3 에서
-   돈다** — 다른 PC 에 켜 두면 기체가 없으므로 아무것도 안 올라간다.
-   랩서버(`ku@ku-labserver`)는 웹만 돌린다. FC 를 직접 못 본다.
+🔴 **웹 중계는 기체 Pi5 가 한다** (2026-11-06). 기체에 실린 Pi5 가 FC 를 보고 LTE 로
+   올린다 — rim3 의 옛 중계는 껐다. rim3 SHADEX 앱의 「공유」 버튼이 Pi5 의
+   `shade-livepush` 를 켜고 끈다 (기본 꺼짐). 기체가 없는 PC 에 켜 두면
+   아무것도 안 올라간다. 랩서버(`ku@ku-labserver`)는 웹만 돌린다. FC 를 직접 못 본다.
 
 🔴 **한 방향뿐이다.** 여기서 하는 것은 트래커에게 GET 해서 서버로 POST 하는
    것뿐이다. 서버에서 받은 것을 FC 로 보내는 경로는 **없다.** 트래커는 여전히
@@ -40,13 +40,13 @@ import urllib.request
 #    브라우저 폴(POLL_MS)만 올려도 소용없다 — 소스가 1Hz 면 20번 중 19번이
 #    같은 값이다.
 #
-# ⚠️ 데이터를 먹는다. 현장은 LTE 테더링이다 — 실측 프레임 1139 B (항적 증분
+# ⚠️ 데이터를 먹는다. 기체 LTE 회선이다 — 실측 프레임 1139 B (항적 증분
 #    포함, gzip 전) 이므로 10Hz 면 **약 11 KB/s = 시간당 40 MB** 다. 1Hz 때는
 #    시간당 4 MB 였다. 한 편이 10~20분이니 편당 7~14 MB 쯤 된다.
 #    데이터가 아까우면 유닛에서 `--interval 0.2` (5Hz) 로 낮춰라 — 조종기
 #    텔레메트리와 같은 급이고 체감 차이는 크지 않다.
 #
-# ⚠️ 0.1 보다 더 내리지 마라. rim3 LTE 실측 왕복이 keep-alive 로 **104ms**
+# ⚠️ 0.1 보다 더 내리지 마라. LTE 실측 왕복이 (옛 rim3 테더링 때 잰 값) keep-alive 로 **104ms**
 #    다. 주기가 그보다 짧으면 루프가 쉬지 못하고 요청만 쌓인다.
 DEFAULT_INTERVAL = 0.1
 
@@ -205,8 +205,8 @@ def main():
             since = int(nxt) if isinstance(nxt, int) else st.get('track_n', since)
             mn = resp.get('msg_n')   # 메시지도 같은 방식 — 서버가 가진 줄 수 다음부터
             msince = int(mn) if isinstance(mn, int) else st.get('msg_n', msince)
-            # 🔴 웹이 돌려주는 값(예전의 수신 경로 pin)은 rim3 에 적용하지 않는다 (2026-10-16).
-            #    rim3 는 바깥으로 보내기만 한다 — 바깥에서 rim3 를 바꾸는 입구를 두지 않는다.
+            # 🔴 웹이 돌려주는 값(예전의 수신 경로 pin)은 이 PC 에 적용하지 않는다 (2026-10-16).
+            #    이 PC 는 바깥으로 보내기만 한다 — 바깥에서 바꾸는 입구를 두지 않는다.
         except urllib.error.HTTPError as e:
             if not warned_push:
                 print('서버가 거절했다 (%s %s) — 키가 맞나?'

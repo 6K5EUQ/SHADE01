@@ -25,7 +25,7 @@ FC 안의 값이 안 바뀌므로 `FC_CHANGELOG.md` 에 적을 일이 없다.
 
 같은 점검을 대화로 하면 왕복이 수십 번이다 — 파라미터 하나 읽고, 판정 묻고, 다음 것
 읽고. 실제로 그 방식은 **수 분**이 걸렸다. 이 도구는 한 번 붙어서 한 패스에 끝낸다:
-필요한 파라미터 **약 30개만** 골라 한꺼번에 요청하고(전량 1342개를 받지 않는다),
+필요한 파라미터 **65개만** 골라 한꺼번에 요청하고(전량 약 1350개를 받지 않는다),
 그 응답을 기다리는 **동안** 같은 소켓에서 텔레메트리를 주워 담고, 미션을 받아
 이착륙 명령을 확인한 뒤, 판정표를 한 장 찍는다.
 
@@ -53,27 +53,36 @@ FC 안의 값이 안 바뀌므로 `FC_CHANGELOG.md` 에 적을 일이 없다.
 | `fcfetch.py` | 로그를 내려받는 중 | 끝날 때까지 기다린다. **끊지 마라** — 남의 작업이다 |
 | QGC | 지상국이 잡았다 | 사용자 창이면 물어보고 닫는다 |
 
-연결 순서는 **시리얼 직결 → 이 PC 의 브리지(UDP)** 다. 브리지는 127.0.0.1 에만 열려 있다.
+연결 순서는 **시리얼 직결 → 이 PC 의 브리지(UDP) → Tailscale 의 rim3·Pi5(`shade01`, LTE) 브리지** 다. 이 PC 의 브리지는 localhost(또는 자기 Tailscale 주소)에만 열려 있고, Pi5 브리지는 rim3 만 상행을 받는다.
 
 ## 무엇을 보나
 
+묶음은 `preflight.py` 의 `GROUP_ORDER` 순서다.
+
 | 묶음 | 항목 |
 |---|---|
-| 🔴 쿼드 전용 잠금 | `VT_ELEV_MC_LOCK=1` · **미션 이착륙이 22/21 인가** · 비행모드 6슬롯 |
-| 🔴 failsafe | `NAV_RCL_ACT=2` · `NAV_DLL_ACT=2` · `RTL_*` 고도 · `RC_MAP_KILL_SW` 매핑 |
+| 🔴 고정익·천이 | `RC_MAP_TRANS_SW=8` (SD=CH8 — 7 이면 SC 로 천이) · `VT_ELEV_MC_LOCK=1` · `FW_AIRSPD_*` 10/13/18/23 · `VT_ARSP_TRANS=15` · 퀵슈트 4종(15 m·35°·50°·15 m) · 비행모드 6슬롯 |
+| 🔴 failsafe | `NAV_RCL_ACT=2` · `NAV_DLL_ACT=2` · `RTL_RETURN_ALT=50` · `RTL_DESCEND_ALT` · `RC_MAP_KILL_SW` 매핑 · `COM_RC_LOSS_T` · `RTL_TYPE` |
+| 회로차단기 | `CBRK_*` — 열려 있으면 그 검사가 통째로 꺼진 것 |
 | 지오펜스 | `GF_*` — **꺼진 것이 정상이다** (켜져 있으면 그게 이상) |
-| 전원 | 6S 전압·셀당 (21.0V 미만 NO-GO) · `BAT1_N_CELLS` |
-| GPS·추정 | fix·위성·eph · EKF 혁신비 4종 · 센서 건강 비트 |
-| 기체 | ARM 상태 · 지상 자세 · 진동 3축 · VTOL 상태 · RC 입력 · 홈 거리 |
+| 미션 | 이착륙 명령 · 고도 (최고 실비행 91.6 m 초과면 확인) — `84`/`85` 는 정보로만 낸다 |
+| 항법·미션 | `NAV_ACC_RAD` · `MIS_TAKEOFF_ALT` · `NAV_FORCE_VT` · `COM_ARM_WO_GPS` … |
+| ARM 조건 | `COM_DISARM_*` · `COM_ARM_MAG_ANG` · `COM_PREARM_MODE=2` |
+| GPS·추정 | fix·위성·eph · EKF 혁신비 4종 · `EKF2_HGT_REF` |
+| 전원 | 6S 전압·셀당 (21.0V 미만 NO-GO) · `BAT1_N_CELLS` · 저전압 대응 |
+| 센서 | 센서 건강 비트 · 대기속도 영점 (`SENS_DPRES_OFF`) · 가속도·자이로·지자기·온도 |
+| 기체 상태 | ARM 상태 · 지상 자세 · 진동 3축 · VTOL 상태 · 액추에이터 출력 · 속도 |
+| 기동 한계 | `MPC_*` 한계 · `FD_FAIL_*` |
+| 링크 | RC 입력 · `MAV_0_RATE` · `MAV_0_FORWARD` |
+| 기록 | `SDLOG_*` · FC 시계 |
 | FC 자신의 말 | `STATUSTEXT` 경고 — `Preflight Fail: …` 는 NO-GO 로 올린다 |
-| 천이 스위치 | `RC_MAP_TRANS_SW` — 판정 없이 값만: `막힘 (0)` / `CHn 로 천이` |
 
-### 🔴 미션 이착륙이 `22/21` 이어야 하는 이유
+### 미션 이착륙 `84`/`85` — 2026-11-16 부터 허용
 
 `84`(`VTOL_TAKEOFF`)는 이름과 달리 **"수직으로 떠서 → 고정익으로 전환하라"** 다.
-`mission.cpp` 가 상승 후 `set_vtol_transition_item(FW)` 를 부른다 — **스위치를
-거치지 않으므로 `RC_MAP_TRANS_SW=0` 으로도 못 막는다.** 미션 시동만으로 천이가 걸린다.
-쿼드 전용인 지금은 `22`/`21` 이 맞다 (`FC_CHANGELOG.md` 9/5 16:45).
+`mission.cpp` 가 상승 후 `set_vtol_transition_item(FW)` 를 부른다 — 스위치를 거치지 않는다.
+고정익을 연 뒤로 점검은 `84`/`85`/`3000` 을 막지 않고 **정보**로만 낸다. 쿼드로만 날 미션은 `22`/`21` 을 쓴다
+(`FC_CHANGELOG.md` 2026-11-16, 9/5 16:45 규명).
 
 ## 판정이 모르는 것을 안전하다고 하지 않는다
 

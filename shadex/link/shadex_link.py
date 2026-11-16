@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """shadex-link — 링크 서비스. 기체 링크(USB·LTE·ELRS)와 로컬 소비자(트래커·SHADEX·QGC)를 잇는다.
 
-설계 정본은 shadex/DESIGN.md 「1. shadex-link」 절이다.
+설계 정본은 shadex/DESIGN.md 「shadex-link — 링크 서비스」 절이다.
 
     USB  브리지 127.0.0.1:14550 ──┐                ┌─► 트래커 127.0.0.1:14552 (ELRS 만 — USB 는 브리지가 14551 로 직접 준다)
     ELRS 백팩 10.0.0.1 (AP 붙을 때) ───┼─ shadex-link ──┼─► SHADEX 127.0.0.1:14560 ◄─ 상행 127.0.0.1:14561
@@ -15,9 +15,12 @@
 상행(14561·14571)은 프레임 단위로 파싱한다:
   - HEARTBEAT·RTL 명령은 활성 링크 전부로, 그 밖의 프레임은 **선택된 링크 하나**로만 보낸다
     (같은 명령이 두 링크로 가 미션 응답이 겹치는 것을 막는다).
-    선택: auto(기본 — USB 가 살아 있으면 USB, 아니면 ELRS) · USB · ELRS.
+    선택: auto(기본 — USB → LTE → ELRS 순으로 처음 살아 있는 링크) · USB · LTE · ELRS.
     「살아 있음」= 그 링크에서 최근 ALIVE_SEC 초 안에 바이트를 받았다.
-    고정한 링크가 죽어 있으면 명령은 버리고 로그를 남긴다 — 다른 링크로 몰래 돌리지 않는다.
+    고정한 링크가 FALLBACK_SEC(5초) 넘게 끊기면 살아 있는 다른 링크(USB → LTE → ELRS 순)로 넘어가고,
+    살아나면 되돌아온다. 살아 있는 링크가 하나도 없으면 명령은 버리고 로그를 남긴다.
+    LTE 링크는 `--pi`(SHADEX_LINK_PI, 기체 Pi5 브리지 Tailscale 주소:14550)로 켠다 — 기본 off, rim3 의
+    ~/.config/shadex-link.env 가 켠다. Pi5 브리지는 rim3 만 상행을 받는다.
   - 미션 잠금: MISSION_REQUEST_LIST·MISSION_COUNT 를 보낸 클라이언트가 잠금을 잡고, 그동안
     다른 클라이언트의 MISSION_* 프레임은 버린다.
 선택은 제어 HTTP(127.0.0.1:4590 — GET /state, POST /select {"mode":...})로 바꾼다.
@@ -469,7 +472,7 @@ class Service:
             self.dparsers.clear()
 
     def _uplink(self, client, data):
-        # 하트비트는 활성 링크 전부 — 앱의 GCS 하트비트가 USB·ELRS 양쪽으로 간다.
+        # 하트비트는 활성 링크 전부 — 앱의 GCS 하트비트가 USB·LTE·ELRS 로 모두 간다.
         # 나머지는 선택된 링크 하나로만. 선택된 링크는 datagram 을 순서 그대로 받는다.
         sel = self.selected()
         keep, hbs, nolink = [], [], 0

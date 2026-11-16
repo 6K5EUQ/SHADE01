@@ -6,7 +6,7 @@
 
 근거·실측은 SHADE01 의 FLIGHT-SYNC.md 와 flightsync 주석이 정본이다. 다른 점만 적는다:
 
-- FC 는 이 PC(rim3) 에 USB 로 붙어 있다 — FC 도구(fcfetch·fclist)를 ssh 없이 여기서 돌린다.
+- FC 가 USB(또는 Pi5 GPS2 UART)로 붙은 PC(rim3·기체 Pi5)에서 돈다 — FC 도구(fcfetch·fclist)를 ssh 없이 여기서 돌린다.
 - 🔴 FC 에는 **읽기만** 한다 (MAVFTP ls·get, LOG_REQUEST_LIST). 쓰기·재부팅 없음.
 - 🔴 시리얼 포트는 브리지가 쥐고 있다. 멈췄으면 **어떻게 끝나든** 되살린다 (finally).
 - 🔴 서버 주소는 코드에 없다 — 런타임에 `$SHADE01_ROOT/web/tools/hosts.conf` 를 읽는다.

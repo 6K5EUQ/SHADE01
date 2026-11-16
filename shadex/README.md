@@ -16,11 +16,11 @@ shadex/scripts/install-desktop.sh   # 앱 메뉴 + 바탕화면 아이콘
 | 경로 | 역할 |
 |---|---|
 | `app/main.js` | 백엔드를 자식으로 띄우고 `http://127.0.0.1:4500/cockpit?app=1` 창을 연다. 창을 닫으면 백엔드 종료. 시동 중 닫으면 확인창 |
-| `app/preload.js` | 1초마다 `POST /api/alive` |
+| `app/preload.js` | 1초마다 IPC 로 main 에 창 신호 — `POST /api/alive` 는 `main.js` 가 보낸다 |
 | `backend/server.py` | `127.0.0.1:4500` — 정적(`web/public`), 트래커(4400) 프록시, GCS 하트비트, 점검 스트림, 공유, 타일 캐시 |
 | `backend/mission.py` | 미션 읽기·검사·업로드·되읽기·`FC_CHANGELOG` 기록·커밋·푸시 |
 | `backend/logsync.py` | FC 로그 → 랩서버 (`shadex logs sync`) |
-| `link/shadex_link.py` | 링크 서비스 (`shadex-link.service`) — USB·ELRS 링크와 트래커·백엔드·QGC 를 잇는다 |
+| `link/shadex_link.py` | 링크 서비스 (`shadex-link.service`) — USB·LTE(기체 Pi5)·ELRS 링크와 트래커·백엔드·QGC 를 잇는다 |
 | `cli/shadex.py` | CLI (`shadex …`) |
 | `tools/prefetch_tiles.py` | 비행장 타일 미리 저장 |
 
@@ -36,7 +36,7 @@ shadex/scripts/install-cli.sh       # ~/.local/bin/shadex 링크
 | 명령 | 하는 일 |
 |---|---|
 | `shadex status [-w [초]]` | 링크·시동·비행모드·배터리·GPS·고도·속도·미션 진행·하트비트·공유 |
-| `shadex link [auto\|usb\|wifi]` | 링크 보기·선택 (`wifi` = ELRS) |
+| `shadex link [auto\|usb\|lte\|wifi]` | 링크 보기·선택 (`wifi` = ELRS). 자동은 USB → LTE → ELRS |
 | `shadex share [on\|off]` | 웹 실시간 공유 |
 | `shadex mission read [--out 파일.plan]` | FC 미션 표 |
 | `shadex mission list` · `show <이름>` · `check <파일\|이름>` | `missions/` 목록·보기·검사 |
@@ -55,16 +55,16 @@ shadex/scripts/install-cli.sh       # ~/.local/bin/shadex 링크
 rim3 앱만 보낸다. 창의 alive 가 3초 끊기면 멈춘다 (FC 는 10초 뒤 RTL). 상태: `GET /api/hb`.
 정본은 [DESIGN.md 하트비트](DESIGN.md#하트비트).
 
-## ku·gram 원격 앱
+## ku·gram·sw 원격 앱
 
-같은 앱을 ku·gram 에서 켜면 원격(remote)으로 돈다 — 호스트 이름이 `rim3` 가 아니면 원격 (`SHADEX_ROLE` 로 덮는다).
+같은 앱을 ku·gram·sw 에서 켜면 원격(remote)으로 돈다 — 호스트 이름이 `rim3` 가 아니면 원격 (`SHADEX_ROLE` 로 덮는다).
 화면은 rim3 앱과 같고, `/api/*` 는 **기체 Pi5 백엔드**의 Tailscale 입구(`100.113.82.108:4500`, `SHADEX_MASTER`)로 넘긴다.
 🔴 **FC 미션 읽기·업로드·FC 값 쓰기는 rim3 앱만** (2026-11-08) — Pi5 백엔드가 `SHADEX_FC_CONTROL=0` 으로 거절하고(403), 원격 앱엔 그 버튼이 없다.
 저장된 미션 보기·편집·검사, 공유, 점검, 로그 올리기, 캠은 된다. 캠은 한 번에 한 PC — 먼저 켠 PC 가 끌 때까지 다른 PC 는 「사용 중」.
 
 - 입구는 `SHADEX_PEERS`(기본 ku-dgs1·rim3·gram·sw) 주소만 받고, `alive`(하트비트)·정적 파일·브라우저 요청은 거부한다.
 - 원격 앱은 켜져 있는 동안에만 묻는다: 실시간 상태 초당 2번(gzip ~1 KB), 상태 칸 2초. 창이 가려지면 묻지 않는다.
-- 지도 타일은 그 PC 가 받고, 로그 목록·재생은 웹(랩서버)에서 받는다 — rim3 업링크를 쓰지 않는다.
+- 지도 타일은 그 PC 가 받고, 로그 목록·재생은 웹(랩서버)에서 받는다 — Pi5 LTE 업링크를 쓰지 않는다.
 - 설치: `git pull` 후 `shadex/scripts/install-desktop.sh` (첫 실행에 npm ci).
 
 ## 디버깅 (다른 PC 에서 앱 창 보기)

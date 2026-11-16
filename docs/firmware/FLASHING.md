@@ -1,6 +1,6 @@
 # 펌웨어 플래시 · 복원 절차
 
-🔴 **플래시는 파라미터를 전부 날린다.** 캘리브레이션·failsafe·고정익 차단·
+🔴 **플래시는 파라미터를 전부 날린다.** 캘리브레이션·failsafe·고정익 천이 설정(스위치·속도·퀵슈트)·
 액추에이터 배치가 한꺼번에 사라진다. 복원 정본 없이 시작하지 마라.
 
 빌드는 [`BUILD.md`](BUILD.md) 가 정본이다.
@@ -132,9 +132,12 @@ ssh rim3@rim3 'systemctl --user start shade-bridge.service'   # 이미 떠 있�
 **GO 가 아니면 날리지 마라.** 특히 이것들을 눈으로 확인한다:
 
 ```
-RC_MAP_TRANS_SW=0 · VT_ELEV_MC_LOCK=1     고정익 차단
+RC_MAP_TRANS_SW=8 (SD, CH8) · VT_ELEV_MC_LOCK=1   천이 스위치 (CH7 은 SC) — 2026-11-16
+FW_AIRSPD 10/13/18/23 · VT_ARSP_TRANS=15          고정익 속도
+VT_FW_MIN_ALT=15 · VT_FW_QC_P=35 · VT_FW_QC_R=50 · VT_QC_ALT_LOSS=15   퀵슈트
+RTL_RETURN_ALT=50 · COM_PREARM_MODE=2
 NAV_RCL_ACT=2 · NAV_DLL_ACT=2             failsafe
-미션 이착륙 22/21                          🔴 84/85 면 천이가 걸린다
+미션 이착륙 22/21 · 84/85 도 허용 (2026-11-16)
 COM_FLTMODE1=3 … COM_FLTMODE6=5           조종기 5슬롯
 CA_AIRFRAME=2 · PWM_MAIN_FUNC / PWM_AUX_FUNC
 ```

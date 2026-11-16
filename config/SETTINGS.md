@@ -128,7 +128,7 @@ PX4 는 `RC_MAP_*_SW` 에서 **1500 초과를 ON** 으로 본다 → **내리면
 | `RC_MAP_ARM_SW` | 5 | SA — 아래가 **ARM** |
 | `RC_MAP_FLTMODE` | 6 | 비행모드 — SB + SC/SF 래치, 아래 표 |
 | `RC_MAP_KILL_SW` | 9 | SE — 아래가 **KILL** |
-| `RC_MAP_TRANS_SW` | **0** | 천이 막힘 (2026-10-13) — SD 스위치 기능 없음 |
+| `RC_MAP_TRANS_SW` | **8** | SD(CH8) 천이 (2026-11-16 열림; 10/13~11/16 은 `0` 으로 막혀 있었다) |
 | `RC_MAP_RETURN_SW` | 0 | RTL 은 `COM_FLTMODE6` 슬롯으로 |
 | `RC_CHAN_CNT` | 16 | |
 

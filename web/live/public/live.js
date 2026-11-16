@@ -21,11 +21,10 @@
 
 'use strict';
 
-// 🔴 같은 파일이 **두 곳에서** 돈다:
-//      로컬 트래커 (rim3 :4400)      → /api/state
-//      shade01.shade-signals.com  /live     → /api/live/state   (rim3 가 밀어 올린 것)
-//    화면·계기·차트는 완전히 같아야 하므로 파일을 나누지 않고, **어느 API 를
-//    두드릴지만** 갈라 놓는다. 웹에서는 재생·기록이 없다 (로컬 전용이다).
+// 🔴 이 페이지는 **로컬 트래커(:4400)** 에서만 돈다 → /api/state.
+//    웹(shade01.shade-signals.com)에는 `/live` 경로가 없다 — 웹은 콕핏(web/public/cockpit.*)이다.
+//    아래 ON_WEB(`/live` 경로) 분기는 옛 웹 `/live` 시절의 잔재라 지금은 항상 false 다
+//    (→ 2026-11-16). 코드는 안 지웠다.
 const ON_WEB = location.pathname.startsWith('/live');
 const API_STATE = ON_WEB ? '/api/live/state' : '/api/state';
 
@@ -295,8 +294,8 @@ function buildHUD() {
   h.vtol = el('g', { class: 'off' }, h.center);
   el('rect', { x: -200, y: 56, width: 400, height: 32, rx: 4,
                fill: '#0d1117', opacity: .92,
-               stroke: 'var(--bad)', 'stroke-width': 2 }, h.vtol);
-  h.vtolTxt = el('text', { x: 0, y: 78, 'text-anchor': 'middle', class: 'vtolTxt', fill: 'var(--bad)' }, h.vtol);
+               stroke: 'var(--dim)', 'stroke-width': 2 }, h.vtol);
+  h.vtolTxt = el('text', { x: 0, y: 78, 'text-anchor': 'middle', class: 'vtolTxt', fill: 'var(--text)' }, h.vtol);
 
   // 일반 경고도 글자 뒤에 판을 깐다. 사다리 위에 그냥 얹으면 헤일로만으로는
   // 가로대를 못 이긴다.
@@ -522,8 +521,8 @@ const CHARTS = [
   //    보는 것은 이 칸과 자세 둘뿐이고, 둘을 나란히 놓으면 「높이 대 빠르기」가
   //    한눈에 읽힌다. 상승률은 뺐다 — 고도선의 기울기가 같은 것을 말한다.
   //    속도는 **GPS 속도**(GLOBAL_POSITION_INT 의 vx·vy 합성, EKF 융합)다.
-  //    피토관(VFR_HUD.airspeed)은 이 기체에서 고장품이라 뺐다 — 정지 시
-  //    −4.7~−5.0 m/s (SENS_DPRES_OFF=-4.52). 영점을 고치면 그때 되살려라.
+  //    피토관(VFR_HUD.airspeed)은 영점이 센서 온도로 흔들려 정지·저속 값을 못 믿어
+  //    뺐다 (고장이 아니다 — 2026-11-16 SENS_DPRES_OFF=22.41 로 판정 끝). 영점이 안정되면 되살려라.
   { id: 'k-alt', title: '고도+속도', on: true, series: [
       { key: 'alt', color: 'var(--c-alt)', label: '고도', axis: 'left', weight: 2, unit: 'm', minSpan: 4 },
       { key: 'spd', color: 'var(--c-spd)', label: 'GPS 속도', axis: 'right', weight: 2, unit: 'm/s', minSpan: 4, nonNeg: true }],
@@ -797,7 +796,7 @@ function render(s) {
   show(h.freezeTxt, !!frz);
   if (frz) setText(h.freezeTxt, frz);
 
-  // 데이터 원천. ELRS(조종기 백팩) 인지 USB(FC 직결) 인지 — 갱신 주기가
+  // 데이터 원천. USB(FC 직결) · LTE(Pi5) · ELRS(조종기 백팩) 중 어느 것인지 — 갱신 주기가
   // 크게 달라서 화면에 드러나야 한다 (수치: mav_live.py 「낡은 실측값」).
   const ls = $('linkSrc');
   const kind = s.link || null;
@@ -810,9 +809,9 @@ function render(s) {
     // 세워 둔 경로임을 드러낸다. 고정한 경로가 죽어 값이 멈춰도 그것이 고장이
     // 아니라 선택의 결과임을 알아야 한다.
     setText(ls, (kind || '—') + (pin ? ' 🔒' : ''));
-    ls.className = (kind === 'ELRS' ? 'src-elrs' : kind === 'USB' ? 'src-usb' : '')
+    ls.className = (kind === 'ELRS' ? 'src-elrs' : kind === 'USB' ? 'src-usb' : kind === 'LTE' ? 'src-lte' : '')
                  + (pin ? ' pinned' : '');
-    ls.title = (kind === 'ELRS' || kind === 'USB' ? kind
+    ls.title = (kind === 'ELRS' || kind === 'USB' || kind === 'LTE' ? kind
              : kind === 'LOG' ? '로그 재생'
              : '데이터 없음')
              + (pin ? ' · 고정' : ' · 자동');
@@ -828,7 +827,7 @@ function render(s) {
   let rtx = '', rcl = '', rti = '';
   if (rs && rs.on) {
     if (rs.rec) {
-      // 어느 경로로 적고 있나. 둘 다면 'REC ELRS+FC'.
+      // 어느 경로로 적고 있나. 여럿이면 'REC USB+LTE' (파일 접미사 _USB/_LTE/_ELRS).
       rtx = 'REC ' + (rs.kinds || []).join('+');
       rcl = 'rec-on';
       rti = (rs.files || []).map((f) => f.name).join('\n')
@@ -974,9 +973,10 @@ function render(s) {
   setAttr(h.arm, 'fill', d.armed ? 'var(--text)' : 'var(--dim)');
   setText(h.mode, d.mode || '—');
 
-  const vtBad = d.vtol && d.vtol !== 'MC';
-  show(h.vtol, !!vtBad);
-  if (vtBad) setText(h.vtolTxt, d.vtol);
+  // 고정익·천이는 정상 운용이다 (2026-11-16 고정익 개방) — 경고색·점멸 없이 중립색으로 상태명만 띄운다.
+  const vtOn = d.vtol && d.vtol !== 'MC';
+  show(h.vtol, !!vtOn);
+  if (vtOn) setText(h.vtolTxt, d.vtol);
 
   // 붉은 한 줄. 🔴 만료를 m.t 로 판정하지 마라 — m.t 는 서버 시계이고 비교는
   //    브라우저 시계라, RTC 없는 Pi 나 NTP 미동기면 창이 영원히 안 열리거나 안 닫힌다.
@@ -1022,13 +1022,12 @@ function render(s) {
   // 한글 줄이 있으면 판을 그만큼 키운다 — 글자가 판 밖으로 나가면 사다리에 묻힌다.
   h.warnBg.setAttribute('height', koStr ? 44 : 26);
   // VTOL 판이 떠 있으면 안 올린다 — 낮은 HUD 에는 둘이 같이 들어갈 자리가 없어 겹친다.
-  const wy = vtBad ? 0 : WARN_DY;
+  const wy = vtOn ? 0 : WARN_DY;
   setAttr(h.warnBg, 'y', 92 + wy); setAttr(h.warn, 'y', 110 + wy); setAttr(h.warnKo, 'y', 126 + wy);
   // 점멸은 우선순위 상위 하나에만 — 동시에 여럿 깜빡이면 아무것도 안 튄다.
   // KILL 이 사슬의 맨 위다. 모터가 끊긴 것보다 급한 상태는 없다.
   h.kill.classList.toggle('blink', killed);
-  h.vtol.classList.toggle('blink', !killed && !!vtBad);
-  h.warn.classList.toggle('blink', !killed && !vtBad && !!crit);
+  h.warn.classList.toggle('blink', !killed && !!crit);
 
   // ── HUD 아래 한 줄. 전류밴드·상태밴드·숫자스트립 3층을 통합했다.
   //    비행 중 곁눈질로 읽는 값만 남긴다 — 나머지는 우측 차트에 있다.
@@ -1622,12 +1621,12 @@ function demoState(n) {
     }),
     home: [35.181, 128.554],   // 실제 비행장 — 위성 타일이 의미 있게 보인다
     // 기록 상태. ?rec=on|wait|off 로 세 갈래를 강제해 자체검사가 실측한다.
-    // 기본은 실제와 같은 모양 — arm 이면 두 경로로 적는 중.
+    // 기본은 실제와 같은 모양 — arm 이면 여러 경로로 적는 중.
     rec: fx2('rec') === 'off' ? { on: true, rec: false, waiting: false }
       : fx2('rec') === 'wait' ? { on: true, rec: false, waiting: true }
-      : { on: true, rec: true, kinds: ['ELRS', 'FC'], dur: t,
+      : { on: true, rec: true, kinds: ['ELRS', 'USB'], dur: t,
           files: [{ kind: 'ELRS', name: 'demo_ELRS.tlog' },
-                  { kind: 'FC', name: 'demo_FC.tlog' }] },
+                  { kind: 'USB', name: 'demo_USB.tlog' }] },
     messages: n > 25 && n < 40 ? [{ t: 1757000000, sev: 'CRIT', text: 'demo: Preflight Fail: Attitude failure (roll)' }] : [],
     d: {
       armed: (n % 300) > 60, landed: (n % 300) > 100 ? 2 : 1,
@@ -1809,7 +1808,8 @@ function pbExit() {
  *
  * 두 종류가 한 목록에 선다:
  *   실시간 기록  logs/live/*.tlog  — 이 PC 가 받아 적은 것. 한 비행에서
- *                ELRS 백팩과 FC USB 로 각각 받으므로 파일이 둘 나온다.
+ *                USB · LTE · ELRS 로 각각 받으므로 받은 경로 수만큼 파일이 나온다
+ *                (접미사 _USB/_LTE/_ELRS).
  *   FC 로그      labserver 의 *.ulg — 기체 SD 에서 내려받은 정본.
  *
  * 🔴 재생 방식은 둘이 다르다. tlog 는 서버가 State 를 과거 프레임으로 채워
@@ -2005,10 +2005,10 @@ async function poll() {
     //    점만 주는 길을 이미 갖고 있어(`snapshot(since, want_track)`), 매 폴
     //    몇 개씩만 오간다. 전량을 다시 받는 것은 서버가 track_from=0 을
     //    보낼 때뿐이다("처음부터 다시").
-    // 🔴 tlog 재생 중에는 **재생 서버**의 상태를 본다. 웹에서 평소 폴하는
-    //    `/api/live/state` 는 rim3 가 밀어 올린 **실시간** 값이라, 재생을
+    // 🔴 tlog 재생 중에는 **재생 서버**의 상태를 본다. (옛 웹 `/live`) 에서 평소 폴하는
+    //    `/api/live/state` 는 중계가 밀어 올린 **실시간** 값이라, 재생을
     //    틀어도 화면이 지금 기체를 계속 그린다 (2026-09-07 수정).
-    //    로컬은 한 프로세스가 둘 다 쥐고 있어 `/api/state` 하나로 끝난다.
+    //    로컬은 한 프로세스가 둘 다 쥐고 있어 `/api/state` 하나로 끝난다 — 지금은 이 경로만 탄다.
     const src = (ON_WEB && pbPlaying) ? '/api/play-state' : API_STATE;
     const r = await fetch(src + '?since=' + trkHave, { cache: 'no-store' });
     if (r.ok) render(await r.json());
@@ -2024,13 +2024,11 @@ async function poll() {
 }
 
 // ── 기동 ────────────────────────────────────────────────────────────
-// 웹(shade01.shade-signals.com/live)에서는 로컬 전용 기능을 숨긴다. 재생·기록은 현장
-// 노트북(rim3)의 파일을 다루는 것이라 웹에는 그 파일이 없다 — 버튼만 남겨 두면
-// 눌렀을 때 조용히 아무 일도 안 일어난다.
+// (옛 웹 `/live` 시절) 웹에서는 로컬 전용 기능을 숨겼다. 지금은 웹에 `/live` 가 없어
+// 이 분기가 안 돈다 (ON_WEB 주석 참조). 웹 재생은 콕핏이 server.js 의 /api/playback/* (→ :4401) 로 한다.
 // 🔴 웹과 로컬은 **UI 가 완전히 같아야 한다.** 예전에는 웹에서 재생 버튼을
-//    숨기고 「← 로그 목록」 링크를 끼워 두 화면이 갈렸는데, 이제 랩서버도
-//    같은 mav_live.py 로 재생을 서비스하므로(server.js 가 /api/playback/* 을
-//    :4401 로 넘긴다) 웹에서도 그대로 재생된다. 분기를 없앤다.
+//    숨기고 「← 로그 목록」 링크를 끼워 두 화면이 갈렸는데, 랩서버도
+//    같은 mav_live.py 로 재생을 서비스하게 되어 분기를 없앴다.
 //
 //    남는 차이는 **목록에 뜨는 파일**뿐이다 — 웹은 랩서버의 .ulg, 로컬은
 //    그 PC 가 가진 것. 조작·배치·버튼은 한 벌이다.
@@ -2064,19 +2062,18 @@ new ResizeObserver(() => {
 
 $('win').onchange = (e) => { winSec = +e.target.value; renderCharts(); drawTrack(); };
 
-// 데이터 원천 배지를 누르면 경로를 고정한다: 자동 → ELRS → USB → 자동.
-// 🔴 순서를 뒤집었다 (2026-09-11). 기본 우선이 ELRS 로 바뀌었으므로
-//    (mav_live.py 의 LINK_PRIORITY), 고정 순서도 그것을 따라간다 —
+// 데이터 원천 배지를 누르면 경로를 고정한다: 자동 → USB → LTE → ELRS → 자동.
+// 🔴 고정 순서는 mav_live.py 의 LINK_PRIORITY(USB → LTE → ELRS)를 따른다 —
 //    첫 번째 누름이 "지금 자동으로 고른 그 경로" 를 굳히는 동작이어야
-//    누를 때마다 그림이 튀지 않는다.
+//    누를 때마다 그림이 튀지 않는다. (→ 2026-11-16: 옛 순서 ELRS → USB 는 폐기)
 //
-// 🔴 읽기 전용은 그대로다. 이 요청은 서버가 이미 듣고 있는 두 스트림 중
+// 🔴 읽기 전용은 그대로다. 이 요청은 서버가 이미 듣고 있는 스트림 중
 //    무엇을 그릴지만 바꾼다 — FC 로 나가는 바이트는 없다.
 $('linkSrc').onclick = async () => {
   const cur = $('linkSrc').dataset.k || '';
   const pin = cur.split('/')[1];
-  const next = pin === 'null' || pin === 'undefined' ? 'ELRS'
-             : pin === 'ELRS' ? 'USB' : 'auto';
+  const next = pin === 'null' || pin === 'undefined' ? 'USB'
+             : pin === 'USB' ? 'LTE' : pin === 'LTE' ? 'ELRS' : 'auto';
   try {
     await fetch('/api/link?pin=' + next);
   } catch (e) {

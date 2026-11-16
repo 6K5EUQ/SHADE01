@@ -414,7 +414,7 @@ def test_peer_gzip_big_json(env, monkeypatch):
 
 
 def test_remote_role_forwards_to_master(env, tmp_path):
-    """ku·gram 앱 백엔드: /api 는 rim3 로, alive 는 어디로도, 로그 목록은 웹에서."""
+    """ku·gram·sw 앱 백엔드: /api 는 master(Pi5)로, alive 는 어디로도, 로그 목록은 웹에서."""
     psrv, pb = _peer(env)
 
     class Web(BaseHTTPRequestHandler):

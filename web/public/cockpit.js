@@ -1854,7 +1854,7 @@ function render() {
   txt('sat', d.sats == null ? '—' : String(d.sats));
   txt('errV', d.eph != null ? `${d.eph.toFixed(1)} m` : '—');
   $('stSat').className = 'st ' + (d.fix != null && d.fix < 3 ? 'bad' : lvl(d.sats, 8, 5));
-  if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'ELRS'/'LOG'). 앱은 appRender 가 링크를 고른다
+  if (!APP) {   // 연결 경로 표시만 — /api/live/state 의 link ('USB'/'LTE'/'ELRS'/'LOG'). 앱은 appRender 가 링크를 고른다
     const lk = S.live && (S.link === 'USB' || S.link === 'LTE' || S.link === 'ELRS') ? S.link : null;
     $('linkSt').classList.toggle('off', !lk);
     $('linkUse').setAttribute('href', lk === 'USB' ? '#i-usb' : '#i-wifi');
@@ -2396,7 +2396,7 @@ function camOsd() {
   q('.o-st').setAttribute('transform', `translate(${640 - (h == null ? 0 : n360(h)) * 4} 0)`);
   q('.o-hv').textContent = h == null ? '—' : String(Math.round(n360(h)) % 360).padStart(3, '0');
   el.querySelectorAll('.o-hl').forEach((t) => { t.style.visibility = h != null && Math.abs(+t.dataset.a - n360(h)) < 12 ? 'hidden' : ''; });   // 가운데 값과 겹치는 글자는 숨긴다
-  // 링크 · GPS · 배터리
+  // 링크 · 배터리
   const lk = !pb.on && APP ? (APP_ST.links || []).find((l) => l.kind === LINK.active) : null;
   q('.o-lk').hidden = !lk;
   if (lk) { q('.o-lkn').textContent = lk.kind; q('.o-bars').querySelectorAll('span').forEach((s, i) => s.classList.toggle('on', i < lk.q)); }

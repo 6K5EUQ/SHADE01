@@ -10,7 +10,7 @@ Environment=SHADEX_ROLE=master
 Environment=SHADEX_MAV=udpout:100.113.82.108:14550
 Environment=SHADEX_FC_UDP=100.113.82.108:14550
 Environment=SHADEX_LTE=off
-# 🔴 FC 미션·파라미터는 rim3 앱에서만 — ku·gram 이 이 백엔드로 넘긴 미션 읽기·업로드·세팅은 403
+# 🔴 FC 미션·파라미터는 rim3 앱에서만 — ku·gram·sw 가 이 백엔드로 넘긴 미션 읽기·업로드·세팅은 403
 Environment=SHADEX_FC_CONTROL=0
 # 로그 받기도 GPS2 UART 먼저, FC 가 안 보이면 USB. 빈 경로가 없으면 브리지(SHADEX_FC_UDP) 너머로 받고 —
 # 링크가 안 끊긴다 — 그것도 안 되면 브리지(system 서비스)를 세운다

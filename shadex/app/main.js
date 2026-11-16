@@ -25,7 +25,7 @@ app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 
 let backend = null;
 let win = null;
-let role = 'master';   // rim3 = master, ku·gram = remote (백엔드가 정한다)
+let role = 'master';   // rim3 = master, ku·gram·sw = remote (백엔드가 정한다)
 let closing = false;
 let lastPing = 0;      // 창(렌더러)이 마지막으로 살아 있다고 알린 때
 let restarts = 0;      // 백엔드 연속 재시작 — 기다림을 1·2·4…15초로 늘린다
@@ -153,7 +153,7 @@ async function waitBackend(timeoutMs = 15000) {
 
 // 🔴 alive 는 main 이 자기 http 연결로 보낸다 — 창의 fetch 는 크롬의 호스트당 6연결을 타일·캠과 나눠 써서 줄 선다.
 //    창(preload)이 1초마다 알리고, 그 신호가 3초 넘게 없으면(창이 죽었거나 멈춤) 보내지 않는다 → 백엔드가 하트비트를 끊는다.
-//    원격(ku·gram) 앱은 alive 를 안 보낸다 — 하트비트는 rim3 창만.
+//    원격(ku·gram·sw) 앱은 alive 를 안 보낸다 — 하트비트는 rim3 창만.
 const aliveAgent = new http.Agent({ keepAlive: true });
 
 ipcMain.on('shadex-alive', (e) => {
@@ -208,7 +208,7 @@ async function armedState() {
 function confirmQuit() {
   if (!confirming) {
     confirming = (async () => {
-      // 원격(ku·gram) 창은 하트비트와 무관하다 — 닫아도 기체에는 아무 일도 없다
+      // 원격(ku·gram·sw) 창은 하트비트와 무관하다 — 닫아도 기체에는 아무 일도 없다
       const st = role === 'remote' ? { armed: false } : await armedState();
       if (st.armed === false) return true;
       const o = {

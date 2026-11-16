@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FC 를 USB 로 직결한 PC 에서 실행한다. 스트림은 이 PC 의 트래커(→ 웹)로만 보낸다.
+# FC 를 USB 로 직결한 PC(rim3)에서 실행한다. 스트림은 이 PC 의 트래커로만 보낸다 (웹 중계는 Pi5 가 한다).
 #
 #   ./pc_bridge.sh
 
@@ -9,10 +9,10 @@ set -u
 # 안 빼면 FC 출력이 자기 소켓으로 돌아와 FC 로 되쓰인다. 목록은 내 Tailscale 주소를 찾는 데도 쓰인다.
 # 🔴 다른 PC 의 QGC·트래커로는 안 보낸다 (2026-10-12). ku-dgs1·rim·gram 으로 같은
 #    스트림을 복사하던 것이 LTE 동글 뒤에서 Tokyo 중계(DERP)를 타 상행 ~186 KB/s
-#    (시간당 ~670 MB)를 먹었다. 웹(shade01.shade-signals.com)이 보는 창이고,
+#    (시간당 ~670 MB)를 먹었다. 보는 창은 웹(기체 Pi5 가 LTE 로 올린다)이고,
 #    QGC 는 rim3 에서 직접 본다.
 TARGETS=(
-  127.0.0.1:14551        # 이 PC 의 라이브 트래킹 (shade-live) → livepush → 웹
+  127.0.0.1:14551        # 이 PC 의 라이브 트래킹 (shade-live). 웹 중계(livepush)는 rim3 가 아니라 Pi5
 )
 
 # 왜 14550 이 아니라 14551 인가 — 브리지 자신이 14550 을 쥔다 (rim3 에서 실제로 그랬다).

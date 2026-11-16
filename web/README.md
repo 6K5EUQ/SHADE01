@@ -28,9 +28,10 @@ Tesla Model 3/Y 라이트 모드 형식의 기체 상태 화면. `web/public/coc
 
 | 경로 | 무엇 |
 |---|---|
-| `/api/live/state` | 실시간 (rim3 가 올린 것) |
+| `/api/live/state` | 실시간 (기체 Pi5 가 올린 것) |
 | `/api/logs` · `/api/logs/<id>/sum` | 기록 목록·요약 |
 | `/api/playback/*` | 로그 재생 — `127.0.0.1:4401`(`shade-playback`, `mav_live.py`)로 넘긴다 |
+| `/api/cam/recs` · `/api/cam/rec/<name>` | 기내 녹화 목록·파일(Range) — Pi5 가 로그 올리기 때 같이 올린 것만. 실시간 영상 경로는 웹에 없다 |
 | `/terrain/dem.json` · `/terrain/dem.bin` | 미션 지형 ([terrain/README.md](public/terrain/README.md)) |
 
 - **탭** — 비행 · 점검(앱 전용) · 미션 · 로그. 기본은 아무것도 안 고른다(정보 카드·타일 없음).
@@ -76,6 +77,7 @@ Tesla Model 3/Y 라이트 모드 형식의 기체 상태 화면. `web/public/coc
   위에 값이 뜬다.
 - **공간·지도** — 공간은 3D 바닥에 위성사진(Esri World Imagery)을 땅 축척으로 깔고, 지도는 위에서 내려다본
   2D 위성사진이다. 가운데는 홈(링크가 없으면 비행장). 진하기·줌은 `cockpit.js` 의 `SAT`.
+- **캠(로그 재생)** — 로그 재생 중에만 캠 버튼이 보이고, 그 비행 시각을 품은 기내 녹화(`/api/cam/recs`)를 재생 시각에 맞춰 튼다.
 - **재생** — 로그 탭의 목록에서 하나를 누르면 하단 재생 바가 뜬다. 서버는 `?name=` 으로만 찾고
   「열린 파일」이 없어 **보는 사람마다 따로** 재생한다. 열 때 `/api/playback/frames` 로 비행 전체를 받아 브라우저가 보간한다.
 - **점검** 탭 — 앱 전용. 판정은 [`tools/preflight/`](../tools/preflight/README.md) 가 낸다.
@@ -101,22 +103,23 @@ Tesla Model 3/Y 라이트 모드 형식의 기체 상태 화면. `web/public/coc
 
 ## 실시간 중계 `/api/live/*`
 
-콕핏이 실시간 값을 읽는 곳. rim3 의 `shade-livepush`(`web/live/livepush.py`)가 0.1초마다 gzip·증분으로 올린다.
-SHADEX 앱의 「공유」 버튼이 이 서비스를 켜고 끈다.
+콕핏이 실시간 값을 읽는 곳. 기체 Pi5 의 `shade-livepush`(`web/live/livepush.py`)가 LTE 로 0.1초마다 gzip·증분으로 올린다.
+rim3 SHADEX 앱의 「공유」 버튼이 Pi5 의 이 서비스를 켜고 끈다 (기본 꺼짐, rim3 의 옛 중계는 껐다 — 2026-11-06).
 
-🔴 **현장 노트북은 `rim3` 다.** 비행 나갈 때 들고 나가는 PC 가 rim3 이고, FC 는
-거기에 USB 나 ELRS 백팩으로 붙는다. **랩서버는 FC 를 직접 못 본다** — rim3 가
-올려 주는 것을 받아 들고 있을 뿐이다. 그래서:
+🔴 **중계는 기체 Pi5(`shade01`)가 한다.** FC 는 Pi5 에 UART/USB 로 붙고 Pi5 의 로컬 트래커가 읽는다.
+rim3 는 지상국이라 USB·LTE·ELRS 로 따로 받지만 웹으로는 안 올린다. **랩서버는 FC 를 직접 못 본다** —
+Pi5 가 올려 주는 것을 받아 들고 있을 뿐이다. 그래서:
 
-- 실시간 칸이 `—` 이면 먼저 앱의 **「공유」가 꺼져 있는지** 본다. 그다음 rim3 이 꺼졌거나 인터넷이 없는 경우다.
-- 중계를 **다른 PC 에 켜 봐야 소용없다.** 그 PC 에는 기체가 안 붙어 있다.
+- 실시간 칸이 `—` 이면 먼저 앱의 **「공유」가 꺼져 있는지** 본다. 그다음 Pi5 가 꺼졌거나 LTE 가 없는 경우다.
+- 중계를 **기체 없는 PC 에 켜 봐야 소용없다.** 그 PC 에는 기체가 안 붙어 있다.
 
 ```
-[FC] ──USB/ELRS──> [rim3 :4400] ──HTTPS POST 0.1초──> [랩서버] ──> 콕핏 (/)
-      현장                현장 노트북                    ku-labserver
+[FC] ─UART/USB─> [Pi5 :4400] ──HTTPS POST 0.1초 (LTE)──> [랩서버] ──> 콕핏 (/)
+      기체            기체 탑재                              ku-labserver
+[FC] ─USB·LTE·ELRS─> [rim3 :4400]   지상국 화면·앱 (웹으로는 안 올린다)
 ```
 
-🔴 **한 방향뿐이다.** rim3 가 밀어 올리기만 하고, 웹에서 기체로 가는 경로는
+🔴 **한 방향뿐이다.** Pi5 가 밀어 올리기만 하고, 웹에서 기체로 가는 경로는
 **없다.** `server.js` 에 소켓 코드가 없고, `livepush.py` 는 FC 를 향해 아무것도
 안 열며, 트래커(`mav_live.py`)는 여전히 소켓에 쓰는 코드가 0줄이다. 웹에서
 ARM·모드변경을 할 길이 구조적으로 존재하지 않는다.
@@ -124,7 +127,7 @@ ARM·모드변경을 할 길이 구조적으로 존재하지 않는다.
 | | |
 |---|---|
 | 보기 | **공개** — 사이트의 나머지와 같다 |
-| 올리기 | `LIVE_PUSH_KEY` 가 있어야 한다 (`web/.env` ↔ rim3 의 `~/.config/shade-live.env`) |
+| 올리기 | `LIVE_PUSH_KEY` 가 있어야 한다 (`web/.env` ↔ Pi5 의 `~/.config/shade-live.env`) |
 | 끊기면 | 12초 뒤 「끊김」. 마지막 값은 남지만 `live=false` 라 화면이 얼었다고 말한다 |
 
 ⚠️ **Cloudflare 가 `Python-urllib` User-Agent 를 막는다** (`error code: 1010`).

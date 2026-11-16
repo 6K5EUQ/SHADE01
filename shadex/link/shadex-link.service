@@ -1,5 +1,5 @@
 [Unit]
-# SHADEX 링크 서비스 — USB(브리지)·ELRS(백팩)·Pi 링크를 트래커·SHADEX·QGC 로 잇는다.
+# SHADEX 링크 서비스 — USB(브리지)·LTE(기체 Pi5)·ELRS(백팩) 링크를 트래커·SHADEX·QGC 로 잇는다.
 # 🔴 GCS 하트비트를 보내지 않는다. 깨우기 패킷만 보낸다 — shadex/link/shadex_link.py 참조.
 Description=SHADEX link service (no GCS heartbeat)
 After=network.target
