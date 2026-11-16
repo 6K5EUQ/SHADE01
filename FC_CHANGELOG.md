@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-16 12:38 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | 🔴 `RC_MAP_TRANS_SW` | `7` → **`8`** | **CH7 은 SD 가 아니라 SC 였다** — 실기 시험(12:37): SD→CH8, SC→CH7, SC 끝으로 FW 전환됨. 9/17 부터 「CH7=SD」 로 잘못 적혀 왔다. 8 로 바꾼 뒤 SD 만 천이, SC 는 MC 유지 확인(12:39). 스냅샷 `params/px4_params_20261116-1240-post-transsw8.params` |
 | 2026-11-16 12:13 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | `COM_PREARM_MODE` | `0` → **`2`** (Always) | 시동 없이 조종면 점검 — 상시값으로 (사용자 결정). 안전 스위치가 없어(`CBRK_IO_SAFETY=22027`) 1 은 못 쓴다. 저장·되읽기 일치 |
 | 2026-11-16 12:03 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | 🛩 **고정익 비행 준비** — `FW_AIRSPD_*` · `VT_ARSP_TRANS` · 퀵슈트 4개 · `RTL_RETURN_ALT` · `RC_MAP_TRANS_SW` | 11개 — [아래 절](#2026-11-16-1203--고정익-비행-준비-속도퀵슈트rtl천이-스위치) | 실제 고정익 비행. 사용자 승인. 저장·되읽기 11/11 일치 |
 | 2026-11-10 16:10 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
@@ -174,7 +175,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 | `VT_FW_QC_R` | 0 | **50**° | 퀵슈트 — 롤 |
 | `VT_QC_ALT_LOSS` | 0 | **15** m | 퀵슈트 — 고도 손실 |
 | `RTL_RETURN_ALT` | 20 | **50** m | 고정익 귀환 선회 반경 80 m (사용자 지정) |
-| `RC_MAP_TRANS_SW` | 0 | **7** | SD 스위치 천이 |
+| `RC_MAP_TRANS_SW` | 0 | **7** | SD 스위치 천이 — 🔴 **틀렸다: CH7 은 SC.** 12:38 에 8 로 정정 (위 행) |
 
 퀵슈트 뒤 동작은 기존 `COM_QC_ACT=0`(Return) 그대로. 스냅샷 `params/px4_params_20261116-120335-pre-fwprep.params` →
 `params/px4_params_20261116-120335-post-fwprep.params` (LTE 로 받아 전과 후에 이름 하나씩 빠짐 — `MPC_Z_VEL_MAX_DN`·`_HASH_CHECK`,
@@ -421,6 +422,8 @@ DISARM·배터리 없음(`volt=None`)·지상 상태에서 했다. 시험 전후
 `MAV_1_CONFIG` 는 시험 전후 모두 `0` 이다.
 
 ### 🔴 2026-09-17 13:10 — 쿼드 전용 잠금 해제 (수동 천이만)
+
+> 🔴 **2026-11-16 정정:** 이 절의 「CH7(SD 스위치)」 는 틀렸다 — 조종기 설정과 실기 시험 모두 **CH7 = SC, CH8 = SD** 다. 지금 천이 스위치는 `RC_MAP_TRANS_SW=8`(SD).
 
 > → 2026-10-13 16:09 원복 (`RC_MAP_TRANS_SW=0`). 영점은 [2026-10-13 판정 끝](#2026-10-13--에어스피드-영점-판정-fc-값은-안-바꿨다).
 
