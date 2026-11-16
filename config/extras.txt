@@ -6,6 +6,7 @@ mavlink stream -d /dev/ttyS5 -s GLOBAL_POSITION_INT -r 3
 mavlink stream -d /dev/ttyS5 -s HEARTBEAT -r 2
 mavlink stream -d /dev/ttyS5 -s VIBRATION -r 2
 mavlink stream -d /dev/ttyS5 -s SERVO_OUTPUT_RAW_0 -r 2
+mavlink stream -d /dev/ttyS5 -s SERVO_OUTPUT_RAW_1 -r 2
 mavlink stream -d /dev/ttyS5 -s STATUSTEXT -r 5
 mavlink stream -d /dev/ttyS5 -s HOME_POSITION -r 0.1
 mavlink stream -d /dev/ttyS5 -s SYS_STATUS -r 0.5
@@ -30,3 +31,4 @@ mavlink stream -d /dev/ttyS5 -s WIND_COV -r 0.01
 mavlink stream -d /dev/ttyS5 -s ESTIMATOR_STATUS -r 2
 mavlink stream -d /dev/ttyS5 -s ALTITUDE -r 0.01
 mavlink stream -d /dev/ttyS5 -s VFR_HUD -r 2
+mavlink stream -d /dev/ttyS6 -s SERVO_OUTPUT_RAW_1 -r 2
