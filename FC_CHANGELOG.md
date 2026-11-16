@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-16 12:13 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | `COM_PREARM_MODE` | `0` → **`2`** (Always) | 시동 없이 조종면 점검 — 상시값으로 (사용자 결정). 안전 스위치가 없어(`CBRK_IO_SAFETY=22027`) 1 은 못 쓴다. 저장·되읽기 일치 |
 | 2026-11-16 12:03 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | 🛩 **고정익 비행 준비** — `FW_AIRSPD_*` · `VT_ARSP_TRANS` · 퀵슈트 4개 · `RTL_RETURN_ALT` · `RC_MAP_TRANS_SW` | 11개 — [아래 절](#2026-11-16-1203--고정익-비행-준비-속도퀵슈트rtl천이-스위치) | 실제 고정익 비행. 사용자 승인. 저장·되읽기 11/11 일치 |
 | 2026-11-10 16:10 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-09 17:04 | `rim3` | LTE (SHADEX) | `SENS_DPRES_OFF` | `22.3324` → **`22.4132`** | 피토 보정, 센서 25.8 °C |

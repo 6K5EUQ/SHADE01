@@ -130,7 +130,7 @@ INFORM = {
     'MIS_TAKEOFF_ALT': '미션 이륙 고도',
     'NAV_FORCE_VT':    '기체가 이미 FW 일 때만 동작한다 — 84 를 막지 못한다',
     'COM_DISARM_PRFLT': 'arm 후 이륙 안 하면 자동 disarm 까지의 초',
-    'COM_PREARM_MODE': '사전 arm 모드',
+    'COM_PREARM_MODE': '사전 arm 모드 — 2(상시)가 정상 (2026-11-16). 시동 전에도 조종면이 움직인다',
     'SDLOG_MODE':      '로깅 시점. 0=arm 부터 / -1=끔 / 1=부팅부터. '
                        '이 리포는 로그가 유일한 영구 기록이다',
     'SDLOG_PROFILE':   '로그에 담는 항목 묶음',
