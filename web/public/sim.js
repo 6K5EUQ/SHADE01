@@ -280,6 +280,10 @@ export function createSim() {
       else if (Math.abs(s.roll) > P.QC_R) quadchute('maximum roll exceeded');
     }
   }
+  const abortToMc = () => {
+    s.vtol = 'MC'; s.push = 0; s.pdev = 0; s.mot = null;
+    s.holdN = s.n; s.holdE = s.e; s.holdH = s.h; s.altHold = s.h;
+  };
   const startTrans = (to, target = null) => {
     s.trT = 0; s.altHold = s.h; s.bInt = 0; s.dec = 0; s.trH0 = s.h; s.btT = to === 'MC' ? target : null;
     s.vtol = to === 'FW' ? 'TRANSITION_TO_FW' : 'TRANSITION_TO_MC';
@@ -319,8 +323,11 @@ export function createSim() {
       if (sl !== s.prevSlot) { const m = MODE_OF[P.FLTMODES[sl - 1]]; if (m) setMode(m); s.prevSlot = sl; }
       const tr = sw(c, P.TRANS);
       if (tr !== s.prevTrans && s.armed && air() && !s.mode.startsWith('AUTO')) {
-        if (tr && s.vtol === 'MC') startTrans('FW');
-        else if (!tr && (s.vtol === 'FW' || s.vtol === 'TRANSITION_TO_FW')) startTrans('MC');
+        // PX4 standard.cpp update_vtol_state — 천이 중 끄면 역천이 없이 즉시 쿼드(크루즈 0, 쿼드 비중 1),
+        // 역천이 중 켜면 다시 천이. 고정익에서 끄면 정상 역천이
+        if (tr && (s.vtol === 'MC' || s.vtol === 'TRANSITION_TO_MC')) startTrans('FW');
+        else if (!tr && s.vtol === 'FW') startTrans('MC');
+        else if (!tr && s.vtol === 'TRANSITION_TO_FW') abortToMc();
       }
       s.prevTrans = tr;
     }
