@@ -72,6 +72,9 @@ MISSION_FRAME = 2
 
 # MISSION_ITEM_INT 는 위경도를 1e7 배 정수로 싣는다.
 SCALE = 1e7
+LOITER_TIME = 19
+# 상대고도 frame — 3(GLOBAL_RELATIVE_ALT)과 6(…_INT)은 같은 뜻. 앱이 새 점을 3 으로 만들고 PX4 는 되읽을 때 6 으로 답한다
+REL_FRAMES = (3, 6)
 
 # 깨우기 하트비트의 출처. 앱의 GCS 하트비트(sysid 255)와 별개다.
 WAKE_SYSID = 250
@@ -451,7 +454,12 @@ def upload(m, items, timeout=10, retries=0, yaw_unspecified=True, log=print):
 
     def send_item(i):
         it = items[i]
-        p = it['params']
+        p = list(it['params'])
+        # 🔴 LOITER_TIME(19) 의 p4 는 PX4 가 기수 각도로 쓴다(mavlink_mission.cpp: yaw = radians(param4)) — 0 이면 「북쪽을 봐라」.
+        #    그런데 FC 는 되읽을 때 그 칸에 loiter_exit_xtrack(0)을 돌려줘서, FC 에서 읽어 고친 미션은 늘 0 이 된다
+        #    (2026-11-17 16:12 미션: 남남서로 가며 기수 북쪽). 우리는 xtrack 을 안 쓰니 늘 「지정 안 함」으로 보낸다.
+        if it['command'] == LOITER_TIME:
+            p[3] = None
         m.mav.mission_item_int_send(
             m.target_system, m.target_component, i, it['frame'], it['command'],
             1 if i == 0 else 0, 1 if it.get('autoContinue', True) else 0,
@@ -505,7 +513,7 @@ def compare_diffs(sent, got):
         f = lambda v: 0.0 if v is None else float(v)
         checks = [
             ('command', s['command'], g.command),
-            ('frame', s['frame'], g.frame),
+            ('frame', 'rel' if s['frame'] in REL_FRAMES else s['frame'], 'rel' if g.frame in REL_FRAMES else g.frame),
             ('param1', round(f(p[0]), 3), round(g.param1, 3)),
         ]
         if s['command'] == SPEED:

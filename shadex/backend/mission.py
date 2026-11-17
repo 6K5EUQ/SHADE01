@@ -101,7 +101,7 @@ def plan_info(path):
 
 def _same_msgs(a, b):
     """두 MISSION_ITEM_INT 목록이 같은 미션인가 (compare_diffs 와 같은 반올림)."""
-    key = lambda x: (x.command, x.frame, x.x, x.y, round(x.z, 2), round(x.param1, 3), round(x.param2, 3))
+    key = lambda x: (x.command, 'rel' if x.frame in ml.REL_FRAMES else x.frame, x.x, x.y, round(x.z, 2), round(x.param1, 3), round(x.param2, 3))
     return len(a) == len(b) and all(key(p) == key(q) for p, q in zip(a, b))
 
 

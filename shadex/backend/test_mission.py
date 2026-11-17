@@ -3,6 +3,8 @@
 가짜 FC: 로컬 UDP 에서 하트비트·MISSION 프로토콜에 답한다 (시동 상태 토글 가능).
 기록·커밋은 임시 git 저장소에서만 한다.
 """
+import math
+import types
 import json
 import os
 import select
@@ -687,7 +689,9 @@ def test_upload_rejected_keeps_old_no_record(repo, fc, tmp_path):
             return fc._tx(fc.mav.mission_ack_encode(250, 190, MAV.MAV_MISSION_ERROR, 0))
         handle(m)
     fc._handle = deny
-    code, d = svc(repo, fc, tmp_path).upload(API3, None)
+    # FC 에 이미 같은 미션(PLAN02)이 있으면 거부돼도 「이미 올라가 있음」으로 본다 — 다른 미션을 올린다
+    other = [API3[0], dict(API3[1], alt=7.0), API3[2]]
+    code, d = svc(repo, fc, tmp_path).upload(other, None)
     assert code == 502 and 'unverified' not in d and 'ACK' in d['error']
     assert git(repo, 'rev-list', '--count', 'HEAD') == '1'
 
@@ -803,3 +807,23 @@ def test_pitot_refused_when_armed(repo, tmp_path, monkeypatch):
     s, m, sets = _pitot(monkeypatch, repo, tmp_path, [], [], armed=True)
     assert (s.pitot_state()[1]['error'], m.sent, sets) == ('armed', [], [])
 
+
+
+def test_upload_loiter_yaw_always_unspecified(repo, fc, tmp_path):
+    # FC 에서 읽어 온 LOITER_TIME 은 p4 가 0 이다(PX4 가 loiter_exit_xtrack 을 돌려준다). 0 을 그대로 올리면
+    # PX4 는 「북쪽을 봐라」로 읽는다 — 2026-11-17 16:12 미션. 업로드는 늘 NaN 으로 보낸다.
+    from_fc = [dict(API3[0]), dict(API3[1], params=[5.0, 0, 0, 0.0]), dict(API3[2])]
+    code, d = svc(repo, fc, tmp_path).upload(from_fc, None)
+    assert code == 200 and d['readback_ok'], d
+    assert math.isnan(fc.items[1].param4) and fc.items[1].param1 == 5.0
+
+
+def test_readback_relative_frames_3_and_6_are_same():
+    # 앱이 새 점을 frame 3 으로 만들고 PX4 는 되읽을 때 6 으로 답한다 — 같은 상대고도라 불일치가 아니다
+    plan = M.ml.api_to_plan_items(API3)
+    back = [types.SimpleNamespace(command=p['command'], frame=6, param1=float(p['params'][0] or 0),
+                                  param2=0.0, x=int(round(p['params'][4] * 1e7)), y=int(round(p['params'][5] * 1e7)),
+                                  z=float(p['params'][6])) for p in plan]
+    assert M.ml.compare_diffs(plan, back) == []
+    back[0].frame = 0   # 절대고도로 돌아오면 여전히 잡는다
+    assert M.ml.compare_diffs(plan, back) == ['0번 frame: 보낸 rel ≠ 받은 0']
