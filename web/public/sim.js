@@ -13,7 +13,7 @@ const P = {
   // RC (RC_MAP_*, RCn_MIN/TRIM/MAX)
   ROLL: 1, PITCH: 2, THR: 3, YAW: 4, ARM: 5, FLTMODE: 6, TRANS: 8, KILL: 9,
   RC: { 1: [989, 1503, 2012], 2: [989, 1498, 2010], 3: [989, 989, 2012], 4: [989, 1500, 2012] },
-  FLTMODE: [3, 8, 1, 2, 2, 5],            // COM_FLTMODE1~6 → MISSION STAB ALTCTL POSCTL POSCTL RTL
+  FLTMODES: [3, 8, 1, 2, 2, 5],           // COM_FLTMODE1~6 → MISSION STAB ALTCTL POSCTL POSCTL RTL
   SW_TH: 0.75,                            // RC_ARMSWITCH_TH · RC_KILLSWITCH_TH · RC_TRANS_TH
   RC_LOSS_T: 1.0,                         // COM_RC_LOSS_T → NAV_RCL_ACT=2 (RTL)
   DISARM_LAND: 2, DISARM_PRFLT: 10,
@@ -220,7 +220,7 @@ export function createSim() {
       if (s.prevArm != null && a !== s.prevArm) { if (a && !s.armed) arm(); else if (!a && s.armed) disarm('Disarmed by RC switch'); }
       s.prevArm = a;
       const sl = slot(c);
-      if (sl !== s.prevSlot) { const m = MODE_OF[P.FLTMODE[sl - 1]]; if (m) setMode(m); s.prevSlot = sl; }
+      if (sl !== s.prevSlot) { const m = MODE_OF[P.FLTMODES[sl - 1]]; if (m) setMode(m); s.prevSlot = sl; }
       const tr = sw(c, P.TRANS);
       if (tr !== s.prevTrans && s.armed && air() && !s.mode.startsWith('AUTO')) {
         if (tr && s.vtol === 'MC') startTrans('FW');
@@ -260,7 +260,7 @@ export function createSim() {
     if (s.armed && s.landed) {
       s.landT += dt; s.armT += dt;
       const flown = s.everAir;
-      if (flown && s.landT > P.DISARM_LAND) { disarm('Disarmed by landing'); s.everAir = false; if (s.mode.startsWith('AUTO')) setMode(c ? MODE_OF[P.FLTMODE[slot(c) - 1]] || 'POSCTL' : 'POSCTL'); }
+      if (flown && s.landT > P.DISARM_LAND) { disarm('Disarmed by landing'); s.everAir = false; if (s.mode.startsWith('AUTO')) setMode(c ? MODE_OF[P.FLTMODES[slot(c) - 1]] || 'POSCTL' : 'POSCTL'); }
       else if (!flown && s.armT > P.DISARM_PRFLT) disarm('Disarmed by auto preflight disarming');
     }
     if (air() && s.armed) s.everAir = true;
