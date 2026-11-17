@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createSim } from '/sim.js';
 
 const $ = (id) => document.getElementById(id);
 const txt = (id, s) => { const e = $(id); if (e && e.textContent !== s) e.textContent = s; };
@@ -1143,9 +1144,14 @@ function renderTiles() {
 }
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  tab = tab === b.dataset.t ? null : b.dataset.t; sel = null;   // 고른 탭을 다시 누르면 풀린다
+  // 연습 — 안은 비행 탭 그대로, 기체만 가상(sim.js)이다
+  const toSim = b.dataset.t === 'sim' && !SIM.on;
+  if (SIM.on && !toSim) { simStop(); tab = b.dataset.t === 'sim' ? null : b.dataset.t; }
+  else if (toSim) { simStart(); tab = 'fly'; }
+  else tab = tab === b.dataset.t ? null : b.dataset.t;   // 고른 탭을 다시 누르면 풀린다
+  sel = null;
   if (tab === 'pf') loadParts();
-  for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.t === tab);
+  for (const x of $('tabs').children) x.classList.toggle('on', SIM.on ? x.dataset.t === 'sim' : x.dataset.t === tab);
   setView(); renderTiles(); renderInfo();
   paneSync();
 });
@@ -1891,7 +1897,7 @@ function render() {
 let pollTimer = 0, liveArmed = false, renderErr = false;   // liveArmed — 재생 중에도 실기의 시동 여부
 async function pollLive(now) {
   clearTimeout(pollTimer);
-  if (pb.on) return;            // 재생 중 — 화면은 로그가 채운다
+  if (pb.on || SIM.on) return;  // 재생·연습 중 — 화면은 로그·가상 기체가 채운다
   if (idle()) { pollTimer = setTimeout(pollLive, 1000); return; }   // 가려진 원격 창은 rim3 에 묻지 않는다
   try {
     // 지도일 때만 항적을 받는다 — 증분(since)으로, 서버가 앞을 버렸으면 새로 받는다
@@ -1914,6 +1920,31 @@ async function pollLive(now) {
   try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } }   // 한 번 터져도 폴은 계속
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다 — rim3 앱 0.1초(10 Hz), 웹 0.2초, 원격 앱 0.5초
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
+}
+// ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
+const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0 };
+if (APP) document.querySelector('#tabs [data-t=sim]').hidden = false;
+function simStart() {
+  SIM.on = true;
+  if (pb.on) pbStop();
+  clearTimeout(pollTimer);
+  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0;
+  track = []; trkHave = 0; gTrkReset = true;
+  const h = SIM.sim.home;
+  SIM.timer = setInterval(() => {
+    const now = performance.now(), dt = Math.min(0.1, (now - SIM.last) / 1000); SIM.last = now;
+    const items = (MIS.items || []).map((it) => ({ ...it, alt: it.alt ?? MIS.defAlt }));
+    SIM.sim.step(dt, SIM.sim.readPad(), items);
+    S = { live: true, sim: true, home: [h.lat, h.lon], mission: [], messages: SIM.sim.s.msgs, d: SIM.sim.state() };
+    track = SIM.sim.s.track;
+    liveArmed = false;
+    if (++SIM.n % 5 === 0) { try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } } }
+  }, 20);
+}
+function simStop() {
+  clearInterval(SIM.timer); SIM.on = false; SIM.sim = null;
+  S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
+  render(); pollLive(true);
 }
 async function loadRec() {
   try {
@@ -2078,7 +2109,7 @@ async function paneSync() {
   if (lmap) setTimeout(() => lmap.invalidateSize(), 0);   // 좌측 패널 폭이 바뀌었다
   if (recT) { recLoad(); if (APP) { upPaint(); upPoll(); } }
   // 앱에서 처음 미션 탭을 열 때 편집 목록이 비어 있으면 FC 미션을 한 번 읽어 채운다 (빈 표 대신)
-  if (mis && MIS_EDIT && !REMOTE && !MIS.items.length && !MIS.autoRead && S.live && !pb.on) { MIS.autoRead = true; misRead(); }
+  if (mis && MIS_EDIT && !REMOTE && !MIS.items.length && !MIS.autoRead && S.live && !pb.on && !SIM.on) { MIS.autoRead = true; misRead(); }
   if (!mis) { if (lmap && MIS.layer) lmap.removeLayer(MIS.layer); return; }   // lmap 먼저 — 첫 화면(#pf)에서는 MIS 가 아직 없다
   await ensureMap();
   if (tab !== 'mis') return;
@@ -3146,7 +3177,7 @@ function appRender() {
   // 한 번 붙었다가 끊긴 때만. 전부 끊김 > ELRS(수동 조종 불가 — RTL 버튼) > LTE. USB 는 지상용이라 안 본다
   const up = (k) => !!(LINK.links && LINK.links[k] && LINK.links[k].up);
   for (const k of ['LTE', 'ELRS']) if (up(k)) APP_ST.seenK[k] = true;
-  const lost = APP_ST.seen && !LINK.active ? 'LINK LOST'
+  const lost = SIM.on ? '' : APP_ST.seen && !LINK.active ? 'LINK LOST'
     : LINK.active && LINK.links && APP_ST.seenK.ELRS && !up('ELRS') ? 'ELRS LOST'
     : LINK.active && LINK.links && APP_ST.seenK.LTE && !up('LTE') ? 'LTE LOST' : '';
   const rtl = lost && lost !== 'LTE LOST';
