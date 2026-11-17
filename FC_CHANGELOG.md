@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-17 16:16 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 불일치 |
 | 2026-11-17 16:07 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-17 16:00 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-16 20:05 | `rim3` | LTE (SHADEX 링크 경로, 스크립트) | 제조사(MakeFlyEasy ArduPlane 4.6.3 `Striver2100_VTOL_V4.6.3.param`) 대응 16개 | `FW_AIRSPD_TRIM` 18→**20** · `FW_AIRSPD_MAX` 23→**25** · `FW_R_LIM` 50→**27** · `FW_MAN_R_MAX` 45→**27** · `FW_P_LIM_MAX` 30→**20** · `FW_P_LIM_MIN` −30→**−25** · `FW_MAN_P_MAX` 30→**20** · `NAV_LOITER_RAD`·`RTL_LOITER_RAD` 80→**120** · `VT_B_DEC_MSS` 1.0→**0.8** · `FW_T_CLMB_MAX` 5→**2** · `FW_T_CLMB_R_SP` 3→**2** · `FW_T_SPDWEIGHT` 1→**0.8** · `FW_THR_TRIM` 0.6→**0.45** · `MPC_TILTMAX_AIR` 45→**30** · `MC_AIRMODE` 0→**1** | 제조사 값에 맞춤(사용자 승인). 제조사 그대로가 아닌 것: 최소속도 15 유지(첫 편), 순항 스로틀 0.45(구버전 0.40 + 여유), 쿼드 기울기 30(제조사 20 — 8 m/s 귀환 여유), airmode 는 제조사 `Q_A_THR_MIX_MAX` 0.5 의 PX4 대응. `THR_MDL_FAC`(제조사 expo 0.7)는 호버 튜닝이 바뀌어 보류. 되읽기 16/16, 스냅샷 `params/px4_params_20261116-200454-post-mfe.params` |
