@@ -153,6 +153,22 @@ def udp_rtl_sender(host='127.0.0.1', port=14561):
     return send
 
 
+def sim_params(root=None):
+    """연습 탭 — 저장소의 최신 FC 파라미터 스냅샷. `-pre-` 는 쓰기 직전 값이라 뺀다. 이름순 = 시각순."""
+    files = sorted(p for p in (Path(root or ROOT) / 'params').glob('px4_params_*.params') if '-pre-' not in p.name)
+    if not files:
+        return {'file': None, 'params': {}}
+    out = {}
+    for line in files[-1].read_text(errors='replace').splitlines():
+        f = line.split()
+        if len(f) >= 4 and not line.startswith('#'):
+            try:
+                out[f[2]] = float(f[3])
+            except ValueError:
+                pass
+    return {'file': files[-1].name, 'params': out}
+
+
 def rtl_burst(send, repeat=RTL_REPEAT, gap=RTL_GAP, sleep=time.sleep):
     for i in range(repeat):
         try:
@@ -1056,6 +1072,8 @@ def make_handler(ctx, peer=False):
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
             if self._guard(write=p in FC_ROUTES, action=p in ACTION_GETS or p.startswith('/api/cam/rec/')):
                 return
+            if p == '/api/sim/params':
+                return self._send(200, sim_params())
             if p == '/api/pad':   # 연습 탭 — 이 PC 에 꽂힌 조종기(USB 조이스틱). 원격 앱도 자기 PC 것을 읽는다
                 if ctx.pad is None:
                     from pad import Pad

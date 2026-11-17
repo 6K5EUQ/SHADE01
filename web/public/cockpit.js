@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createSim } from '/sim.js';
+import { createSim, applyParams } from '/sim.js';
 
 const $ = (id) => document.getElementById(id);
 const txt = (id, s) => { const e = $(id); if (e && e.textContent !== s) e.textContent = s; };
@@ -1936,6 +1936,7 @@ const simInput = () => SIM.pad && performance.now() - SIM.pad.t < 500 ? SIM.pad.
 if (APP) document.querySelector('#tabs [data-t=sim]').hidden = false;
 function simStart() {
   SIM.on = true;
+  misApi('/api/sim/params').then((r) => { if (SIM.on && r.status === 200) applyParams(r.j.params); }).catch(() => {});   // FC 파라미터 스냅샷 — 못 받으면 sim.js 기본값
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
   SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
