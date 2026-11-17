@@ -100,6 +100,7 @@ systemctl --user is-active shade-bridge; fuser -v /dev/ttyACM0
 
 | 일시 (KST) | PC | 경로 | 대상 | 변경 | 이유 |
 |---|---|---|---|---|---|
+| 2026-11-17 16:45 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 4개 → **4개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-17 16:44 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **4개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-17 16:42 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
 | 2026-11-17 16:22 | `rim3` | LTE (SHADEX) | 미션 `이름 없음` | 3개 → **3개** | SHADEX 업로드, 되읽기 일치 |
