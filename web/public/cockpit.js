@@ -1922,19 +1922,33 @@ async function pollLive(now) {
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
 // ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
-const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0 };
+const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, fc: null, gen: 0 };
+// 조종 입력 — FC 가 받은 ELRS 조종기 값(RC_CHANNELS, 링크 그대로)이 우선, 1초 넘게 안 오면 USB 조이스틱.
+// 둘 다 없으면 조종기 끊김 — 가상 기체가 RTL 한다. FC 에는 아무것도 보내지 않는다(읽기만).
+async function simFcLoop(g) {
+  while (SIM.on && g === SIM.gen) {
+    try {
+      const r = await fetch('/api/live/state?track=0', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(), d = j.d || {}; SIM.fc = j.live && Array.isArray(d.rc_chan) && d.rc_chan.length >= 9 && d.rc_t ? { ch: d.rc_chan, t: d.rc_t } : null; }
+      else r.body?.cancel();
+    } catch { /* 다음 주기 */ }
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+}
+const simInput = () => SIM.fc && Date.now() / 1000 - SIM.fc.t < 1 ? SIM.fc.ch.slice(0, 16) : SIM.sim.readPad();
 if (APP) document.querySelector('#tabs [data-t=sim]').hidden = false;
 function simStart() {
   SIM.on = true;
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
-  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0;
+  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.fc = null;
+  simFcLoop(++SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
   const h = SIM.sim.home;
   SIM.timer = setInterval(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - SIM.last) / 1000); SIM.last = now;
     const items = (MIS.items || []).map((it) => ({ ...it, alt: it.alt ?? MIS.defAlt }));
-    SIM.sim.step(dt, SIM.sim.readPad(), items);
+    SIM.sim.step(dt, simInput(), items);
     S = { live: true, sim: true, home: [h.lat, h.lon], mission: [], messages: SIM.sim.s.msgs, d: SIM.sim.state() };
     track = SIM.sim.s.track;
     liveArmed = false;
