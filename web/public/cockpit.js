@@ -9,7 +9,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createSim, applyParams } from '/sim.js';
 
 const $ = (id) => document.getElementById(id);
 const txt = (id, s) => { const e = $(id); if (e && e.textContent !== s) e.textContent = s; };
@@ -1145,10 +1144,10 @@ function renderTiles() {
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   // 연습 — 안은 비행 탭 그대로, 기체만 가상(sim.js)이다
-  if (b.dataset.t === 'sim' && !SIM.on && liveArmed) return;   // 실기가 시동 중이면 연습에 못 들어간다
+  if (b.dataset.t === 'sim' && !SIM.on && realArmed) return;   // 실기가 시동 중(링크가 끊겼으면 마지막으로 본 값)이면 연습에 못 들어간다
   const toSim = b.dataset.t === 'sim' && !SIM.on;
   if (SIM.on && !toSim) { simStop(); tab = b.dataset.t === 'sim' ? null : b.dataset.t; }
-  else if (toSim) { simStart(); tab = 'fly'; }
+  else if (toSim) { SIM.on = true; simStart(); tab = 'fly'; }
   else tab = tab === b.dataset.t ? null : b.dataset.t;   // 고른 탭을 다시 누르면 풀린다
   sel = null;
   if (tab === 'pf') loadParts();
@@ -1895,7 +1894,7 @@ function render() {
 }
 
 
-let pollTimer = 0, liveArmed = false, renderErr = false;   // liveArmed — 재생 중에도 실기의 시동 여부
+let pollTimer = 0, liveArmed = false, renderErr = false, realArmed = false;   // realArmed — 실기 시동, 링크가 끊겨도 마지막 값을 쥔다   // liveArmed — 재생 중에도 실기의 시동 여부
 async function pollLive(now) {
   clearTimeout(pollTimer);
   if (pb.on || SIM.on) return;  // 재생·연습 중 — 화면은 로그·가상 기체가 채운다
@@ -1918,6 +1917,7 @@ async function pollLive(now) {
     } else { r.body?.cancel(); S = { live: false, d: {}, err: true }; }   // 5xx·Cloudflare 오류 — 멈춘 값을 살아 있는 것처럼 두지 않는다
   } catch { S = { live: false, d: {}, err: true }; }
   liveArmed = !!(S.live && S.d && S.d.armed);
+  if (S.live) realArmed = liveArmed;
   try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } }   // 한 번 터져도 폴은 계속
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다 — rim3 앱 0.1초(10 Hz), 웹 0.2초, 원격 앱 0.5초
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
@@ -1931,7 +1931,7 @@ async function simRealLoop(g) {
   while (SIM.on && g === SIM.gen) {
     try {
       const r = await fetch('/api/live/state?track=0', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(); if (SIM.on && g === SIM.gen && j.live && j.d && j.d.armed) { simExit(); return; } }
+      if (r.ok) { const j = await r.json(); if (j.live) realArmed = !!(j.d && j.d.armed); if (SIM.on && g === SIM.gen && realArmed) { simExit(); return; } }
       else r.body?.cancel();
     } catch { /* 다음 주기 */ }
     await new Promise((ok) => setTimeout(ok, 1000));
@@ -1951,12 +1951,15 @@ async function simPadLoop(g) {
 }
 const simInput = () => SIM.pad && performance.now() - SIM.pad.t < 500 ? SIM.pad.ch : null;
 if (APP) document.querySelector('#tabs [data-t=sim]').hidden = false;
-function simStart() {
-  SIM.on = true;
-  misApi('/api/sim/params').then((r) => { if (SIM.on && r.status === 200) applyParams(r.j.params); }).catch(() => {});   // FC 파라미터 스냅샷 — 못 받으면 sim.js 기본값
+// sim.js 는 연습 탭을 열 때만 불러온다 — 그 파일이 깨져도 비행 화면은 멀쩡하다
+async function simStart() {
+  let mod;
+  try { mod = await import('/sim.js'); } catch (e) { console.error(e); simExit(); return; }
+  if (!SIM.on || realArmed) { if (SIM.on) simExit(); return; }   // 불러오는 사이 다른 탭을 눌렀거나 실기가 시동됐다
+  misApi('/api/sim/params').then((r) => { if (SIM.on && r.status === 200) mod.applyParams(r.j.params); }).catch(() => {});   // FC 파라미터 스냅샷 — 못 받으면 sim.js 기본값
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
-  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
+  SIM.sim = mod.createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
   simPadLoop(++SIM.gen); simRealLoop(SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
   const h = SIM.sim.home;
@@ -1971,7 +1974,7 @@ function simStart() {
   }, 20);
 }
 function simStop() {
-  clearInterval(SIM.timer); SIM.on = false; SIM.sim = null;
+  clearInterval(SIM.timer); SIM.on = false; SIM.sim = null; SIM.gen++;
   S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
   render(); pollLive(true);
 }
