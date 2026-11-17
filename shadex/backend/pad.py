@@ -3,9 +3,12 @@
 브라우저 Gamepad API 는 축을 한 번 움직이기 전까지 0(=1500)으로 보여 시동·모드 스위치 위치를 모른다.
 리눅스 조이스틱 장치는 열자마자 JS_EVENT_INIT 으로 현재 값을 다 준다 — 그래서 백엔드가 읽는다.
 축 0~7 = CH1~8, 버튼 0~ = CH9~ (EdgeTX Classic). 값은 ELRS 와 같은 988~2012 µs 로 편다.
+
+읽기 전용이고 FC·링크와 무관하다. 연습 탭이 묻는 동안만 장치를 연다 — IDLE_S 초 동안 안 물으면 닫고 스레드도 끝난다.
 """
 import glob
 import os
+import select
 import struct
 import threading
 import time
@@ -13,6 +16,7 @@ import time
 EV_FMT, EV_SIZE = 'IhBB', 8
 JS_BUTTON, JS_AXIS = 0x01, 0x02
 N_CH = 16
+IDLE_S = 2.0
 
 
 def find_dev():
@@ -25,41 +29,57 @@ def find_dev():
 
 
 class Pad:
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.monotonic):
         self.clock = clock
         self.lock = threading.Lock()
-        self.axes, self.buttons, self.name, self.t = {}, {}, None, None
-        threading.Thread(target=self._run, daemon=True).start()
+        self.axes, self.buttons, self.name = {}, {}, None
+        self.asked = 0.0
+        self.thread = None
+
+    def _idle(self):
+        return self.clock() - self.asked > IDLE_S
 
     def _run(self):
-        while True:
+        while not self._idle():
             dev = find_dev()
             if not dev:
-                time.sleep(1)
+                time.sleep(0.5)
                 continue
             try:
-                with open(dev, 'rb', buffering=0) as f:
+                fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                time.sleep(0.5)
+                continue
+            try:
+                with self.lock:
+                    self.axes, self.buttons, self.name = {}, {}, os.path.basename(os.path.realpath(dev))
+                while not self._idle():
+                    r, _, _ = select.select([fd], [], [], 0.2)
+                    if not r:
+                        continue
+                    b = os.read(fd, EV_SIZE * 64)
+                    if not b:
+                        break
                     with self.lock:
-                        self.axes, self.buttons, self.name = {}, {}, os.path.basename(os.path.realpath(dev))
-                    while True:
-                        b = f.read(EV_SIZE)
-                        if len(b) < EV_SIZE:
-                            break
-                        _, v, ty, n = struct.unpack(EV_FMT, b)
-                        with self.lock:
+                        for i in range(0, len(b) - EV_SIZE + 1, EV_SIZE):
+                            _, v, ty, n = struct.unpack(EV_FMT, b[i:i + EV_SIZE])
                             if ty & JS_AXIS:
                                 self.axes[n] = v
                             elif ty & JS_BUTTON:
                                 self.buttons[n] = v
-                            self.t = self.clock()
             except OSError:
-                pass
-            with self.lock:
-                self.axes, self.buttons, self.name, self.t = {}, {}, None, None
-            time.sleep(0.5)
+                time.sleep(0.5)
+            finally:
+                os.close(fd)
+                with self.lock:
+                    self.axes, self.buttons, self.name = {}, {}, None
 
     def state(self):
         with self.lock:
+            self.asked = self.clock()
+            if not (self.thread and self.thread.is_alive()):
+                self.thread = threading.Thread(target=self._run, daemon=True)
+                self.thread.start()
             if self.name is None or not self.axes:
                 return {'ch': None}
             ch = []

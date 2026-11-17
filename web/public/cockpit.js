@@ -1145,6 +1145,7 @@ function renderTiles() {
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   // 연습 — 안은 비행 탭 그대로, 기체만 가상(sim.js)이다
+  if (b.dataset.t === 'sim' && !SIM.on && liveArmed) return;   // 실기가 시동 중이면 연습에 못 들어간다
   const toSim = b.dataset.t === 'sim' && !SIM.on;
   if (SIM.on && !toSim) { simStop(); tab = b.dataset.t === 'sim' ? null : b.dataset.t; }
   else if (toSim) { simStart(); tab = 'fly'; }
@@ -1925,6 +1926,22 @@ async function pollLive(now) {
 // 조종 입력은 USB 조이스틱(조종기를 이 PC 에 유선으로)만 쓴다 — FC·링크와 무관. 없으면 조종기 끊김(가상 RTL).
 const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, pad: null, gen: 0 };
 // 앱 백엔드가 /dev/input/js* 를 읽는다 (shadex/backend/pad.py) — 켜자마자 스위치 위치까지 안다. 0.5초 넘게 못 받으면 끊김
+// 연습 중에도 실기 시동만은 본다(트래커 읽기, 1초) — 시동이 걸리면 연습을 끝내고 실기 화면으로 돌아간다
+async function simRealLoop(g) {
+  while (SIM.on && g === SIM.gen) {
+    try {
+      const r = await fetch('/api/live/state?track=0', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); if (SIM.on && g === SIM.gen && j.live && j.d && j.d.armed) { simExit(); return; } }
+      else r.body?.cancel();
+    } catch { /* 다음 주기 */ }
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+}
+function simExit() {
+  simStop(); tab = 'fly';
+  for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.t === tab);
+  setView(); renderTiles(); renderInfo(); paneSync();
+}
 async function simPadLoop(g) {
   while (SIM.on && g === SIM.gen) {
     try { const r = await misApi('/api/pad'); SIM.pad = r.status === 200 && Array.isArray(r.j.ch) ? { ch: r.j.ch, t: performance.now() } : null; }
@@ -1940,7 +1957,7 @@ function simStart() {
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
   SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
-  simPadLoop(++SIM.gen);
+  simPadLoop(++SIM.gen); simRealLoop(SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
   const h = SIM.sim.home;
   SIM.timer = setInterval(() => {
