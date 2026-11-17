@@ -1922,7 +1922,13 @@ async function pollLive(now) {
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
 // ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
-const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, fc: null, gen: 0 };
+const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, fc: null, gen: 0, rcReq: false };
+// ELRS 로는 RC_CHANNELS 가 꺼져 있다 — 연습하는 동안만 5 Hz 를 청하고 나오면 되돌린다 (rim3 앱만, 백엔드 /api/sim/rc)
+function simRcRate(on) {
+  if (!APP || REMOTE || LINK.active !== 'ELRS' || SIM.rcReq === on) return;
+  SIM.rcReq = on;
+  misApi('/api/sim/rc', { on }).catch(() => { SIM.rcReq = !on; });
+}
 // 조종 입력 — FC 가 받은 ELRS 조종기 값(RC_CHANNELS, 링크 그대로)이 우선, 1초 넘게 안 오면 USB 조이스틱.
 // 둘 다 없으면 조종기 끊김 — 가상 기체가 RTL 한다. FC 에는 아무것도 보내지 않는다(읽기만).
 async function simFcLoop(g) {
@@ -1952,10 +1958,12 @@ function simStart() {
     S = { live: true, sim: true, home: [h.lat, h.lon], mission: [], messages: SIM.sim.s.msgs, d: SIM.sim.state() };
     track = SIM.sim.s.track;
     liveArmed = false;
+    if (SIM.n % 100 === 0) simRcRate(true);
     if (++SIM.n % 5 === 0) { try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } } }
   }, 20);
 }
 function simStop() {
+  simRcRate(false);
   clearInterval(SIM.timer); SIM.on = false; SIM.sim = null;
   S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
   render(); pollLive(true);
