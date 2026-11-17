@@ -1,6 +1,6 @@
 // 연습 — 조종기(USB 조이스틱)로 가상 기체를 날린다. FC 에는 아무것도 보내지 않는다.
 //
-// 입력: RadioMaster Boxer(EdgeTX) USB 조이스틱 — 축 0~7 = CH1~8, 버튼 0~ = CH9~ (EdgeTX Classic).
+// 입력: RadioMaster Boxer(EdgeTX) USB 조이스틱 — 축 0~7 = CH1~8, 버튼 0~ = CH9~ (EdgeTX Classic), shadex/backend/pad.py.
 // 기체 반응은 PX4 v1.17 의 모드 동작을 흉내 낸다. 값은 FC 파라미터 스냅샷
 // (params/px4_params_20261116-200454-post-mfe.params) 과 실비행 로그 48편(2026-08-24~10-13)에서 왔다:
 //   홈 35.18109, 128.55382 (해발 39 m) — 이륙 지점 중앙값
@@ -41,18 +41,7 @@ const wrap180 = (a) => ((a + 540) % 360) - 180;
 const lag = (x, want, tau, dt) => x + (want - x) * (1 - Math.exp(-dt / tau));
 const toward = (x, want, rate) => x + clamp(want - x, -rate, rate);
 
-// ── 조종기 ───────────────────────────────────────────────────────────
-function readPad() {
-  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  const g = pads.find((p) => p.connected && p.axes.length >= 4);
-  if (!g) return null;
-  const ch = [];
-  for (let i = 0; i < 16; i++) {
-    if (i < 8) ch.push(i < g.axes.length ? Math.round(1500 + 512 * clamp(g.axes[i], -1, 1)) : 1500);
-    else { const b = g.buttons[i - 8]; ch.push(b ? (b.pressed ? 2012 : 988) : 988); }
-  }
-  return ch;
-}
+// ── 조종기 — 입력 ch 는 CH1~16 µs (앱 백엔드가 USB 조이스틱에서 읽어 준다) ──────────
 const stick = (ch, n) => {   // -1~1 (트림 기준), 스로틀은 0~1
   const [lo, tr, hi] = P.RC[n], v = ch[n - 1];
   if (n === P.THR) return clamp((v - lo) / (hi - lo), 0, 1);
@@ -440,5 +429,5 @@ export function createSim() {
     };
   }
 
-  return { s, step, state, reset, readPad, home: SIM_HOME };
+  return { s, step, state, reset, home: SIM_HOME };
 }

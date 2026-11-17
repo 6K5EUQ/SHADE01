@@ -5,8 +5,8 @@ SHADE01 데스크톱 지상국 앱. 실행·CLI 는 [README.md](README.md). **�
 - 웹(shade01.shade-signals.com)은 **읽기 전용**이다. 제어(미션 업로드·RTL)는 SHADEX 앱만 한다.
 - 화면은 웹과 같은 콕핏(`web/public/cockpit.*`)이고 `?app=1` 일 때만 미션 편집·공유·하트비트·로그 업로드가 켜진다.
   미션 탭은 웹에도 있지만 보기만 한다.
-- **연습 탭**(앱만, 2026-11-17) — 안은 비행 탭 그대로, 기체만 가상이다 ([`web/public/sim.js`](../web/public/sim.js)). 조종기(Boxer)를 USB 조이스틱으로
-  rim3 에 꽂거나, FC 를 켜 두면 FC 가 받은 ELRS 조종 입력(RC_CHANNELS, 우선 — 1초 끊기면 조이스틱)으로. 조이스틱은 축 0~7 = CH1~8, 버튼 = CH9~. ELRS 로는 RC_CHANNELS 가 꺼져 있어(extras.txt 0.01 Hz) 연습하는 동안만 rim3 백엔드 `/api/sim/rc` 가 그 링크에 5 Hz 를 청하고(`MAV_CMD_SET_MESSAGE_INTERVAL`, 실행 중 값 — 재부팅하면 원래대로) 나오면 0.01 Hz 로 되돌린다. 그 입력으로 PX4 모드·천이·퀵슈트·RTL·미션을 흉내 낸다. **FC 에는 아무것도 보내지 않는다.**
+- **연습 탭**(앱만, 2026-11-17) — 안은 비행 탭 그대로, 기체만 가상이다 ([`web/public/sim.js`](../web/public/sim.js)). 조종 입력은 **조종기(Boxer)를 그 PC 에
+  USB 조이스틱으로 꽂은 것만** 쓴다(축 0~7 = CH1~8, 버튼 = CH9~). 앱 백엔드가 `/dev/input/js*` 를 직접 읽어 `/api/pad` 로 준다([`pad.py`](backend/pad.py)) — 브라우저 Gamepad API 는 한 번 움직이기 전까지 스위치 위치를 모른다 — FC·링크와 무관하고, 빠지면 조종기 끊김(가상 RTL)이다. 그 입력으로 PX4 모드·천이·퀵슈트·RTL·미션을 흉내 낸다. **FC 에는 아무것도 보내지 않는다.**
   홈·반응 수치는 실비행 로그 48편, 그 밖의 값은 FC 파라미터 스냅샷에서 왔다 — 파라미터를 바꾸면 `sim.js` 의 `P` 도 맞춘다.
 - rim3 앱(master)이 기체와 붙는다 (USB·LTE·ELRS). ku·gram·sw 앱(remote)은 같은 화면에서 기체 Pi5 백엔드를 거친다 (FC 미션·값 쓰기는 rim3 만, 2026-11-08) — [README](README.md#kugramsw-원격-앱).
 

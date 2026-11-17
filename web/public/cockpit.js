@@ -1922,33 +1922,24 @@ async function pollLive(now) {
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
 // ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
-const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, fc: null, gen: 0, rcReq: false };
-// ELRS 로는 RC_CHANNELS 가 꺼져 있다 — 연습하는 동안만 5 Hz 를 청하고 나오면 되돌린다 (rim3 앱만, 백엔드 /api/sim/rc)
-function simRcRate(on) {
-  if (!APP || REMOTE || LINK.active !== 'ELRS' || SIM.rcReq === on) return;
-  SIM.rcReq = on;
-  misApi('/api/sim/rc', { on }).catch(() => { SIM.rcReq = !on; });
-}
-// 조종 입력 — FC 가 받은 ELRS 조종기 값(RC_CHANNELS, 링크 그대로)이 우선, 1초 넘게 안 오면 USB 조이스틱.
-// 둘 다 없으면 조종기 끊김 — 가상 기체가 RTL 한다. FC 에는 아무것도 보내지 않는다(읽기만).
-async function simFcLoop(g) {
+// 조종 입력은 USB 조이스틱(조종기를 이 PC 에 유선으로)만 쓴다 — FC·링크와 무관. 없으면 조종기 끊김(가상 RTL).
+const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, pad: null, gen: 0 };
+// 앱 백엔드가 /dev/input/js* 를 읽는다 (shadex/backend/pad.py) — 켜자마자 스위치 위치까지 안다. 0.5초 넘게 못 받으면 끊김
+async function simPadLoop(g) {
   while (SIM.on && g === SIM.gen) {
-    try {
-      const r = await fetch('/api/live/state?track=0', { cache: 'no-store' });
-      if (r.ok) { const j = await r.json(), d = j.d || {}; SIM.fc = j.live && Array.isArray(d.rc_chan) && d.rc_chan.length >= 9 && d.rc_t ? { ch: d.rc_chan, t: d.rc_t } : null; }
-      else r.body?.cancel();
-    } catch { /* 다음 주기 */ }
-    await new Promise((ok) => setTimeout(ok, 50));
+    try { const r = await misApi('/api/pad'); SIM.pad = r.status === 200 && Array.isArray(r.j.ch) ? { ch: r.j.ch, t: performance.now() } : null; }
+    catch { SIM.pad = null; }
+    await new Promise((ok) => setTimeout(ok, 10));
   }
 }
-const simInput = () => SIM.fc && Date.now() / 1000 - SIM.fc.t < 1 ? SIM.fc.ch.slice(0, 16) : SIM.sim.readPad();
+const simInput = () => SIM.pad && performance.now() - SIM.pad.t < 500 ? SIM.pad.ch : null;
 if (APP) document.querySelector('#tabs [data-t=sim]').hidden = false;
 function simStart() {
   SIM.on = true;
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
-  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.fc = null;
-  simFcLoop(++SIM.gen);
+  SIM.sim = createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
+  simPadLoop(++SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
   const h = SIM.sim.home;
   SIM.timer = setInterval(() => {
@@ -1958,12 +1949,10 @@ function simStart() {
     S = { live: true, sim: true, home: [h.lat, h.lon], mission: [], messages: SIM.sim.s.msgs, d: SIM.sim.state() };
     track = SIM.sim.s.track;
     liveArmed = false;
-    if (SIM.n % 100 === 0) simRcRate(true);
     if (++SIM.n % 5 === 0) { try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } } }
   }, 20);
 }
 function simStop() {
-  simRcRate(false);
   clearInterval(SIM.timer); SIM.on = false; SIM.sim = null;
   S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
   render(); pollLive(true);

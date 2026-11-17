@@ -153,24 +153,6 @@ def udp_rtl_sender(host='127.0.0.1', port=14561):
     return send
 
 
-# 연습 탭 — ELRS 로는 RC_CHANNELS 가 꺼져 있다(extras.txt 0.01 Hz, 대역 예산). 연습하는 동안만
-# 받은 링크의 그 인스턴스에 5 Hz 를 청하고(54 B × 5 = 270 B/s), 나오면 0.01 Hz 로 되돌린다.
-# MAV_CMD_SET_MESSAGE_INTERVAL 은 그 MAVLink 인스턴스의 실행 중 값만 바꾼다 — 파라미터가 아니고 재부팅하면 extras.txt 값이다.
-SIM_RC_US, ELRS_RC_US, RC_CHANNELS_ID = 200_000, 100_000_000, 65
-
-
-def udp_rc_rate_sender(host='127.0.0.1', port=14561):
-    import socket
-    from pymavlink import mavutil
-    mav = mavutil.mavlink.MAVLink(None, srcSystem=255, srcComponent=190)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
-    def send(us):
-        msg = mav.command_long_encode(1, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, RC_CHANNELS_ID, us, 0, 0, 0, 0, 0)
-        sock.sendto(msg.pack(mav), (host, port))
-    return send
-
-
 def rtl_burst(send, repeat=RTL_REPEAT, gap=RTL_GAP, sleep=time.sleep):
     for i in range(repeat):
         try:
@@ -622,7 +604,7 @@ class Ctx:
         self.linkctl = linkctl.rstrip('/')
         self.hb = Heartbeat(hb_send or (lambda: None), clock)
         self.rtl_send = rtl_send
-        self.rc_rate_send = None
+        self.pad = None
         self.cache = Path(cache)
         self.fetch = fetch
         self.run = run
@@ -1074,6 +1056,11 @@ def make_handler(ctx, peer=False):
             # FC 와 말을 주고받는 GET(미션 읽기)은 쓰기와 같이 지킨다
             if self._guard(write=p in FC_ROUTES, action=p in ACTION_GETS or p.startswith('/api/cam/rec/')):
                 return
+            if p == '/api/pad':   # 연습 탭 — 이 PC 에 꽂힌 조종기(USB 조이스틱). 원격 앱도 자기 PC 것을 읽는다
+                if ctx.pad is None:
+                    from pad import Pad
+                    ctx.pad = Pad()
+                return self._send(200, ctx.pad.state())
             if ctx.role == 'remote' and p.startswith('/api/'):
                 return self._remote(u)
             if p == '/api/role':
@@ -1216,13 +1203,6 @@ def make_handler(ctx, peer=False):
                     return self._send(503, {'ok': False, 'error': 'no link'})
                 threading.Thread(target=rtl_burst, args=(ctx.rtl_send, RTL_REPEAT, RTL_GAP), daemon=True).start()
                 return self._send(200, {'ok': True})
-            if u.path == '/api/sim/rc':
-                d = self._json() or {}
-                if ctx.rc_rate_send is None:
-                    return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
-                us = SIM_RC_US if d.get('on') else ELRS_RC_US
-                threading.Thread(target=rtl_burst, args=(lambda _i: ctx.rc_rate_send(us), 3, 0.3), daemon=True).start()
-                return self._send(200, {'ok': True, 'interval_us': us})
             if u.path == '/api/wifi':
                 d = self._json() or {}
                 if ctx.share_via:
@@ -1396,7 +1376,6 @@ def main():
               fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0')
     # 🔴 웹 중계는 기체 Pi5 가 한다 (2026-11-06) — rim3 의 「공유」 버튼은 Pi5 의 shade-livepush 를 켜고 끈다
     ctx.share_via = os.environ.get('SHADEX_SHARE_VIA', lte_url if master else '') or None
-    ctx.rc_rate_send = udp_rc_rate_sender(fc_host, fc_port) if master else None
     # 로그 올리기도 같다 — rim3 에 FC USB 가 없으면 Pi5 백엔드가 한다 (SHADEX_LOGSYNC_VIA 로 늘 넘기게 할 수도 있다)
     ctx.logsync_force = bool(os.environ.get('SHADEX_LOGSYNC_VIA'))
     ctx.logsync_via = os.environ.get('SHADEX_LOGSYNC_VIA', lte_url if master else '') or None
