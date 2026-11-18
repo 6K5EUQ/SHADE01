@@ -1,47 +1,27 @@
-# Tailscale 피어 릴레이 — central (2026-11-18)
+# Tailscale 피어 릴레이 (central) — 시험 후 철회 (2026-11-18)
 
-Pi5(LTE)와 rim3 은 둘 다 NAT 뒤라 직접 못 붙고, Tailscale 도쿄 중계(DERP, TCP)를 탔다 — rim3 왕복 약 160 ms,
-캠이 몰리면 1.8~5.7 초 (11/17 Pi5 net-log). 국내 공인 IP·UPnP 공유기인 **central** 을 중계로 지정해
-UDP 로 국내에서 잇는다. 주소·접근 규칙·암호화는 Tailscale 그대로이고, central 이 죽으면 도쿄 중계로 돌아간다.
+Pi5(LTE)↔rim3 가 도쿄 중계(DERP, TCP)를 타서 지연이 컸던 11/17 이후, 국내 공인 IP·UPnP 공유기인 **central**
+(BEWE 운영 서버)을 Tailscale 피어 릴레이(UDP 40000)로 세워 비교했다. **이득이 작고 의존(BEWE 서버·가정 인터넷·
+공유기 포트·cron·정책 규칙)만 늘어 같은 날 철회했다.** 지금은 그냥 Tailscale(도쿄 DERP)이다.
 
-| 항목 | 값 |
-|---|---|
-| 중계 | `central` (100.87.138.109) — BEWE 운영 서버. 가정용 인터넷, 공유기 UPnP·NAT-PMP |
-| 포트 | UDP **40000** — `sudo tailscale set --relay-server-port=40000` (설정은 Tailscale 이 기억한다) |
-| 공유기 | UPnP 매핑 UDP 40000 → 192.168.201.200:40000 (기한 없음). central cron 이 30분마다·부팅 뒤 다시 연다 — [`upnp_map.py`](upnp_map.py), central `~/shade-relay/` |
-| 쓰는 기기 | 아래 정책의 `src` 만 — Pi5(`shade01`)·rim3 |
+## 측정 — rim3 ↔ Pi5 왕복 (ping 40~80회, 2026-11-18 15:4x)
 
-## Tailscale 정책 (2026-11-18 적용됨)
+| 망 | 경로 | 부하 없음 | 400 KB/s | 1 MB/s |
+|---|---|---|---|---|
+| Pi5 LTE | central 중계 (UDP) | 평균 154 · 최대 401 ms | 평균 106 · 최대 268 | 평균 114 · 최대 162 |
+| Pi5 LTE | 도쿄 DERP (TCP) | 평균 135 · 최대 210 | 평균 114 · 최대 191 | 평균 134 · 최대 471 |
+| 같은 와이파이 (직접을 막고) | central 중계 | 평균 138 · 최대 213 | — | — |
+| 같은 와이파이 (직접을 막고) | 도쿄 DERP | 평균 88 · 최대 99 | — | — |
 
-정책 파일 `grants` 에 아래를 넣었다 — API(일회용 토큰, 사용 뒤 삭제)로 검증(`/acl/validate`) 후 ETag 를 맞춰 적용, 적용본이 의도본과 같음을 되읽어 확인. 전후 원본: [`tailnet-policy-before-20261118.hujson`](tailnet-policy-before-20261118.hujson) · [`after`](tailnet-policy-after-20261118.hujson). central 에서 `tailscale whois` 로 shade01·rim3 만 `tailscale.com/cap/relay` 를 가진 것 확인 (ku 없음). 기기는 Tailscale IP 로 고른다 — 태그를 달면
-central 의 소유·SSH 규칙이 바뀌므로 쓰지 않는다.
+- 부하는 Pi5 → rim3 Tailscale 위 TCP 를 실제 속도로 흘렸다 (받은 쪽 400·1000 KB/s 확인).
+- 중계가 나은 것은 1 MB/s 의 최대값(TCP 줄 서기)뿐. 캠은 시동 중 360p 10 fps 상한·지연 시 멈춤으로 바뀌어(같은 날)
+  비행 중 그런 부하가 거의 없다. 와이파이에서는 central 까지가 50~60 ms 라 도쿄보다 느렸다.
+- 11/17 의 1.8~5.7 초 지연은 이날 두 경로 모두 재현되지 않았다 — 그 시각 LTE 셀 상황 탓이 컸던 것으로 본다(추정).
 
-```json
-"grants": [
-  {
-    "src": ["100.113.82.108", "100.117.47.105"],
-    "dst": ["100.87.138.109"],
-    "app": { "tailscale.com/cap/relay": [] }
-  }
-]
-```
+## 되돌린 것
 
-- `src` 는 이 중계를 쓸 수 있는 기기. `*` 로 두지 마라 — 모든 기기가 central 로 몰린다.
-- 기기 단위로만 고를 수 있다 (앱·포트 단위 없음). Pi5 의 다른 상대(웹 중계 등)도 이 중계를 쓸 수 있다.
+central `tailscale set --relay-server-port=""` · cron 삭제 · 공유기 UPnP UDP 40000 매핑 삭제(조회로 없음 확인) ·
+central `~/shade-relay` 삭제 · Tailscale 정책의 relay grant 삭제(원래 정책으로 복원, 되읽어 일치 확인).
 
-## 확인
-
-```bash
-tailscale status | grep shade01        # "active; peer-relay 124.56.147.40:40000:vni:…" 이면 쓰는 중
-tailscale ping shade01                 # 왕복
-```
-
-Pi5 가 LTE 로 붙어 있어야 의미가 있다 (와이파이면 직접 연결될 수 있다).
-
-## 되돌리기
-
-```bash
-ssh central@central 'sudo tailscale set --relay-server-port=""; crontab -l | grep -v shade-relay | crontab -'
-```
-
-정책의 grant 도 지운다. UPnP 매핑은 공유기 관리 화면에서 `shade01-tailscale-peer-relay` 를 지운다.
+다시 할 때: Tailscale KB 1591 (peer relays) · 관리 콘솔 grant `tailscale.com/cap/relay` (src 기기 → dst 중계) ·
+중계 기기의 UDP 포트를 밖에서 열어야 한다.
