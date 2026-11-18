@@ -3,6 +3,7 @@
 
     python3 upnp_map.py 40000 192.168.201.200 add   # 연다 (기한 없음)
     python3 upnp_map.py 40000 192.168.201.200 get   # 확인
+    python3 upnp_map.py 40000 192.168.201.200 delete   # 지운다
 
 표준 라이브러리만. 공유기를 껐다 켜면 UPnP 매핑이 사라질 수 있어 central cron 이 30분마다 다시 연다.
 """
@@ -31,7 +32,7 @@ if ACTION=='add':
     act='AddPortMapping'
 else:
     body='<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>'%PORT
-    act='GetSpecificPortMappingEntry'
+    act='DeletePortMapping' if ACTION=='delete' else 'GetSpecificPortMappingEntry'
 env=('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
      '<s:Body><u:%s xmlns:u="%s">%s</u:%s></s:Body></s:Envelope>')%(act,svc,body,act)
 req=urllib.request.Request(url,data=env.encode(),headers={'Content-Type':'text/xml; charset="utf-8"','SOAPAction':'"%s#%s"'%(svc,act)})
