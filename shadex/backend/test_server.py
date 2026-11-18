@@ -1132,3 +1132,14 @@ def test_static_snapshot_ignores_later_disk_changes(tmp_path):
         assert get(base + '/new.js')[0] == 200                     # 처음 보는 파일은 디스크에서
     finally:
         srv.shutdown()
+
+
+def test_pi_battery_from_voltage(tmp_path):
+    """UPS 잔량은 전압(마지막 30초 평균)으로 — 4.20 V = 100%, 3.50 V = 0% (2026-11-18)."""
+    assert S.ups_pct(4.21) == 100 and S.ups_pct(3.50) == 0 and S.ups_pct(3.85) == 50 and S.ups_pct(3.2) == 0
+    f = tmp_path / '2026-11-18.csv'
+    rows = ['time,volt,pct,ext,state,cpu_c,cpu_pct,ram_pct,ext5v']
+    rows += ['12:00:%02d,%.3f,93.0,1,chg,50,10,30,5.0' % (i, 4.20 if i % 2 else 4.10) for i in range(40)]
+    f.write_text('\n'.join(rows) + '\n')
+    b = S.pi_battery(tmp_path)
+    assert b['pct'] == S.ups_pct(4.15) and b['chg'] is True and b['volt'] == 4.15      # 칩의 93% 가 아니라 전압으로

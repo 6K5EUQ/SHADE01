@@ -381,67 +381,31 @@ class LteProbe:
 UPS_LOG = os.environ.get('SHADEX_UPS_LOG', '/var/log/shade-ups')
 
 
+# Pi5 UPS 잔량은 전압으로 계산한다 (2026-11-18). UPS 칩(MAX17040 계열) 추정은 만충 4.21 V 를 92~95% 로 읽어
+# 늘 덜 찬 것처럼 보였다(리눅스 드라이버도 95 를 「가득」으로 본다). 0% 는 3.50 V — 11/17 에 이 전압에서 저전압이 나며
+# LTE 동글이 빠졌다(그때 칩은 1.6%). 부하에 따라 전압이 출렁이므로 마지막 30초 평균을 쓴다.
+UPS_V_FULL, UPS_V_EMPTY, UPS_AVG_N = 4.20, 3.50, 30
+
+
+def ups_pct(volt):
+    return max(0, min(100, round((volt - UPS_V_EMPTY) / (UPS_V_FULL - UPS_V_EMPTY) * 100)))
+
+
 def pi_battery(d=UPS_LOG, fresh=10.0):
-    """Pi5 UPS {'pct', 'chg'} — pi/ups-log.py 가 1초마다 쓰는 오늘 CSV 의 마지막 줄. 없거나 낡으면 None."""
+    """Pi5 UPS {'pct', 'chg', 'volt'} — pi/ups-log.py 가 1초마다 쓰는 오늘 CSV 의 마지막 30줄 전압 평균. 없거나 낡으면 None."""
     try:
         f = max(Path(d).glob('*.csv'), key=lambda x: x.stat().st_mtime)
         if time.time() - f.stat().st_mtime > fresh:
             return None
         with open(f, 'rb') as fh:
-            fh.seek(max(0, f.stat().st_size - 512))
-            row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
-        return {'pct': round(float(row[2])), 'chg': row[4] == 'chg'}
+            fh.seek(max(0, f.stat().st_size - 120 * UPS_AVG_N))
+            lines = fh.read().decode(errors='replace').strip().splitlines()[1:]
+        rows = [ln.split(',') for ln in lines[-UPS_AVG_N:]]
+        volts = [float(r[1]) for r in rows if len(r) > 4 and r[1]]
+        v = sum(volts) / len(volts)
+        return {'pct': ups_pct(v), 'chg': rows[-1][4] == 'chg', 'volt': round(v, 2)}
     except Exception:
         return None
-
-
-def pi_health(ups_dir=UPS_LOG, run=subprocess.run, sysfs='/sys'):
-    """기체 Pi5 상태 — 비행 전 점검(preflight 「기체 Pi5」)이 /api/lte 로 읽는다 (2026-11-18).
-
-    dongle_usb: LTE 동글(ZTE 19d2)이 USB 에 붙어 있나 — 11/17 17:17 저전압에 빠지고 안 돌아왔다
-    undervolt_now / undervolt_boot: 지금 저전압인가 / 이번 부팅 저전압 횟수 (커널 로그, adm 그룹)
-    ups_ext: UPS 에 외부 전원이 들어오나 (ups-log CSV 의 ext) — 0 이면 UPS 배터리로만 돈다
-    bridge_port: 브리지가 지금 FC 를 잡은 포트 (마지막 「serial opened」) — UART 가 메인
-    fc_usb_unplug: 이 Pi5 에서 FC USB 가 빠진 시각들 (fcport.fc_usb_unplugs)"""
-    out = {'dongle_usb': None, 'undervolt_now': None, 'undervolt_boot': None, 'ups_ext': None,
-           'bridge_port': None, 'fc_usb_unplug': []}
-    try:
-        out['dongle_usb'] = any(Path(v).read_text().strip() == '19d2'
-                                for v in Path(sysfs, 'bus/usb/devices').glob('*/idVendor'))
-    except Exception:
-        pass
-    try:
-        for h in Path(sysfs, 'class/hwmon').glob('hwmon*'):
-            if (h / 'name').read_text().strip() == 'rpi_volt':
-                out['undervolt_now'] = (h / 'in0_lcrit_alarm').read_text().strip() == '1'
-    except Exception:
-        pass
-    try:
-        k = run(['journalctl', '-k', '-b', '-o', 'short-unix', '--no-pager'],
-                capture_output=True, text=True, timeout=5).stdout.splitlines()
-        out['undervolt_boot'] = sum('Undervoltage detected' in ln for ln in k)
-        sys.path.insert(1, str(ROOT / 'tools' / 'fc'))
-        import fcport
-        out['fc_usb_unplug'] = fcport.fc_usb_unplugs(k)
-    except Exception:
-        pass
-    try:
-        b = run(['journalctl', '-u', 'shade-bridge', '-b', '-o', 'cat', '--no-pager', '-n', '400'],
-                capture_output=True, text=True, timeout=5).stdout.splitlines()
-        opened = [ln.split('serial opened:', 1)[1].strip() for ln in b if 'serial opened:' in ln]
-        out['bridge_port'] = opened[-1].split(' @')[0] if opened else None
-    except Exception:
-        pass
-    try:
-        f = max(Path(ups_dir).glob('*.csv'), key=lambda x: x.stat().st_mtime)
-        if time.time() - f.stat().st_mtime <= 10:
-            with open(f, 'rb') as fh:
-                fh.seek(max(0, f.stat().st_size - 512))
-                row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
-            out['ups_ext'] = row[3] == '1'
-    except Exception:
-        pass
-    return out
 
 
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
