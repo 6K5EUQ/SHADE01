@@ -75,7 +75,18 @@ LIVE_LEVELS = [(LIVE_W, LIVE_H, LIVE_Q, LIVE_EVERY),   # 15 fps
 ADAPT_S = 3.0           # 이 간격마다 보낸 장수 / 만든 장수를 본다
 ADAPT_DOWN = 0.7        # 이보다 적게 보냈으면 한 단계 내린다
 ADAPT_UP = 0.98         # 이 이상을 ADAPT_UP_N 번 연속이면 한 단계 올린다
-ADAPT_UP_N = 3
+ADAPT_UP_N = 10         # 30초 연속 좋아야 한 단계 올린다 (2026-11-18, 3 → 10 — 9초마다 720p 로 되올라 LTE 를 다시 막았다)
+# 🔴 텔레메트리 우선 (2026-11-18) — 캠과 텔레메트리는 같은 LTE·Tailscale 중계(TCP) 한 줄에 줄을 선다. 11/17 비행에서
+#    캠 720p(380~455 KB/s) 구간마다 rim3 왕복이 1.8~5.7초로 튀었다. 장수 비율만으로는 못 느낀다(TCP 가 줄 세워 다 보낸다).
+#    그래서 net-log 가 1초마다 재는 rim3 왕복(ms)을 같이 본다.
+RTT_DOWN_MS = 400       # 이보다 느리면 바로 한 단계 내린다
+RTT_PAUSE_MS = 1000     # 이보다 느리거나 손실이면 송출을 쉰다(가장 낮은 단계, PAUSE_KEEPALIVE_S 마다 한 장만)
+RTT_UP_MS = 250         # 이보다 빨라야 올릴 수 있다
+RTT_FRESH_S = 3.0       # net-log 마지막 줄이 이보다 오래됐으면 지연을 모른다고 본다
+ARMED_TOP = 1           # 시동 중 가장 높은 단계 — 720p 금지, 640×360 10fps 까지
+PAUSE_KEEPALIVE_S = 5.0 # 쉬는 동안에도 이 간격으로 한 장 — 앱이 연결 끊김으로 보지 않게 (시청 종료 10초보다 짧게)
+NET_LOG_DIR = os.path.expanduser(os.environ.get('NET_LOG_DIR', '~/shade-net'))
+LOST = 'lost'
 LIVE_SNDBUF = 64 * 1024  # 보내기 버퍼를 작게 — 망이 밀리면 바로 느끼게 (커지면 지연만 쌓인다)
 
 
@@ -86,6 +97,35 @@ def live_argv(level):
 
 
 LIVE_ARGV = live_argv(0)
+
+
+def link_rtt(now=None, d=NET_LOG_DIR):
+    """net-log 의 마지막 rim3 왕복(ms). 손실이면 LOST, 기록이 없거나 낡았으면 None (모른다)."""
+    try:
+        f = os.path.join(d, dt.datetime.now(KST).strftime('%Y-%m-%d') + '.csv')
+        if (now or time.time()) - os.stat(f).st_mtime > RTT_FRESH_S:
+            return None
+        with open(f, 'rb') as fh:
+            fh.seek(max(0, os.fstat(fh.fileno()).st_size - 512))
+            row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
+        v = row[8]                         # time,armed,rsrp,rssi,bars,net,cell,ppp,rim3_ms,…
+        return LOST if v == 'x' else (float(v) if v else None)
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def decide(level, sent, made, good, rtt=None, armed=False):
+    """(새 단계, 연속 좋음, 쉬나). 지연(rtt)이 장수 비율보다 앞선다 — 텔레메트리를 지키는 게 먼저다."""
+    last = len(LIVE_LEVELS) - 1
+    top = ARMED_TOP if armed else 0
+    if rtt == LOST or (rtt is not None and rtt > RTT_PAUSE_MS):
+        return last, 0, True
+    if rtt is not None and rtt > RTT_DOWN_MS:
+        return max(min(level + 1, last), top), 0, False
+    lv, g = adapt(level, sent, made, good)
+    if lv < level and not (rtt is not None and rtt < RTT_UP_MS):
+        lv, g = level, 0                   # 지연이 확실히 낮을 때만 올린다 (모르면 안 올린다)
+    return max(lv, top), g, False
 
 
 def adapt(level, sent, made, good):
@@ -389,6 +429,9 @@ class Cam:
             self.apply()
             seen = 0
             t0, made0, sent, good = time.monotonic(), self.made, 0, 0
+            paused, last_sent = False, 0.0
+            if self.want_rec:              # 시동 중에 보기 시작 — 처음부터 상한 아래로
+                self.set_level(max(self.level, ARMED_TOP))
             while True:
                 with self.lock:
                     self.cond.wait_for(lambda: self.jpg is not None and self.jpg[0] != seen, timeout=10)
@@ -396,11 +439,18 @@ class Cam:
                 if f is None or f[0] == seen:
                     return              # 10초 동안 한 장도 없다 — 끊어서 앱이 알게 한다
                 seen = f[0]
-                yield f[1]              # 망이 밀리면 여기서 쓰기가 늦어지고 그사이 만든 장은 건너뛴다
-                sent += 1
+                now = time.monotonic()
+                if not paused or now - last_sent >= PAUSE_KEEPALIVE_S:
+                    yield f[1]          # 망이 밀리면 여기서 쓰기가 늦어지고 그사이 만든 장은 건너뛴다
+                    sent += 1
+                    last_sent = time.monotonic()
                 now = time.monotonic()
                 if now - t0 >= ADAPT_S:
-                    lv, good = adapt(self.level, sent, self.made - made0, good)
+                    rtt = link_rtt()
+                    lv, good, pause = decide(self.level, sent, self.made - made0, good, rtt, self.want_rec)
+                    if pause != paused:
+                        log('live', 'pause' if pause else 'resume', 'rtt', rtt)
+                        paused = pause
                     self.set_level(lv)
                     t0, made0, sent = now, self.made, 0
         finally:

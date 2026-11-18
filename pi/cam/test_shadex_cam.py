@@ -371,3 +371,26 @@ def test_http_rec_hides_busy(recsrv):
     cam.finishing.add(f.name)
     assert json.loads(_http(base + '/recs')[1]) == []
     assert _http(base + '/rec/' + f.name)[0] == 404
+
+
+def test_decide_telemetry_first():
+    """LTE 지연이 장수 비율보다 앞선다 — 11/17 처럼 TCP 가 줄 세워 「다 보냄」으로 보여도 지연이 크면 내린다."""
+    last = len(C.LIVE_LEVELS) - 1
+    assert C.decide(0, 10, 10, 0, rtt=500) == (1, 0, False)          # 다 보냈어도 느리면 내린다
+    assert C.decide(0, 10, 10, 0, rtt=1500) == (last, 0, True)        # 아주 느리면 쉰다
+    assert C.decide(2, 10, 10, 0, rtt=C.LOST) == (last, 0, True)      # 손실도
+    assert C.decide(0, 10, 10, 0, rtt=100, armed=True)[0] == C.ARMED_TOP   # 시동 중엔 720p 금지
+    lv, g = 1, C.ADAPT_UP_N - 1
+    assert C.decide(lv, 10, 10, g, rtt=300)[0] == 1                   # 지연이 애매하면 안 올린다
+    assert C.decide(lv, 10, 10, g, rtt=None)[0] == 1                  # 모르면 안 올린다
+    assert C.decide(lv, 10, 10, g, rtt=150)[:2] == (0, 0)             # 30초 좋고 지연도 낮으면 올린다
+
+
+def test_link_rtt_reads_net_log(tmp_path):
+    import datetime as dt, time as tm
+    f = tmp_path / (dt.datetime.now(C.KST).strftime('%Y-%m-%d') + '.csv')
+    f.write_text('time,armed,rsrp,rssi,bars,net,cell,ppp,rim3_ms,lab_ms\n12:00:00,1,-66,-66,5,LTE,1,ok,163.0,120\n')
+    assert C.link_rtt(d=str(tmp_path)) == 163.0
+    f.write_text(f.read_text() + '12:00:01,1,-66,-66,5,LTE,1,ok,x,120\n')
+    assert C.link_rtt(d=str(tmp_path)) == C.LOST
+    assert C.link_rtt(now=tm.time() + 10, d=str(tmp_path)) is None   # 낡았다 — 모른다
