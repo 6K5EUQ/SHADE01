@@ -41,7 +41,7 @@ EXPECT = {
     'RC_MAP_TRANS_SW': (8, 'blk', 'SD(CH8) 천이 — CH7 은 SC(모드 래치), 7 이면 SC 로 천이가 걸린다 (2026-11-16 실기 확인)'),
     'VT_ELEV_MC_LOCK': (1, 'blk', 'MC 구간에서 제어면이 안 잠기면 천이 자세가 섞인다'),
     # 🛩 고정익 (2026-11-16 열림, FC_CHANGELOG 같은 날 절). 실속은 제조사 10 m/s, 순항 18~21 m/s.
-    'VT_ARSP_TRANS':   (15, 'warn', '천이 완료 대기속도 — 최소속도 13 위 (2026-11-16)'),
+    'VT_ARSP_TRANS':   (17, 'warn', '천이 완료 대기속도 — 최소속도 15 + 2 (2026-11-18, 쿼드 중 피토 잡음 여유)'),
     'FW_AIRSPD_STALL': (10, 'warn', '제조사 실속 10 m/s'),
     'FW_AIRSPD_MIN':   (15, 'warn', '실속 × 1.5 — 첫 고정익 편 여유 (2026-11-16, 원래 13)'),
     'FW_AIRSPD_TRIM':  (20, 'warn', '제조사 순항 20 (ArduPlane 4.6.3 Striver2100_VTOL, 2026-11-16)'),

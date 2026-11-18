@@ -95,7 +95,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 
 | 항목 | 상태 |
 |---|---|
-| 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(CH8, `RC_MAP_TRANS_SW=8`) · 미션 `84`/`85`. `VT_ARSP_TRANS=15`, `VT_ELEV_MC_LOCK=1` |
+| 천이 | 🛩 **열림** (2026-11-16) — SD 스위치(CH8, `RC_MAP_TRANS_SW=8`) · 미션 `84`/`85`. `VT_ARSP_TRANS=17` (2026-11-18, 최소속도 15 + 2), `VT_ELEV_MC_LOCK=1`. **SD 올림 = 쿼드(평소), 내림 = 천이** |
 | 피토 고장 시 | `ASPD_FALLBACK=1` (2026-11-16) — GPS 대지속도 − 바람 추정으로 대기속도를 대신한다 |
 | 고정익 속도 | 실속 10 / 최소 **15** (첫 고정익 편 여유 — 실측 뒤 13 으로 되돌릴지 판단) / 순항 20 / 최대 25 m/s (`FW_AIRSPD_*`, 제조사 ArduPlane 4.6.3 Striver2100_VTOL) |
 | 고정익 한계 | 롤 27° · 피치 +20/−25° (수동도 같음) · 선회 반경 120 m · 상승 2 m/s · 순항 스로틀 0.45 (실측 전) — 제조사 값 (2026-11-16) |
@@ -108,10 +108,11 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | 기수 | `WV_EN=0` (2026-10-18), `MPC_YAW_MODE=4` — 웨이포인트로 기수를 먼저 돌리고 이동. 바람 센 날 비행 안 함 |
 | 수평 가속 | `MPC_ACC_HOR=2.0` · `MPC_JERK_AUTO=2.0` (2026-09-15, RTL 출발 경사 완화) |
 | 쿼드 순항 | `MPC_XY_CRUISE=8` (2026-11-16, 상한 `MPC_XY_VEL_MAX=8`) — 미션 기본 속도·RTL·퀵슈트 뒤 귀환 |
+| GPS 안테나 위치 | FC 기준 뒤 19 cm · 위 3 cm (`EKF2_GPS_POS_X=-0.19`, `_Z=-0.03`, 2026-11-18 실측) |
 | 나침반 보상 | `CAL_MAG_COMP_TYP=2` · `CAL_MAG0_ZCOMP=2.3` (2026-10-13) |
 | 에어스피드 | 영점 `SENS_DPRES_OFF=22.41` (11/9 보정, 11월 기온에 맞음) — 센서 온도 1 °C 당 약 −2.5 Pa 움직여 **고정익 비행 당일 재보정**. 배율 `ASPD_SCALE_1=1.0` 미학습 |
 | prearm | `COM_PREARM_MODE=2` (2026-11-16) — 전원이 켜져 있으면 조종면이 움직인다. 손 조심 |
-| failsafe | RC 상실 → RTL (`NAV_RCL_ACT=2`, `COM_RCL_EXCEPT=0`, `COM_RC_LOSS_T=1`) · 데이터링크 → RTL (`NAV_DLL_ACT=2`) · 저전압 → RTL |
+| failsafe | RC 상실 → RTL (`NAV_RCL_ACT=2`, `COM_RCL_EXCEPT=0`, `COM_RC_LOSS_T=1`) · 데이터링크 → RTL (`NAV_DLL_ACT=2`) · 배터리 30% 경고 · **20% RTL** · 5% 그 자리 착륙 (`COM_LOW_BAT_ACT=3`, 2026-11-18). % 는 PM08 전압을 3.5~4.2 V 직선으로 — 충전기(HOTA) % 와 맞춤 |
 | RTL | `RTL_TYPE=0` 홈 직선 (2026-11-16, 이전 1 — 미션 착륙점으로 갔다) · `RTL_RETURN_ALT=50` · `RTL_DESCEND_ALT=50` — 고정익은 홈 위 50 m 에서 역천이 후 쿼드로 수직 강하 (약 40 초) |
 | 지오펜스 | 꺼짐 — 의도한 것 (`GF_ACTION=0`). 거리 관리는 조종자 몫 |
 | 텔레메트리 | `MAV_0_RATE=1400`, `MAV_0_FORWARD=0`, 실측 936 B/s |

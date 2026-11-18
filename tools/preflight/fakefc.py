@@ -33,7 +33,7 @@ BASE_PARAMS = {
     'NAV_RCL_ACT': (2, 6), 'NAV_DLL_ACT': (2, 6),
     'RTL_RETURN_ALT': (50.0, 9), 'RTL_DESCEND_ALT': (50.0, 9),
     # 2026-11-16 고정익 준비 값
-    'VT_ARSP_TRANS': (15.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (15.0, 9),
+    'VT_ARSP_TRANS': (17.0, 9), 'FW_AIRSPD_STALL': (10.0, 9), 'FW_AIRSPD_MIN': (15.0, 9),
     'FW_AIRSPD_TRIM': (20.0, 9), 'FW_AIRSPD_MAX': (25.0, 9), 'VT_FW_MIN_ALT': (15.0, 9),
     'ASPD_FALLBACK': (1, 6), 'VT_FW_QC_P': (50, 6), 'VT_FW_QC_R': (70, 6), 'VT_QC_ALT_LOSS': (15.0, 9),
     'GF_ACTION': (0, 6), 'GF_MAX_HOR_DIST': (0.0, 9), 'GF_MAX_VER_DIST': (0.0, 9),
