@@ -408,6 +408,65 @@ def pi_battery(d=UPS_LOG, fresh=10.0):
         return None
 
 
+PI_TRACKER = 'http://127.0.0.1:4400'
+
+
+def pi_health(ups_dir=UPS_LOG, run=subprocess.run, sysfs='/sys'):
+    """기체 Pi5 상태 — 비행 전 점검(preflight 「기체 Pi5」)이 /api/lte 로 읽는다 (2026-11-18).
+
+    dongle_usb: LTE 동글(ZTE 19d2)이 USB 에 붙어 있나 — 11/17 17:17 저전압에 빠지고 안 돌아왔다
+    undervolt_now / undervolt_boot: 지금 저전압인가 / 이번 부팅 저전압 횟수 (커널 로그, adm 그룹)
+    ups_ext: UPS 에 외부 전원이 들어오나 (ups-log CSV 의 ext) — 0 이면 UPS 배터리로만 돈다
+    bridge_port: 브리지가 지금 FC 를 잡은 포트 (마지막 「serial opened」) — UART 가 메인
+    fc_usb_unplug: 이 Pi5 에서 FC USB 가 빠진 시각들 (fcport.fc_usb_unplugs)"""
+    out = {'dongle_usb': None, 'undervolt_now': None, 'undervolt_boot': None, 'ups_ext': None,
+           'bridge_port': None, 'fc_usb_unplug': [], 'fc_live': None}
+    # 🔴 FC 데이터가 실제로 들어오나 — 브리지가 포트를 열었어도 선이 빠지면 0바이트다 (2026-11-18 실측: FC 는 24 KB/s
+    #    보내는데 Pi5 UART 수신 1바이트). Pi5 트래커의 live 로 본다.
+    try:
+        with urllib.request.urlopen(PI_TRACKER + '/api/state?track=0', timeout=2) as r:
+            out['fc_live'] = bool(json.loads(r.read()).get('live'))
+    except Exception:
+        pass
+    try:
+        out['dongle_usb'] = any(Path(v).read_text().strip() == '19d2'
+                                for v in Path(sysfs, 'bus/usb/devices').glob('*/idVendor'))
+    except Exception:
+        pass
+    try:
+        for h in Path(sysfs, 'class/hwmon').glob('hwmon*'):
+            if (h / 'name').read_text().strip() == 'rpi_volt':
+                out['undervolt_now'] = (h / 'in0_lcrit_alarm').read_text().strip() == '1'
+    except Exception:
+        pass
+    try:
+        k = run(['journalctl', '-k', '-b', '-o', 'short-unix', '--no-pager'],
+                capture_output=True, text=True, timeout=5).stdout.splitlines()
+        out['undervolt_boot'] = sum('Undervoltage detected' in ln for ln in k)
+        sys.path.insert(1, str(ROOT / 'tools' / 'fc'))
+        import fcport
+        out['fc_usb_unplug'] = fcport.fc_usb_unplugs(k)
+    except Exception:
+        pass
+    try:
+        b = run(['journalctl', '-u', 'shade-bridge', '-b', '-o', 'cat', '--no-pager', '-n', '400'],
+                capture_output=True, text=True, timeout=5).stdout.splitlines()
+        opened = [ln.split('serial opened:', 1)[1].strip() for ln in b if 'serial opened:' in ln]
+        out['bridge_port'] = opened[-1].split(' @')[0] if opened else None
+    except Exception:
+        pass
+    try:
+        f = max(Path(ups_dir).glob('*.csv'), key=lambda x: x.stat().st_mtime)
+        if time.time() - f.stat().st_mtime <= 10:
+            with open(f, 'rb') as fh:
+                fh.seek(max(0, f.stat().st_size - 512))
+                row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
+            out['ups_ext'] = row[3] == '1'
+    except Exception:
+        pass
+    return out
+
+
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
 _dongle = {'at': 0.0, 'v': {'rsrp': None}, 'busy': False, 'op': None}
 

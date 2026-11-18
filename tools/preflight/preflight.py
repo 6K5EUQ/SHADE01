@@ -1398,7 +1398,10 @@ def check_site(r, params, tel, today=None):
     elif pi.get('ups_ext'):
         r.add('ok', 'UPS 외부 전원', '있음')
     port = pi.get('bridge_port')
-    if port and 'ttyAMA' in port:
+    if pi.get('fc_live') is False:
+        r.add('warn', 'FC 연결', 'Pi5 에 FC 데이터 없음',
+              'Pi5 가 FC 를 못 받는다 — GPS2 ↔ Pi5 UART 선(커넥터·RX 핀·GND)을 본다. LTE 로 기체를 못 보고 ELRS 만 남는다')
+    elif port and 'ttyAMA' in port:
         r.add('ok', 'FC 연결', 'UART')
     elif port:
         r.add('warn', 'FC 연결', 'USB 예비', 'UART(GPS2) 가 끊겨 USB 로 돈다 — 비행 중엔 USB 가 없다')

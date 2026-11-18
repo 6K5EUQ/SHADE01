@@ -1143,3 +1143,12 @@ def test_pi_battery_from_voltage(tmp_path):
     f.write_text('\n'.join(rows) + '\n')
     b = S.pi_battery(tmp_path)
     assert b['pct'] == S.ups_pct(4.15) and b['chg'] is True and b['volt'] == 4.15      # 칩의 93% 가 아니라 전압으로
+
+
+def test_lte_health_endpoint(env, monkeypatch):
+    """/api/lte?health=1 — 점검 도구가 읽는 Pi5 상태. 함수가 빠지면 500 이 난다 (2026-11-18 회귀)."""
+    monkeypatch.setattr(S, 'pi_health', lambda: {'dongle_usb': True})
+    monkeypatch.setattr(S, 'dongle_status', lambda: {'rsrp': -70})
+    code, body = get(env.base + '/api/lte?health=1')[:2]
+    assert code == 200 and json.loads(body)['health'] == {'dongle_usb': True}
+    assert S.pi_health.__name__ == '<lambda>' and callable(S.pi_battery)
