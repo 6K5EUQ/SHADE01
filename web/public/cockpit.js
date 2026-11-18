@@ -3222,7 +3222,7 @@ function appRender() {
     : LINK.active && LINK.links && APP_ST.seenK.LTE && !up('LTE') ? 'LTE LOST' : '';
   const rtl = lost && lost !== 'LTE LOST';
   if (!rtl && !$('rtlBtn').hidden) rtlReset();
-  $('rtlBtn').hidden = !rtl;
+  $('rtlBtn').hidden = !rtl || REMOTE;   // 🔴 RTL 은 rim3 앱만 — 원격(ku·gram·sw)은 뷰어
   txt('lostT', lost);
   $('lost').hidden = !lost;
   camShow();

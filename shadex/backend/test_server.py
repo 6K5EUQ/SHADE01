@@ -426,7 +426,7 @@ def test_rim3_peer_entry_refuses_fc_writes(env):
         for path in ('/api/mission', '/api/mission/params', '/api/pitot', '/api/link?pin=USB'):
             code, body = _get(pb + path, h)[:2]
             assert code == 403 and json.loads(body)['error'] == 'rim3 앱에서만', path
-        for path in ('/api/mission/upload', '/api/mission/params', '/api/pitot', '/api/linkctl'):
+        for path in ('/api/mission/upload', '/api/mission/params', '/api/pitot', '/api/linkctl', '/api/rtl'):
             code, body = post(pb + path, b'{"items":[], "mode":"USB"}')
             assert code == 403 and json.loads(body)['error'] == 'rim3 앱에서만', path
         assert _get(pb + '/api/hb', h)[0] == 200                                    # 보기는 그대로
@@ -484,8 +484,9 @@ def test_remote_role_forwards_to_master(env, tmp_path):
         assert code == 200 and json.loads(body)['on'] is True and env.state['on']  # 쓰기도 rim3 에서 실행
         sent = []
         env.ctx.rtl_send = sent.append
-        env.ctx.fc_control = False                                                  # 원격 앱의 master 는 Pi5 (링크 서비스 없음)
-        assert post(rb + '/api/rtl')[0] == 200                                     # RTL 은 master 가 보낸다
+        env.ctx.fc_control = False                                                  # 원격 앱의 master 는 Pi5
+        code, body = post(rb + '/api/rtl')
+        assert code == 403 and json.loads(body)['error'] == 'rim3 앱에서만' and sent == []   # 🔴 RTL 은 rim3 앱만
         rows = json.loads(get(rb + '/api/logs')[1])
         assert rows[0]['title'].startswith('log_98 · 2026-08-25 18:11')            # 로그 목록은 웹에서
         assert post(rb + '/api/share', b'{"on": true}', headers={'Content-Type': 'application/json'})[0] == 403  # 이 PC 의 CSRF 막기는 그대로

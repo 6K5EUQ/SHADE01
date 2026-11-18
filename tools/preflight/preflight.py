@@ -30,9 +30,12 @@ import argparse
 import json
 import math
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 
 # ── 이 기체의 기대값. 바꿀 때는 FC_CHANGELOG.md 근거를 같이 남겨라. ──────────
 #
@@ -362,6 +365,8 @@ def gather(m, secs, verbose, on_progress=None):
     for n in ALL_PARAMS:
         m.mav.param_request_read_send(tgt, tcomp, n.encode('ascii'), -1)
     m.mav.mission_request_list_send(tgt, tcomp, 0)
+    # 기체 Pi5 상태·USB 분리 이력은 FC 가 아니라 PC 들에 묻는다 — 기다리는 동안 뒤에서
+    threading.Thread(target=site_info, args=(tel,), daemon=True).start()
 
     t0 = time.time()
     t_end = t0 + secs
@@ -560,6 +565,7 @@ def _absorb(m, msg, t, tgt, tcomp, params, mission, tel, msgs):
         # FC 시계. 로그 시각이 여기서 나온다 — 어긋나면 로그를 맞춰 볼 수 없다.
         tel['fc_unix'] = msg.time_unix_usec / 1e6 if msg.time_unix_usec else None
         tel['fc_boot_s'] = msg.time_boot_ms / 1000.0
+        tel['fc_boot_at'] = time.time() - msg.time_boot_ms / 1000.0   # FC 가 켜진 시각 (이 PC 시계) — USB 분리 이력과 견준다
 
     elif t == 'MISSION_CURRENT':
         tel['mission_seq'] = msg.seq
@@ -1188,8 +1194,11 @@ GROUP_NEEDS = {
         # 값이 None 인 것도 판정거리다 ("전압 없음").
         'tel': ['sensors_present'],
     },
+    '기체 Pi5': {
+        'tel': ['pi'],
+    },
     '에어스피드': {
-        'params': ['SENS_DPRES_OFF', 'ASPD_SCALE_1', 'ASPD_FALLBACK'],
+        'params': ['SENS_DPRES_OFF', 'ASPD_SCALE_1', 'ASPD_FALLBACK', 'FW_AIRSPD_MIN'],
         'tel': ['airspeed'],
     },
     '센서': {
@@ -1246,6 +1255,7 @@ GROUP_LABEL = {
     'GPS·추정':       'GPS · 추정기',
     '전원':           '전원 · 배터리',
     '에어스피드':      '에어스피드 (피토)',
+    '기체 Pi5':       '기체 Pi5 · LTE',
     '센서':           'FC 센서',
     '기체 상태':       '기체 상태',
     '링크':           '링크 · 조종기',
@@ -1288,7 +1298,7 @@ def group_progress(name, params, mission, tel, elapsed, secs):
 
 # 묶음을 화면에 낼 순서. 여기 없는 이름은 뒤에 붙는다.
 # 🔴 순서는 **현장 점검 순서**다 — 먼저 막을 것(고정익·천이·failsafe)을 위로 둔다.
-GROUP_ORDER = ['고정익·천이', '에어스피드', 'failsafe', '회로차단기', '지오펜스', '미션',
+GROUP_ORDER = ['고정익·천이', '에어스피드', '기체 Pi5', 'failsafe', '회로차단기', '지오펜스', '미션',
                '항법·미션', 'ARM 조건', 'GPS·추정', '전원', '센서', '기체 상태',
                '기동 한계', '링크', '기록', '파라미터', 'FC 자신의 말']
 
@@ -1302,6 +1312,98 @@ GROUP_ORDER = ['고정익·천이', '에어스피드', 'failsafe', '회로차단
 GROUP_VERDICT = {'blk': 'NO GO', 'warn': 'NO GO', 'ok': 'GO', 'info': '참고'}
 
 
+PI_BACKEND = os.environ.get('PREFLIGHT_PI', 'http://100.113.82.108:4500')   # 기체 Pi5 백엔드 (Tailscale)
+CHANGELOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'FC_CHANGELOG.md')
+
+
+def site_info(tel):
+    """tel['pi'] = Pi5 상태 (못 받으면 {}), tel['usb_unplug'] = FC USB 가 빠진 시각들 (이 PC + Pi5)."""
+    unplug = list(fcport.local_fc_unplugs())
+    pi = {}
+    base = 'http://127.0.0.1:4500' if socket.gethostname() == 'shade01' else PI_BACKEND
+    try:
+        req = urllib.request.Request(base + '/api/lte?health=1', headers={'X-SHADEX': '1'})
+        with urllib.request.urlopen(req, timeout=4) as r:
+            pi = json.loads(r.read()).get('health') or {}
+    except Exception:
+        pi = {}
+    if socket.gethostname() != 'shade01':
+        unplug += pi.get('fc_usb_unplug') or []
+    tel['usb_unplug'] = unplug
+    tel['pi'] = pi
+
+
+def pitot_cal_date(path=CHANGELOG):
+    """FC_CHANGELOG 에서 마지막 피토 보정(SENS_DPRES_OFF 행) 날짜 'YYYY-MM-DD'. 없으면 None."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            for ln in fh:
+                if ln.startswith('| 20') and '`SENS_DPRES_OFF`' in ln and '→' in ln:
+                    return ln[2:12]
+    except OSError:
+        pass
+    return None
+
+
+def check_site(r, params, tel, today=None):
+    """FC 밖에서 보는 것 — 에어스피드 보정일·천이 여유, USB 분리 이력, 기체 Pi5 (2026-11-18)."""
+    import datetime
+    r.group = '에어스피드'
+    today = today or datetime.date.today().isoformat()
+    d = pitot_cal_date()
+    if d == today:
+        r.add('ok', '피토 보정', d)
+    else:
+        r.add('warn', '피토 보정', d or '기록 없음',
+              '오늘 보정하지 않았다 — 영점이 센서 온도로 움직인다. 고정익 비행이면 피토관을 덮고 SHADEX 피토 보정')
+    tr, mn = params.get('VT_ARSP_TRANS'), params.get('FW_AIRSPD_MIN')
+    if tr is not None and mn is not None:
+        if tr >= mn + 2 - 1e-3:
+            r.add('ok', '천이 속도 여유', '%.0f ≥ 최소 %.0f + 2' % (tr, mn))
+        else:
+            r.add('warn', '천이 속도 여유', '%.0f < 최소 %.0f + 2' % (tr, mn),
+                  '천이 완료 대기속도가 최소속도에 붙어 있다 — 쿼드 모터가 도는 천이 중엔 피토가 ±1.5 m/s 튄다')
+
+    r.group = '미션'
+    boot, unplug = tel.get('fc_boot_at'), tel.get('usb_unplug')
+    if boot is not None and unplug is not None:
+        late = [t for t in unplug if t > boot + 10]   # 부트로더 재열거(켜진 뒤 4초쯤)는 fcport 가 이미 뺀다 — 10초 여유
+        if late:
+            r.add('blk', 'USB 분리', '이번 부팅 중 %s 에 FC USB 가 빠졌다'
+                  % time.strftime('%H:%M:%S', time.localtime(max(late))),
+                  '부팅 후 USB 를 빼면 미션이 dataman timeout 으로 안 돈다 — 배터리로 재부팅한 뒤 미션 (OPERATIONS.md)')
+        else:
+            r.add('ok', 'USB 분리', '이번 부팅 중 없음')
+
+    r.group = '기체 Pi5'
+    pi = tel.get('pi')
+    if pi is None:
+        return
+    if not pi:
+        r.add('warn', 'Pi5', '응답 없음', 'Pi5 백엔드에 못 물었다 — LTE·Tailscale·Pi5 전원을 본다')
+        return
+    if pi.get('dongle_usb') is False:
+        r.add('warn', 'LTE 동글', '없음', 'USB 에서 빠졌다 (저전압 때 빠진 적 있다) — 다시 꽂거나 Pi5 재부팅. 비행은 ELRS 로만')
+    elif pi.get('dongle_usb'):
+        r.add('ok', 'LTE 동글', '연결')
+    if pi.get('undervolt_now'):
+        r.add('warn', 'Pi5 전압', '지금 저전압', 'UPS·전원선을 본다 — 저전압 때 동글이 빠졌다')
+    elif pi.get('undervolt_boot'):
+        r.add('warn', 'Pi5 전압', '이번 부팅 저전압 %d회' % pi['undervolt_boot'],
+              '저전압 때 LTE 동글이 빠졌다 (2026-11-17) — 동글 연결과 외부 전원을 본다')
+    elif pi.get('undervolt_boot') == 0:
+        r.add('ok', 'Pi5 전압', '저전압 없음')
+    if pi.get('ups_ext') is False:
+        r.add('warn', 'UPS 외부 전원', '없음', 'UPS 배터리로만 돈다 — 비행 중 꺼질 수 있다')
+    elif pi.get('ups_ext'):
+        r.add('ok', 'UPS 외부 전원', '있음')
+    port = pi.get('bridge_port')
+    if port and 'ttyAMA' in port:
+        r.add('ok', 'FC 연결', 'UART')
+    elif port:
+        r.add('warn', 'FC 연결', 'USB 예비', 'UART(GPS2) 가 끊겨 USB 로 돈다 — 비행 중엔 USB 가 없다')
+
+
 def judge(params, mission, tel, msgs, dropped=()):
     """지금까지 걷은 것으로 판정을 한 벌 만든다.
 
@@ -1312,6 +1414,7 @@ def judge(params, mission, tel, msgs, dropped=()):
     check_params(r, params)
     check_mission(r, mission)
     check_live(r, tel, msgs)
+    check_site(r, params, tel)
     if dropped:
         r.group = '링크'
         uniq = sorted(set(d.split(':')[0] for d in dropped))

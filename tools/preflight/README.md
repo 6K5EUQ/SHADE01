@@ -34,6 +34,14 @@ SHADEX 앱                                   콕핏 점검 탭
 | `preflight.py` | 🔴 **판정의 정본.** 임계값(`EXPECT`)·검사·묶음·진행률이 전부 여기 있다 |
 | `fakefc.py` | 기체 없이 판정 코드를 돌려 보는 가짜 FC |
 
+**FC 밖에서 묻는 것** (2026-11-18, `check_site`) — 기체 Pi5 백엔드 `/api/lte?health=1` 과 PC 커널 로그:
+
+| 묶음 | 항목 | 근거 |
+|---|---|---|
+| 에어스피드 | 피토 보정일 (FC_CHANGELOG 마지막 `SENS_DPRES_OFF` 행이 오늘이 아니면 확인) · 천이 여유 (`VT_ARSP_TRANS ≥ FW_AIRSPD_MIN + 2`) | 영점이 센서 온도로 움직인다 · 쿼드 중 피토 잡음 |
+| 기체 Pi5 | LTE 동글 USB · 저전압(지금·이번 부팅) · UPS 외부 전원 · 브리지가 UART 로 도는지 | 11/17 저전압에 동글이 빠지고 안 돌아왔다 |
+| 미션 | **USB 분리** — FC 가 켜진 뒤 이 PC·Pi5 에서 FC USB(앱 펌웨어, 부트로더 제외)가 빠졌으면 NO GO | 부팅 후 USB 분리 = dataman timeout |
+
 ## 스트림이 내는 줄
 
 | `t` | 뜻 |

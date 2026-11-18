@@ -391,6 +391,55 @@ def pi_battery(d=UPS_LOG, fresh=10.0):
         return None
 
 
+def pi_health(ups_dir=UPS_LOG, run=subprocess.run, sysfs='/sys'):
+    """기체 Pi5 상태 — 비행 전 점검(preflight 「기체 Pi5」)이 /api/lte 로 읽는다 (2026-11-18).
+
+    dongle_usb: LTE 동글(ZTE 19d2)이 USB 에 붙어 있나 — 11/17 17:17 저전압에 빠지고 안 돌아왔다
+    undervolt_now / undervolt_boot: 지금 저전압인가 / 이번 부팅 저전압 횟수 (커널 로그, adm 그룹)
+    ups_ext: UPS 에 외부 전원이 들어오나 (ups-log CSV 의 ext) — 0 이면 UPS 배터리로만 돈다
+    bridge_port: 브리지가 지금 FC 를 잡은 포트 (마지막 「serial opened」) — UART 가 메인
+    fc_usb_unplug: 이 Pi5 에서 FC USB 가 빠진 시각들 (fcport.fc_usb_unplugs)"""
+    out = {'dongle_usb': None, 'undervolt_now': None, 'undervolt_boot': None, 'ups_ext': None,
+           'bridge_port': None, 'fc_usb_unplug': []}
+    try:
+        out['dongle_usb'] = any(Path(v).read_text().strip() == '19d2'
+                                for v in Path(sysfs, 'bus/usb/devices').glob('*/idVendor'))
+    except Exception:
+        pass
+    try:
+        for h in Path(sysfs, 'class/hwmon').glob('hwmon*'):
+            if (h / 'name').read_text().strip() == 'rpi_volt':
+                out['undervolt_now'] = (h / 'in0_lcrit_alarm').read_text().strip() == '1'
+    except Exception:
+        pass
+    try:
+        k = run(['journalctl', '-k', '-b', '-o', 'short-unix', '--no-pager'],
+                capture_output=True, text=True, timeout=5).stdout.splitlines()
+        out['undervolt_boot'] = sum('Undervoltage detected' in ln for ln in k)
+        sys.path.insert(1, str(ROOT / 'tools' / 'fc'))
+        import fcport
+        out['fc_usb_unplug'] = fcport.fc_usb_unplugs(k)
+    except Exception:
+        pass
+    try:
+        b = run(['journalctl', '-u', 'shade-bridge', '-b', '-o', 'cat', '--no-pager', '-n', '400'],
+                capture_output=True, text=True, timeout=5).stdout.splitlines()
+        opened = [ln.split('serial opened:', 1)[1].strip() for ln in b if 'serial opened:' in ln]
+        out['bridge_port'] = opened[-1].split(' @')[0] if opened else None
+    except Exception:
+        pass
+    try:
+        f = max(Path(ups_dir).glob('*.csv'), key=lambda x: x.stat().st_mtime)
+        if time.time() - f.stat().st_mtime <= 10:
+            with open(f, 'rb') as fh:
+                fh.seek(max(0, f.stat().st_size - 512))
+                row = fh.read().decode(errors='replace').strip().splitlines()[-1].split(',')
+            out['ups_ext'] = row[3] == '1'
+    except Exception:
+        pass
+    return out
+
+
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
 _dongle = {'at': 0.0, 'v': {'rsrp': None}, 'busy': False, 'op': None}
 
@@ -1182,7 +1231,8 @@ def make_handler(ctx, peer=False):
             if p == '/api/links':
                 return self._links()
             if p == '/api/lte':
-                return self._send(200, dict(dongle_status(), fc_usb=fc_usb_present(), pi_bat=pi_battery()))
+                return self._send(200, dict(dongle_status(), fc_usb=fc_usb_present(), pi_bat=pi_battery(),
+                                            health=pi_health() if 'health' in u.query else None))
             if p == '/api/push':
                 return self._send(200, {'pending': ctx.mission.push.pending})
             if p in PROXY_EXACT or p.startswith(PROXY_PREFIX):
@@ -1204,7 +1254,7 @@ def make_handler(ctx, peer=False):
             if u.path in FC_ROUTES and not ctx.fc_control:
                 self._body()
                 return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
-            if peer and ctx.fc_control and (u.path in FC_ROUTES or u.path == '/api/linkctl'):
+            if peer and ctx.fc_control and (u.path in FC_ROUTES or u.path in ('/api/linkctl', '/api/rtl')):
                 self._body()
                 return self._send(403, {'ok': False, 'error': 'rim3 앱에서만'})   # 🔴 rim3 의 Tailscale 입구 — FC 쓰기·링크 선택은 rim3 창만
             if u.path == '/api/logs/sync':
@@ -1263,13 +1313,14 @@ def make_handler(ctx, peer=False):
                 return self._linkctl(json.dumps({'mode': d['mode']}).encode())
             if u.path == '/api/rtl':
                 self._body()
+                # 🔴 RTL 은 rim3 앱만 (2026-11-18) — Pi5 백엔드(fc_control 꺼짐)는 ku·gram·sw 뷰어의 입구다
+                if not ctx.fc_control:
+                    return self._send(403, {'ok': False, 'error': 'rim3 앱에서만'})
                 if ctx.rtl_send is None:
                     return self._send(503, {'ok': False, 'error': 'no link'})
-                via = None
-                if ctx.fc_control:         # rim3 — 링크 서비스를 거친다. 보내기 전에 그 상태를 본다
-                    code, err, via = rtl_gate(self._linkctl_state())
-                    if code:
-                        return self._send(code, {'ok': False, 'error': err})
+                code, err, via = rtl_gate(self._linkctl_state())   # 링크 서비스를 거친다. 보내기 전에 그 상태를 본다
+                if code:
+                    return self._send(code, {'ok': False, 'error': err})
                 threading.Thread(target=rtl_burst, args=(ctx.rtl_send, RTL_REPEAT, RTL_GAP), daemon=True).start()
                 # 보낸 뒤 FC 가 RTL 로 바뀌었는지 — 하행이 끊겼으면 확인할 길이 없다(confirmed False)
                 return self._send(200, {'ok': True, 'via': via, 'confirmed': self._wait_rtl(RTL_CONFIRM_S)})

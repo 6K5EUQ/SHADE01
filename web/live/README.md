@@ -273,6 +273,6 @@ systemctl --user is-active shade-live shade-bridge shadex-link
 |---|---|
 | `127.0.0.1:14550` | `shade-bridge` |
 | `127.0.0.1:14551` · `14552` · `14553` | 트래커 (USB · ELRS · LTE) |
-| `127.0.0.1:14561` · `127.0.0.1:14571` | `shadex-link` 상행 |
+| `127.0.0.1:14561` | `shadex-link` 상행 (QGC 용 14571 은 기본 꺼짐) |
 | `10.0.0.x:14550` | `shadex-link` 의 백팩 소켓 |
 | `0.0.0.0:14550` | 🔴 와일드카드 — 백팩 포트까지 먹는다. 브리지 `MAV_BIND` 확인 |

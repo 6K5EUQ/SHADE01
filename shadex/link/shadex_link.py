@@ -5,7 +5,7 @@
 
     USB  브리지 127.0.0.1:14550 ──┐                ┌─► 트래커 127.0.0.1:14552 (ELRS 만 — USB 는 브리지가 14551 로 직접 준다)
     ELRS 백팩 10.0.0.1 (AP 붙을 때) ───┼─ shadex-link ──┼─► SHADEX 127.0.0.1:14560 ◄─ 상행 127.0.0.1:14561
-    LTE  기체 Pi5 브리지 (Tailscale) ───┘                └─► QGC    127.0.0.1:14570 ◄─ 상행 127.0.0.1:14571
+    LTE  기체 Pi5 브리지 (Tailscale) ───┘                └─► QGC    127.0.0.1:14570 ◄─ 상행 127.0.0.1:14571 (기본 꺼짐, 2026-11-18)
          LTE 하행은 트래커 127.0.0.1:14553 으로 따로 넘긴다 (트래커가 경로를 가른다)
 
 🔴 이 서비스는 GCS 하트비트를 스스로 보내지 않는다. GCS 하트비트는 SHADEX 앱만 보낸다
@@ -628,8 +628,10 @@ def main(argv=None):
                     help='LTE 하행을 넘길 트래커 자리')
     ap.add_argument('--app', default=env('SHADEX_LINK_APP', '127.0.0.1:14560'))
     ap.add_argument('--app-in', default=env('SHADEX_LINK_APP_IN', '127.0.0.1:14561'))
-    ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', '127.0.0.1:14570'))
-    ap.add_argument('--qgc-in', default=env('SHADEX_LINK_QGC_IN', '127.0.0.1:14571'))
+    # 🔴 QGC 입구는 기본으로 닫는다 (2026-11-18) — QGC 를 안 쓰고, 열려 있으면 rim3 의 아무 프로세스나 14571 로 FC 에 쓴다.
+    #    쓰려면 SHADEX_LINK_QGC=127.0.0.1:14570 · SHADEX_LINK_QGC_IN=127.0.0.1:14571 로 연다
+    ap.add_argument('--qgc', default=env('SHADEX_LINK_QGC', 'off'))
+    ap.add_argument('--qgc-in', default=env('SHADEX_LINK_QGC_IN', 'off'))
     ap.add_argument('--lock-sec', type=float, default=float(env('SHADEX_LINK_LOCK_SEC', LOCK_SEC)))
     ap.add_argument('--ctl', default=env('SHADEX_LINK_CTL', '127.0.0.1:4590'),
                     help="링크 선택 제어 HTTP. 'off' 면 끈다")

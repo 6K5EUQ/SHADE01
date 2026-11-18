@@ -86,3 +86,45 @@ def wait_fc_heartbeat(m, timeout):
             raise NotThisFC('🔴 ' + err + ' — 중단')
         return hb
     return None
+
+
+def fc_usb_unplugs(lines):
+    """커널 로그 줄(journalctl -k -o short-unix)에서 이 FC 의 USB 가 빠진 시각(unix 초) 목록.
+
+    🔴 부팅 후 USB 를 빼면 미션이 dataman timeout 으로 안 돈다 (OPERATIONS.md 「미션 실패 — USB 분리」).
+       FC 가 켜진 시각보다 뒤에 빠졌으면 그 부팅은 미션을 못 믿는다.
+    부트로더(`PX4 BL FMU`)는 켜질 때마다 4초쯤 잡혔다 빠지므로 뺀다 — 앱 펌웨어(`PX4 FMU v6C`)만 센다.
+    """
+    prod, out = {}, []
+    for ln in lines:
+        parts = ln.split(None, 1)
+        if len(parts) < 2:
+            continue
+        try:
+            t = float(parts[0])
+        except ValueError:
+            continue
+        msg = parts[1]
+        i = msg.find('usb ')
+        if i < 0:
+            continue
+        rest = msg[i + 4:]
+        path, _, what = rest.partition(': ')
+        if what.startswith('Product: '):
+            prod[path] = what[len('Product: '):].strip()
+        elif what.startswith('USB disconnect'):
+            p = prod.pop(path, '')
+            if 'PX4' in p and 'FMU' in p and ' BL ' not in ' %s ' % p and '_BL_' not in p:
+                out.append(t)
+    return out
+
+
+def local_fc_unplugs():
+    """이 PC 의 이번 부팅 커널 로그에서 fc_usb_unplugs(). 못 읽으면 [] (adm 그룹이 아니면 못 읽는다)."""
+    import subprocess
+    try:
+        r = subprocess.run(['journalctl', '-k', '-b', '-o', 'short-unix', '--no-pager'],
+                           capture_output=True, text=True, timeout=5)
+        return fc_usb_unplugs(r.stdout.splitlines())
+    except Exception:
+        return []
