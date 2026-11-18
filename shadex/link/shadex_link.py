@@ -34,6 +34,7 @@ import json
 import os
 import select
 import socket
+import struct
 import sys
 import threading
 import time
@@ -57,6 +58,7 @@ ALIVE_SEC = 3.0         # 링크 「살아 있음」 — 이 안에 그 링크�
 FALLBACK_SEC = 5.0      # 고정한 링크가 이만큼 끊기면 다른 링크로 넘어간다 (살아나면 되돌아온다)
 DROP_LOG_SEC = 5.0      # 링크가 없어 버린 명령의 로그 간격
 
+STAMP_MAGIC = b'SXT1'      # LTE 상행 앞머리 — 뒤에 보낸 시각(float64 초). Pi5 mav_bridge.StaleGate 가 뗀다
 MODES = ('auto', 'USB', 'LTE', 'ELRS')
 # 자동 선택 순서 — 유선, 그다음 LTE(대역 넓고 촘촘), 마지막 ELRS. 트래커 LINK_PRIORITY 와 같게.
 AUTO_ORDER = ('USB', 'LTE', 'ELRS')
@@ -215,8 +217,14 @@ class PiLink(UdpOutLink):
     """기체 탑재 Pi5 브리지 — LTE·Tailscale 너머. 하행은 트래커의 LTE 자리(tracker_lte)로 간다."""
     consumers = ('tracker_lte', 'app', 'qgc')
 
-    def __init__(self, dest, bind=('', 0)):
+    def __init__(self, dest, bind=('', 0), clock=time.time):
         super().__init__('LTE', dest, bind)
+        self.wall = clock
+
+    def send(self, data):
+        # 🔴 보낸 시각을 붙인다 — Pi5 브리지가 늦게 몰려 온 상행(DERP 중계에 쌓였던 것)을 FC 에 안 쓴다.
+        #    형식은 shade-bridge/mav_bridge.py 의 STAMP_MAGIC 과 같다. 바꾸면 둘 다 바꾼다.
+        super().send(STAMP_MAGIC + struct.pack('<d', self.wall()) + data)
 
 
 class ElrsLink(Link):

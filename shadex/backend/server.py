@@ -1085,6 +1085,8 @@ def make_handler(ctx, peer=False):
                 return self._send(200, {'role': ctx.role, 'nonce': NONCE})
             if p in FC_ROUTES and not ctx.fc_control:
                 return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
+            if peer and ctx.fc_control and (p in FC_ROUTES or (p == '/api/link' and 'pin' in u.query)):
+                return self._send(403, {'ok': False, 'error': 'rim3 앱에서만'})   # 🔴 rim3 의 Tailscale 입구 — FC 쓰기·링크 고정은 rim3 창만
             if p == '/api/share':
                 if ctx.share_via:
                     return self._via(ctx.share_via, '/api/share')
@@ -1161,6 +1163,9 @@ def make_handler(ctx, peer=False):
             if u.path in FC_ROUTES and not ctx.fc_control:
                 self._body()
                 return self._send(403, {'ok': False, 'error': 'rim3 에서만'})
+            if peer and ctx.fc_control and (u.path in FC_ROUTES or u.path == '/api/linkctl'):
+                self._body()
+                return self._send(403, {'ok': False, 'error': 'rim3 앱에서만'})   # 🔴 rim3 의 Tailscale 입구 — FC 쓰기·링크 선택은 rim3 창만
             if u.path == '/api/logs/sync':
                 d = self._json()
                 base = ctx.logsync_base()

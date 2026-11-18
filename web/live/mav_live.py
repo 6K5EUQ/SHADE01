@@ -104,6 +104,8 @@ LINK_PRIORITY = ('USB', 'LTE', 'ELRS')
 # — 링크가 죽었다고 화면에 뜨기 **전에** 살아 있는 쪽으로 갈아타야, 갈아타는
 # 동안 계기가 빈다는 인상이 안 생긴다.
 LINK_FALLBACK_AFTER = 2.0
+# 고정한 경로가 이만큼 조용하면 다음 경로로 — SHADEX 링크 서비스 FALLBACK_SEC 와 같게 (명령도 그때 넘어간다)
+LINK_PIN_FALLBACK = 5.0
 
 # 항적에 점을 찍는 최소 간격(m). GPS 노이즈로 제자리에서 점이 쌓이는 것을 막는다.
 TRACK_MIN_MOVE = 0.4
@@ -966,9 +968,10 @@ class State:
         LINK_PRIORITY 순서로 훑어 살아 있는 첫 경로를 고른다. 우선 경로가
         LINK_FALLBACK_AFTER 보다 오래 조용하면 다음 경로로 내려간다.
 
-        조종자가 경로를 고정해 두었으면 그것을 먼저 따른다. 고정한 경로가 죽어
-        있어도 유지한다: 조용하다는 사실 자체가 보려던 정보이고, 말없이 다른
-        경로로 넘어가면 그것을 못 본다.
+        조종자가 경로를 고정해 두었으면 그것을 먼저 따른다. 🔴 고정한 경로가
+        LINK_PIN_FALLBACK 넘게 조용하면 살아 있는 다음 경로로 넘어간다 (2026-11-18) —
+        SHADEX 링크 서비스가 명령을 그때 다른 링크로 넘기므로, 화면도 같이 넘어가야
+        멈춘 숫자를 살아 있는 값으로 보지 않는다. 고정 경로가 살아나면 바로 돌아온다.
 
         ⚠️ 고정 기능은 "USB 우선이라 LTE·ELRS 를 못 본다" 를 푸는 손잡이다.
         USB 우선 (2026-10-16 사용자 결정) 이라 USB 가 붙어 있는 동안
@@ -976,13 +979,17 @@ class State:
         """
         now = time.monotonic() if now is None else now
         if self.pin in LINK_PRIORITY:
-            return self.pin
+            t = self.link_seen.get(self.pin)
+            if t is not None and now - t < LINK_PIN_FALLBACK:
+                return self.pin
         for kind in LINK_PRIORITY:
             t = self.link_seen.get(kind)
             if t is not None and now - t < LINK_FALLBACK_AFTER:
                 return kind
         # 전부 조용하다 — 가장 최근에 말한 쪽을 유지한다. 화면 값이 어느 경로의
         # 마지막 값인지는 여전히 알려 줘야 한다.
+        if self.pin in LINK_PRIORITY:
+            return self.pin          # 다 조용하면 고정한 경로 — 그 경로가 끊겼다고 보여 준다
         if not self.link_seen:
             return None
         return max(self.link_seen, key=self.link_seen.get)

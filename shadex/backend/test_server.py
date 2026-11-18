@@ -396,6 +396,23 @@ def test_peer_entry_guard(env):
         srv.shutdown()
 
 
+def test_rim3_peer_entry_refuses_fc_writes(env):
+    """rim3(fc_control) 의 원격 입구: 미션·파라미터·피토·링크 선택·링크 고정은 403 — FC 쓰기는 rim3 창만."""
+    assert env.ctx.fc_control
+    srv, pb = _peer(env)
+    try:
+        h = {'X-SHADEX': '1'}
+        for path in ('/api/mission', '/api/mission/params', '/api/pitot', '/api/link?pin=USB'):
+            code, body = _get(pb + path, h)[:2]
+            assert code == 403 and json.loads(body)['error'] == 'rim3 앱에서만', path
+        for path in ('/api/mission/upload', '/api/mission/params', '/api/pitot', '/api/linkctl'):
+            code, body = post(pb + path, b'{"items":[], "mode":"USB"}')
+            assert code == 403 and json.loads(body)['error'] == 'rim3 앱에서만', path
+        assert _get(pb + '/api/hb', h)[0] == 200                                    # 보기는 그대로
+    finally:
+        srv.shutdown()
+
+
 def test_peer_gzip_big_json(env, monkeypatch):
     """원격 입구는 큰 JSON 을 gzip 으로 보낸다 (rim3 업링크 절약)."""
     import gzip

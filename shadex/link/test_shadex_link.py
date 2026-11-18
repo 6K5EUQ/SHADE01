@@ -522,3 +522,24 @@ class TestMavLive(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPiStamp(unittest.TestCase):
+    """LTE 상행에는 보낸 시각이 붙고, Pi5 브리지의 StaleGate 가 그것을 떼어 원래 바이트를 돌려준다."""
+
+    def test_stamp_roundtrip(self):
+        import importlib.util
+        here = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location(
+            'mav_bridge', os.path.join(here, '..', '..', 'shade-bridge', 'mav_bridge.py'))
+        B = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(B)
+        self.assertEqual(sl.STAMP_MAGIC, B.STAMP_MAGIC)
+        pi_in = udp()
+        link = sl.PiLink(pi_in.getsockname(), bind=('127.0.0.1', 0), clock=lambda: 1000.0)
+        try:
+            link.send(b'\xfdframe')
+            data, _ = pi_in.recvfrom(4096)
+            self.assertEqual(B.StaleGate().check(data, 1000.05), (b'\xfdframe', False))
+        finally:
+            link.close(); pi_in.close()

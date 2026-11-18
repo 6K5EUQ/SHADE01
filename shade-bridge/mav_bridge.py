@@ -28,6 +28,7 @@ pyserial 외에는 의존성이 없다. mavlink-router / MAVProxy / pymavlink �
 import os
 import select
 import socket
+import struct
 import sys
 import time
 
@@ -389,6 +390,99 @@ def probe(path, baud, secs=2.0):
     return False
 
 
+# ── LTE 상행 나이 검사 (2026-11-18) ───────────────────────────────────────
+# rim3 링크 서비스(shadex-link)는 LTE 로 보내는 datagram 앞에 STAMP_MAGIC + 보낸 시각(float64, 초)을 붙인다.
+# Tailscale 이 도쿄 중계(DERP, TCP)를 타면 LTE 가 멈춘 동안 패킷이 버려지지 않고 쌓였다가 한꺼번에 온다 —
+# 그대로 FC 에 쓰면 지나간 모드 변경·RTL 이 늦게 들어가고, 몰려 온 하트비트가 끊김을 가린다.
+# 시계 차이는 받은 패킷으로 맞춘다: (받은 시각 − 보낸 시각) 의 최근 STAMP_WINDOW 초 최솟값을 기준으로 삼아
+# 그보다 STAMP_MAX_AGE 넘게 늦은 것을 버린다 — 두 PC 시계가 몇 초 어긋나도 된다.
+# 표시 없는 datagram(로컬·점검 도구)은 예전대로 그대로 쓴다.
+STAMP_MAGIC = b"SXT1"
+STAMP_LEN = len(STAMP_MAGIC) + 8
+STAMP_MAX_AGE = float(os.environ.get("MAV_STAMP_MAX_MS", "1000")) / 1000.0
+STAMP_WINDOW = 30.0
+STAMP_RESYNC = 10.0
+
+
+class StaleGate:
+    """보낸 시각이 붙은 datagram 이 기준보다 얼마나 늦었나 보고 늦은 것을 가른다.
+
+    늦은 패킷은 기준에 넣지 않는다 — 오래 멈췄다 몰려 와도 몰린 패킷이 새 기준이 되지 않는다.
+    늦은 것만 STAMP_RESYNC 초 넘게 이어지면 시계가 뛴 것으로 보고 기준을 새로 잡는다.
+    """
+
+    def __init__(self, max_age=STAMP_MAX_AGE, window=STAMP_WINDOW, resync=STAMP_RESYNC):
+        self.max_age = max_age
+        self.window = window
+        self.resync = resync
+        self.q = []               # (받은 시각, 지연) — 지연이 오름차순인 최솟값 큐. q[0] 이 기준
+        self.stale_since = None
+        self.dropped = 0
+        self.resyncs = 0
+
+    def check(self, data, now):
+        """(FC 에 쓸 바이트, 늦었나). 표시가 없으면 그대로 통과."""
+        if not data.startswith(STAMP_MAGIC) or len(data) < STAMP_LEN:
+            return data, False
+        off = now - struct.unpack_from("<d", data, len(STAMP_MAGIC))[0]
+        data = data[STAMP_LEN:]
+        q = self.q
+        while len(q) > 1 and q[0][0] < now - self.window:
+            q.pop(0)              # 하나는 남긴다 — 오래 조용했어도 멈추기 전 기준으로 판정
+        if q and off - q[0][1] > self.max_age:
+            if self.stale_since is None:
+                self.stale_since = now
+            if now - self.stale_since < self.resync:
+                self.dropped += 1
+                return data, True
+            q.clear()             # 늦은 것만 계속 — 시계가 뛰었다. 기준을 새로 잡는다
+            self.resyncs += 1
+        self.stale_since = None
+        while q and q[-1][1] >= off:
+            q.pop()
+        q.append((now, off))
+        return data, False
+
+
+class UartLoss:
+    """UART 수신 손실 카운터(커널 icount)를 1초마다 보고 늘었으면 한 줄 남긴다 (2026-11-18).
+
+    Pi5 GPS2 UART(921600, 흐름 제어 없음)에서 overrun 이 쌓였다 — 언제 느는지(평소·몰릴 때·다시 열 때)
+    가르려고 적는다. /proc/tty/driver 는 root 만 읽으니 열린 포트에 TIOCGICOUNT 를 묻는다.
+    USB(ACM) 처럼 지원하지 않는 포트는 조용히 건너뛴다.
+    """
+    TIOCGICOUNT = 0x545D
+    FIELDS = ("cts", "dsr", "rng", "dcd", "rx", "tx", "frame", "overrun", "parity", "brk", "buf_overrun")
+
+    def __init__(self):
+        self.fd = None
+        self.prev = None
+
+    def read(self, fd):
+        import fcntl
+        buf = fcntl.ioctl(fd, self.TIOCGICOUNT, bytes(80))
+        return dict(zip(self.FIELDS, struct.unpack_from("<11i", buf)))
+
+    def poll(self, ser, name):
+        try:
+            fd = ser.fileno()
+            cur = self.read(fd)
+        except Exception:
+            self.fd = self.prev = None
+            return None
+        if fd != self.fd or self.prev is None:
+            self.fd, self.prev = fd, cur     # 새로 연 포트 — 기준만 잡는다
+            return None
+        d = {k: cur[k] - self.prev[k] for k in ("rx", "frame", "overrun", "parity", "buf_overrun")}
+        self.prev = cur
+        if d["frame"] or d["overrun"] or d["parity"] or d["buf_overrun"]:
+            line = ("mav_bridge: UART 손실 %s overrun +%d frame +%d parity +%d buf +%d (지난 1초 수신 %d B, 누적 overrun %d)"
+                    % (name, d["overrun"], d["frame"], d["parity"], d["buf_overrun"], d["rx"], cur["overrun"]))
+            log(line)
+            return line
+        return None
+
+
 def main():
     fixed = [parse_target(a) for a in sys.argv[1:]]
 
@@ -460,6 +554,8 @@ def main():
 
     # 시리얼이 끊긴 동안 명령을 버렸다고 이미 알렸는지.
     dropped_while_down = False
+    gate = StaleGate()
+    stale_logged = 0.0
 
     # 최근에 패킷을 보내온 GCS. {(ip, port): 마지막 수신 시각}
     peers = {}
@@ -501,9 +597,14 @@ def main():
     last_data = time.monotonic()   # FC 에서 마지막으로 바이트를 받은 때
     cand = 0                        # 지금 쓰는 CANDIDATES 번호 (0 = 메인)
     last_probe = time.monotonic()
+    uart_loss = UartLoss()
+    last_icount = 0.0
 
     while True:
         now = time.monotonic()
+        if ser is not None and now - last_icount >= 1.0:
+            last_icount = now
+            uart_loss.poll(ser, CANDIDATES[cand][0])
 
         # 🔴 장치는 보이는데 FC 데이터가 STALL_EXIT_S 넘게 없으면 먹통이다 — 스스로 죽는다.
         #    서비스는 Restart=always 라 3초 뒤 다시 뜨고, 프로세스만 살아 있는 채로
@@ -689,6 +790,14 @@ def main():
                         refused.add(addr)
                         log("mav_bridge: 거절 %s:%d - 읽기 전용 포트다 (웹·트래커는 상행 없음)"
                             % (addr[0], addr[1]))
+                    continue
+                data, stale = gate.check(data, time.time())
+                if stale:
+                    # 🔴 늦게 몰려 온 상행 — FC 로 안 쓴다 (하트비트도). 5초에 한 줄만 남긴다
+                    if now - stale_logged >= 5.0:
+                        stale_logged = now
+                        log("mav_bridge: 늦은 상행 버림 %s (%.0f ms 넘게 늦음, 누적 %d)"
+                            % (addr[0], gate.max_age * 1000, gate.dropped))
                     continue
                 if addr not in peers:
                     log("GCS connected: %s" % (addr,))

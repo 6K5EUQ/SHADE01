@@ -63,6 +63,7 @@ rim3 의 이 브리지는 USB 경로(지상 작업)이고 localhost 에만 열�
 | `MAV_ALLOW_ANY=1` | 송신자 검사를 끈다. **쓰지 마라** |
 | `MAV_SERIAL` | 시리얼 경로. 주면 by-id 링크로 준다 (`ttyACMn` 은 다시 꽂으면 다른 장치가 받을 수 있다) |
 | `MAV_SERIALS` | 우선순위 목록 `경로@보레이트,…` (`usb` = by-id). 앞이 메인 — 5초 데이터가 없으면 다음 후보, 예비로 돌 땐 30초마다 메인 하트비트를 보고 되돌아간다. 기체 탑재 Pi5 는 `/dev/ttyAMA0@921600,usb` ([pi/](../pi/README.md)) |
+| `MAV_STAMP_MAX_MS` | LTE 상행 허용 지연 (기본 1000). 아래 「늦은 상행 버림」 |
 
 확인 — 시작 로그의 바인딩 주소로 본다:
 
@@ -71,6 +72,17 @@ journalctl --user -u shade-bridge | grep "udp=" | tail -1
 #   udp=127.0.0.1:14550 (MAV_BIND 지정)   정상
 ss -ulnp | grep 14550                      # 127.0.0.1:14550 이어야 한다
 ```
+
+## 늦은 상행 버림 (2026-11-18)
+
+rim3 링크 서비스(`shadex-link`)는 LTE 로 보내는 datagram 앞에 `SXT1` + 보낸 시각(float64 초)을 붙인다.
+Pi5 브리지(`StaleGate`)는 그것을 떼고, 평소 지연보다 `MAV_STAMP_MAX_MS` 넘게 늦은 것은 **FC 에 안 쓴다** —
+하트비트도. Tailscale 이 도쿄 중계(DERP, TCP)를 타면 LTE 가 멈춘 동안 패킷이 쌓였다가 한꺼번에 오기 때문이다
+(11/17 비행 1728초 전부 relay:tok). 평소 지연은 받은 패킷의 최근 30초 최솟값이라 두 PC 시계가 어긋나도 된다.
+늦은 것만 10초 넘게 이어지면 시계가 뛴 것으로 보고 기준을 새로 잡는다. 표시 없는 datagram(점검 도구 등)은 예전대로 통과.
+journal: `늦은 상행 버림`. 같은 브리지가 UART 손실 카운터(overrun·frame)가 는 초마다 `UART 손실` 한 줄을 남긴다.
+
+🔴 **Pi5 브리지를 먼저 올리고 rim3 링크 서비스를 올린다** — 옛 브리지는 앞머리를 FC 에 그대로 쓴다.
 
 ## 🔴 QGC 의 autoConnect — FC 가 꽂힌 PC 에서 시리얼을 다툰다
 

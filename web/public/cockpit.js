@@ -3230,3 +3230,6 @@ function appRender() {
   misUpState();
 }
 if (APP) appInit(); else webCamInit();
+// 🔴 지상국 하트비트의 근거 — 이 줄까지 모듈이 끝까지 돌았을 때만 1초마다 알린다 (preload 가 받아 main → 백엔드).
+//    모듈이 불러오다 죽으면(깨진 화면) 신호가 없어 하트비트가 멈추고, FC 는 10초 뒤 데이터링크 failsafe 를 건다.
+if (APP) setInterval(() => window.dispatchEvent(new Event('shadex-tick')), 1000);

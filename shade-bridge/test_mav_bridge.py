@@ -90,3 +90,64 @@ def test_ftp_reply_goes_aside_armed_or_not():
 def test_msgids_of_datagram():
     assert B.msgids(hb(False) + ftp()) == [0, 110]
     assert B.msgids(b'\x00\x01' + att()) == [30]
+
+
+def stamp(sent, data):
+    import struct
+    return B.STAMP_MAGIC + struct.pack('<d', sent) + data
+
+
+def test_stale_gate_passes_unstamped_and_fresh():
+    g = B.StaleGate(max_age=1.0)
+    assert g.check(hb(False), 100.0) == (hb(False), False)              # 표시 없음(로컬·점검 도구) — 그대로
+    # rim3 시계가 Pi5 보다 7초 늦어도(지연 7.05초) 기준이 그것이라 새 패킷은 통과
+    for i in range(10):
+        out, stale = g.check(stamp(100.0 + i, hb(False)), 107.05 + i)
+        assert out == hb(False) and not stale
+
+
+def test_stale_gate_drops_burst_after_stall():
+    """LTE 가 3초 멈췄다가 쌓인 것이 한꺼번에 오면 1초 넘게 늦은 것만 버린다."""
+    g = B.StaleGate(max_age=1.0)
+    for i in range(5):
+        g.check(stamp(10.0 + i, hb(False)), 10.05 + i)                  # 평소 지연 50 ms
+    burst = [g.check(stamp(15.0 + k * 0.5, hb(False)), 18.6)[1] for k in range(8)]   # 15.0~18.5 에 보낸 것이 18.6 에
+    assert burst == [True] * 6 + [False, False]                          # 3.55~1.05 초 늦음 → 버림
+    assert g.dropped == 6
+
+
+def test_stale_gate_long_stall_keeps_old_baseline():
+    """30초 넘게 멈췄다 몰려 와도 멈추기 전 기준으로 판정한다 — 몰린 첫 패킷이 기준이 되면 안 된다."""
+    g = B.StaleGate(max_age=1.0, window=30.0)
+    g.check(stamp(0.0, b'x'), 0.05)
+    assert g.check(stamp(1.0, b'x'), 60.0)[1] is True
+    assert g.check(stamp(59.9, b'x'), 60.0)[1] is False
+
+
+def test_stale_gate_resyncs_after_clock_jump():
+    """rim3 시계가 5초 뒤로 뛰면 처음 10초는 버리고, 그 뒤 기준을 새로 잡아 다시 통과시킨다."""
+    g = B.StaleGate(max_age=1.0, resync=10.0)
+    g.check(stamp(0.0, b'x'), 0.05)
+    assert g.check(stamp(-4.0, b'x'), 1.05)[1] is True                    # 지연 5.05 — 시계가 뛰었다
+    assert g.check(stamp(5.0, b'x'), 10.05)[1] is True
+    assert g.check(stamp(7.0, b'x'), 12.05)[1] is False and g.resyncs == 1
+    assert g.check(stamp(8.0, b'x'), 13.05)[1] is False
+
+
+def test_uart_loss_logs_only_increase(monkeypatch):
+    u = B.UartLoss()
+    seq = iter([
+        dict(rx=0, frame=0, overrun=5, parity=0, buf_overrun=0),
+        dict(rx=90000, frame=0, overrun=5, parity=0, buf_overrun=0),
+        dict(rx=180000, frame=1, overrun=8, parity=0, buf_overrun=0),
+    ])
+    monkeypatch.setattr(u, 'read', lambda fd: next(seq))
+    monkeypatch.setattr(B, 'log', lambda m: None)
+
+    class Ser:
+        def fileno(self):
+            return 7
+    assert u.poll(Ser(), '/dev/ttyAMA0') is None          # 기준
+    assert u.poll(Ser(), '/dev/ttyAMA0') is None          # 늘지 않음
+    line = u.poll(Ser(), '/dev/ttyAMA0')
+    assert 'overrun +3 frame +1' in line and '90000 B' in line and '누적 overrun 8' in line

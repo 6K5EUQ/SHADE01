@@ -152,7 +152,7 @@ async function waitBackend(timeoutMs = 15000) {
 }
 
 // 🔴 alive 는 main 이 자기 http 연결로 보낸다 — 창의 fetch 는 크롬의 호스트당 6연결을 타일·캠과 나눠 써서 줄 선다.
-//    창(preload)이 1초마다 알리고, 그 신호가 3초 넘게 없으면(창이 죽었거나 멈춤) 보내지 않는다 → 백엔드가 하트비트를 끊는다.
+//    콕핏(cockpit.js → preload)이 1초마다 알리고, 그 신호가 3초 넘게 없으면(창이 죽었거나 멈춤·콕핏이 못 떴음) 보내지 않는다 → 백엔드가 하트비트를 끊는다.
 //    원격(ku·gram·sw) 앱은 alive 를 안 보낸다 — 하트비트는 rim3 창만.
 const aliveAgent = new http.Agent({ keepAlive: true });
 
