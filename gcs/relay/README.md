@@ -11,9 +11,9 @@ UDP 로 국내에서 잇는다. 주소·접근 규칙·암호화는 Tailscale �
 | 공유기 | UPnP 매핑 UDP 40000 → 192.168.201.200:40000 (기한 없음). central cron 이 30분마다·부팅 뒤 다시 연다 — [`upnp_map.py`](upnp_map.py), central `~/shade-relay/` |
 | 쓰는 기기 | 아래 정책의 `src` 만 — Pi5(`shade01`)·rim3 |
 
-## 🔴 Tailscale 관리 콘솔 정책 (사람이 직접)
+## Tailscale 정책 (2026-11-18 적용됨)
 
-Access controls 의 정책 파일 `grants` 에 추가한다 (관리자 권한 필요). 기기는 Tailscale IP 로 고른다 — 태그를 달면
+정책 파일 `grants` 에 아래를 넣었다 — API(일회용 토큰, 사용 뒤 삭제)로 검증(`/acl/validate`) 후 ETag 를 맞춰 적용, 적용본이 의도본과 같음을 되읽어 확인. 전후 원본: [`tailnet-policy-before-20261118.hujson`](tailnet-policy-before-20261118.hujson) · [`after`](tailnet-policy-after-20261118.hujson). central 에서 `tailscale whois` 로 shade01·rim3 만 `tailscale.com/cap/relay` 를 가진 것 확인 (ku 없음). 기기는 Tailscale IP 로 고른다 — 태그를 달면
 central 의 소유·SSH 규칙이 바뀌므로 쓰지 않는다.
 
 ```json
