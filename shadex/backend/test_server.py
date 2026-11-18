@@ -1115,3 +1115,20 @@ def test_move_old_recs(tmp_path):
     assert S.move_old_recs(old, new) == 1
     assert (new / '20261110_155305.mp4').read_bytes() == b'a'
     assert not (old / '20261117_164753.mp4').exists() and (old / 'note.txt').exists()
+
+
+def test_static_snapshot_ignores_later_disk_changes(tmp_path):
+    """앱 백엔드는 켜질 때의 화면 파일을 낸다 — 비행 중 git pull·편집이 다시 뜬 화면에 섞이지 않게 (2026-11-18)."""
+    (tmp_path / 'cockpit.html').write_text('<html>v1</html>')
+    (tmp_path / 'cockpit.js').write_text('ok(1)')
+    ctx = S.Ctx(static=tmp_path, cache=tmp_path / 't', static_snapshot=True)
+    (tmp_path / 'cockpit.js').write_text('broken(')
+    (tmp_path / 'new.js').write_text('x')
+    srv = serve(S.make_server(ctx, '127.0.0.1', 0))
+    base = f'http://127.0.0.1:{srv.server_address[1]}'
+    try:
+        assert get(base + '/cockpit.js') == (200, b'ok(1)')
+        assert get(base + '/cockpit') == (200, b'<html>v1</html>')
+        assert get(base + '/new.js')[0] == 200                     # 처음 보는 파일은 디스크에서
+    finally:
+        srv.shutdown()

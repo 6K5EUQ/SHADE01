@@ -566,6 +566,25 @@ def test_sync_aborts_when_armed_mid_sync(tmp_path):
     assert not list((tmp_path / 'logs').glob('*.part'))
 
 
+def test_sync_aborts_when_fcfetch_sees_fc_armed(tmp_path):
+    """브리지를 세운 동안 트래커는 시동을 모른다(abort 는 늘 거짓) — fcfetch 가 FC 하트비트로 본 시동(종료 코드 7)에 멈춘다."""
+    t = FakeT(tmp_path)
+    real = t.fc
+
+    def fc(*a, **k):
+        if a[:2] == ('fcfetch.py', 'get'):
+            t.calls.append(('fc',) + a)
+            t.fc_armed = True                 # 실제 Transport.fc 가 종료 코드 7 에서 하는 일
+            return L.FC_ARMED_RC, 'FC ARMED — 받기 중단'
+        return real(*a, **k)
+    t.fc = fc
+    with pytest.raises(L.SyncError, match='비행 중 — 중단'):
+        L.run_sync(t, CONF, tmp_path / 'logs', log=lambda m: None, sleep=lambda s: None, abort=lambda: False)
+    assert len([c for c in t.calls if c[:3] == ('fc', 'fcfetch.py', 'get')]) == 1
+    assert t.bridge_on and t.calls[-1] == ('bridge', 'start')                       # 브리지를 바로 되살린다
+    assert not list((tmp_path / 'logs').glob('*.part'))
+
+
 def test_logsync_armed_while_waiting_for_fc_lock(tmp_path):
     armed = [False]
     t = FakeT(tmp_path)

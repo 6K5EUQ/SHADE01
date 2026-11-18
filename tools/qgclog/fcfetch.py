@@ -24,6 +24,16 @@ import fcport                                              # noqa: E402
 logging.basicConfig(level=logging.WARNING)
 
 LOG_ROOT = "/fs/microsd/log"
+# 🔴 받는 중 FC 하트비트가 시동을 알리면 바로 끝낸다 (2026-11-18). Pi5 는 받는 동안 브리지를 세워 두므로
+#    트래커가 시동을 모른다 — FC 와 직접 붙은 이 연결이 유일한 눈이다. 부른 쪽(logsync)은 이 코드를 보고 브리지를 되살린다.
+ARMED_RC = 7
+
+
+def stop_if_armed(m):
+    hb = getattr(m, "messages", {}).get("HEARTBEAT")
+    if hb is not None and fcport.is_vehicle(hb) and hb.base_mode & 128:   # MAV_MODE_FLAG_SAFETY_ARMED
+        print("FC ARMED — 받기 중단", flush=True)
+        sys.exit(ARMED_RC)
 
 
 def connect(device, baud, hb_timeout=20):
@@ -36,6 +46,7 @@ def connect(device, baud, hb_timeout=20):
     # pymavlink 2.4.49 의 인스턴스 필드 버그(TypeError)는 안에서 넘긴다.
     hb = fcport.wait_fc_heartbeat(m, hb_timeout)
     if hb:
+        stop_if_armed(m)
         h = hb.get_header()
         m.target_system, m.target_component = h.srcSystem, h.srcComponent
         ftp = mavftp.MAVFTP(m, target_system=h.srcSystem,
@@ -63,6 +74,7 @@ def cmd_get(ftp, remote, local, quiet=False):
     last = [0.0]
 
     def prog(frac):
+        stop_if_armed(ftp.master)
         if frac is None:          # 완료 시 None 이 온다
             return
         if frac - last[0] >= 0.2:

@@ -587,6 +587,21 @@ def parse_range(h, size):
     return a, min(b, size - 1)
 
 
+SNAP_SUFFIX = ('.html', '.js', '.css', '.svg', '.json', '.map', '.txt')
+
+
+def snapshot_static(root, limit=5 * 1024 * 1024):
+    """화면 코드(.html·.js·.css …)를 {상대경로: 바이트} 로 읽어 둔다. 모델·타일 같은 큰 파일은 디스크 그대로."""
+    snap = {}
+    for f in Path(root).rglob('*'):
+        try:
+            if f.is_file() and f.suffix.lower() in SNAP_SUFFIX and f.stat().st_size <= limit:
+                snap[f.relative_to(root).as_posix()] = f.read_bytes()
+        except OSError:
+            pass
+    return snap
+
+
 def move_old_recs(old=OLD_RECCACHE, new=DEFAULT_RECCACHE):
     """예전 캐시 자리의 녹화를 새 자리로 옮긴다. 새 자리에 같은 이름이 있으면 옛것만 지운다. 옮긴 개수."""
     n = 0
@@ -697,7 +712,7 @@ class Ctx:
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
                  master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True,
-                 reccache=None):
+                 reccache=None, static_snapshot=False):
         # role: master = rim3·Pi5 (FC 와 붙는다) · remote = ku·gram·sw (화면은 같고 /api 는 master(Pi5)로 넘긴다)
         self.role = role
         # 🔴 FC 미션·파라미터는 rim3 에서만 (SHADEX_FC_CONTROL=0 — Pi5 백엔드). ku·gram·sw 는 Pi5 로 넘기므로 같이 막힌다
@@ -714,6 +729,9 @@ class Ctx:
         self.peer_cache = {}
         self.peer_lock = threading.Lock()
         self.static = Path(static).resolve()
+        # 🔴 앱이 켜질 때의 화면 파일을 메모리에 담아 그것만 낸다 (2026-11-18) — 비행 중 화면이 다시 떠도(멈춤 복구)
+        #    `git pull`·고치던 파일이 섞이지 않는다. 새 화면은 앱을 다시 켜야 반영된다.
+        self.static_snap = snapshot_static(self.static) if static_snapshot else None
         self.tracker = tracker.rstrip('/')
         self.linkctl = linkctl.rstrip('/')
         self.hb = Heartbeat(hb_send or (lambda: None), clock)
@@ -902,6 +920,9 @@ def make_handler(ctx, peer=False):
             f = (ctx.static / rel).resolve()
             if f != ctx.static and ctx.static not in f.parents:
                 return self._send(403, {'error': 'forbidden'})
+            snap = ctx.static_snap.get(rel) if ctx.static_snap is not None else None
+            if snap is not None:
+                return self._send(200, snap, MIME.get(f.suffix.lower(), 'application/octet-stream'))
             if not f.is_file():
                 return self._send(404, {'error': 'not found'})
             self._send(200, f.read_bytes(), MIME.get(f.suffix.lower(), 'application/octet-stream'))
@@ -1515,6 +1536,10 @@ def main():
     a = ap.parse_args()
     if os.environ.get('SHADEX_STDIN_WATCH') == '1':
         exit_with_parent()
+        # 🔴 앱이 띄운 백엔드는 SIGTERM 을 무시한다 (2026-11-18) — `pkill`·세션 종료가 그룹 전체에 보내면 앱이 닫기
+        #    확인(시동 중이면 묻는다)을 하기도 전에 하트비트가 멈췄다. 앱은 stdin 을 닫아 내린다(exit_with_parent).
+        import signal
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
     master = a.role == 'master'
     fc_host, _, fc_port = a.fc_udp.rpartition(':') if a.fc_udp else ('127.0.0.1', '', str(a.hb_port))
     fc_port = int(fc_port)
@@ -1524,7 +1549,8 @@ def main():
               peers=[x for x in a.peers.split(',') if x], web=a.web, lte=probe,
               hb_send=udp_gcs_sender(fc_host, fc_port) if master else None,
               rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None,
-              fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0', reccache=DEFAULT_RECCACHE)
+              fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0', reccache=DEFAULT_RECCACHE,
+              static_snapshot=os.environ.get('SHADEX_STDIN_WATCH') == '1')   # 앱이 띄운 백엔드만 (Pi5·손으로 띄운 것은 디스크 그대로)
     moved = move_old_recs()
     if moved:
         print('camrec: 예전 캐시에서 %d개를 %s 로 옮겼다' % (moved, DEFAULT_RECCACHE), flush=True)

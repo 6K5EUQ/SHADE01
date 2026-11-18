@@ -92,6 +92,9 @@ def fc_present(devs=None, live=None):
     return any(p and os.path.exists(p) for p, _ in devs) and live()
 
 
+FC_ARMED_RC = 7     # fcfetch.ARMED_RC — 받는 중 FC 가 시동을 알렸다
+
+
 class SyncError(Exception):
     """화면에 보일 짧은 사유."""
 
@@ -134,6 +137,7 @@ class Transport:
         self.py = fv if fv and os.path.exists(fv) else (str(venv) if venv.exists() else sys.executable)
         self.devs = parse_devices(FC_DEVICES)
         self.dev = 0                  # 마지막으로 FC 가 보인 경로
+        self.fc_armed = False         # 이번 돌기에서 fcfetch 가 FC 시동을 봤다
         self.only = None              # 정하면 이 경로만 쓴다 — 브리지가 쥔 다른 경로를 열지 않게
 
     @staticmethod
@@ -176,14 +180,20 @@ class Transport:
     def fc(self, *args, timeout=900, abort=None):
         """fcfetch·fclist 를 우선 경로로 돌린다. FC 에 아예 못 붙었으면(「err=」 없이 실패) 다음 경로로."""
         if self.only == VIA_BRIDGE:
-            return self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]) + ['--device', 'udpout:' + BRIDGE_UDP],
-                             timeout=timeout, abort=abort)
+            rc, out = self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]) + ['--device', 'udpout:' + BRIDGE_UDP],
+                                timeout=timeout, abort=abort)
+            if rc == FC_ARMED_RC:
+                self.fc_armed = True
+            return rc, out
         order = [self.only] if self.only is not None else \
             [self.dev] + [i for i in range(len(self.devs)) if i != self.dev]
         for i in order:
             path, baud = self.devs[i]
             dev = ['--device', path, '--baud', str(baud)] if path else []
             rc, out = self._run([self.py, str(QGCLOG / args[0])] + list(args[1:]) + dev, timeout=timeout, abort=abort)
+            if rc == FC_ARMED_RC:
+                self.fc_armed = True          # FC 가 직접 시동을 알렸다 — 부른 쪽 abort 가 이것도 본다
+                return rc, out
             if rc == 0 or 'err=' in out:
                 self.dev = i
                 return rc, out
@@ -482,6 +492,10 @@ def run_sync(t, c, local_dir, dry=False, min_mb=MIN_MB, log=print, sleep=time.sl
     logs, srv = rq(c['SERVER_LOGS']), c['SERVER']
     local_dir = Path(local_dir)
     stopped = False
+    # 🔴 브리지를 세우면 트래커는 시동을 모른다 — FC 와 직접 붙은 fcfetch 가 본 시동도 멈춤 사유다 (2026-11-18)
+    t.fc_armed = False
+    _abort = abort
+    abort = lambda: _abort() or getattr(t, 'fc_armed', False)
     prog = prog or (lambda ev, **kw: None)
 
     def chk():
@@ -803,6 +817,9 @@ def prefetch(t, local_dir, abort, log=print, clock=time.monotonic):
     i = t.free_dev(usb_only=True)
     if i is None:
         return None
+    t.fc_armed = False
+    _abort = abort
+    abort = lambda: _abort() or getattr(t, 'fc_armed', False)
     local_dir = Path(local_dir)
     local_dir.mkdir(parents=True, exist_ok=True)
     t0, n, mb = clock(), 0, 0.0

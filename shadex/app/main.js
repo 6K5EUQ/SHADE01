@@ -14,6 +14,29 @@ const SERVER = path.resolve(__dirname, '..', 'backend', 'server.py');
 const NONCE = crypto.randomBytes(8).toString('hex');   // 이 앱이 띄운 백엔드인지 — /api/role 이 돌려준다
 const PING_MAX_MS = 3000;                              // 창 신호가 이만큼 끊기면 alive 를 안 보낸다
 const HANG_RELOAD_MS = 5000;                           // 응답 없음이 이만큼 이어지면 화면을 다시 띄운다
+// 🔴 콕핏 신호가 끊긴 것을 main 이 직접 보고 화면을 다시 띄운다 (2026-11-18). 크롬의 「응답 없음」은 15초쯤 걸리고
+//    입력이 있어야 나서, 그것만 기다리면 하트비트가 먼저 끊겨 RTL(약 13초)이 왔다. 3초 + 다시 뜨는 몇 초면 RTL 전이다.
+const STALL_MS = 3000;                                 // 떠 있던 콕핏 신호가 이만큼 끊기면
+const LOAD_GRACE_MS = 10000;                           // 새로 뜬 화면이 첫 신호를 낼 때까지 기다리는 한도
+const RECOVER_GAP_MS = 20000;                          // 다시 띄우기는 이 간격에 한 번 — 계속 멈추면 되풀이하지 않는다
+
+// 🔴 기록은 파일로 (2026-11-18) — 바탕화면 아이콘(DING)으로 띄우면 stdout 이 그 파이프라, 화면을 잠가 DING 이
+//    내려간 뒤 한 줄만 써도 EPIPE 로 main 이 오류창에 멈춰 alive(하트비트)가 끊겼다.
+const LOG_DIR = path.join(require('os').homedir(), '.cache', 'shadex');
+const LOG_FILE = path.join(LOG_DIR, 'app.log');
+let logFd = null;
+try {
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  try { if (fs.statSync(LOG_FILE).size > 20 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1'); } catch (_) { /* 없음 */ }
+  logFd = fs.openSync(LOG_FILE, 'a');
+} catch (_) { logFd = null; }
+for (const s of [process.stdout, process.stderr]) if (s && s.on) s.on('error', () => {});   // 파이프가 끊겨도 무시
+const writeLog = (...a) => {
+  if (logFd === null) return;
+  try { fs.writeSync(logFd, `${new Date().toISOString()} ${a.join(' ')}\n`); } catch (_) { /* 기록 실패는 무시 */ }
+};
+console.error = writeLog;
+console.log = writeLog;
 
 // 창 이름표(WM_CLASS)를 shadex 로 — 독이 shadex.desktop 아이콘(StartupWMClass)과 짝짓는다. 안 하면 electron 으로 떠 톱니바퀴가 된다
 app.setName('shadex');
@@ -32,6 +55,8 @@ let restarts = 0;      // 백엔드 연속 재시작 — 기다림을 1·2·4…
 let pendingNotice = null;
 let loadFailed = false;
 let confirming = null; // 떠 있는 닫기 확인창 — 겹쳐 띄우지 않는다
+let loadedAt = 0;      // 화면이 마지막으로 다 뜬 때
+let lastRecover = 0;   // 마지막으로 화면을 다시 띄운 때
 
 // 한 대에 하나만 — 두 번째 실행은 떠 있는 창을 앞으로 가져오고 끝난다
 if (!app.requestSingleInstanceLock()) {
@@ -98,7 +123,7 @@ function startBackend() {
   const child = spawn(PYTHON, [SERVER], {
     cwd: SHADE01,
     // stdin 은 파이프 — 이 main 이 죽으면 EOF 가 가서 백엔드도 내린다 (server.py exit_with_parent)
-    stdio: ['pipe', 'inherit', 'inherit'],
+    stdio: ['pipe', logFd ?? 'ignore', logFd ?? 'ignore'],   // 백엔드 출력도 같은 기록 파일로
     env: { ...process.env, SHADEX_NONCE: NONCE, SHADEX_STDIN_WATCH: '1' },
   });
   backend = child;
@@ -131,8 +156,12 @@ async function restartBackend() {
   if ((await waitBackend()) && win && loadFailed) win.loadURL(pageURL());
 }
 
+// 백엔드는 SIGTERM 을 무시한다(앱이 띄운 것) — stdin 을 닫아 내리고, 3초 안에 안 내려가면 SIGKILL
 function stopBackend() {
-  if (backend) backend.kill('SIGTERM');
+  const b = backend;
+  if (!b) return;
+  try { if (b.stdin) b.stdin.end(); } catch (_) { /* 이미 닫힘 */ }
+  setTimeout(() => { if (b.exitCode === null && b.signalCode === null) { try { b.kill('SIGKILL'); } catch (_) { /* 끝남 */ } } }, 3000).unref();
 }
 
 // 우리 자식 백엔드가 뜰 때까지 — 다른 백엔드가 대답하면(nonce 가 다르다) 기다린다. 뜨면 /api/role 응답.
@@ -257,6 +286,7 @@ function createWindow() {
 
   const wc = win.webContents;
   wc.on('did-finish-load', () => {
+    loadedAt = Date.now();
     loadFailed = false;
     if (pendingNotice) {
       const t = pendingNotice;
@@ -318,7 +348,31 @@ app.whenReady().then(async () => {
   role = r.role || 'master';
   createWindow();
   setInterval(sendAlive, 1000);
+  setInterval(watchCockpit, 1000);
 });
+
+// 콕핏 신호(1초마다)가 끊기면 화면을 다시 띄운다 — 멈춘 화면이든, 불러오다 죽은 콕핏이든.
+function watchCockpit() {
+  if (closing || !win || !loadedAt) return;
+  const now = Date.now();
+  const tickSinceLoad = lastPing >= loadedAt;
+  const quiet = now - (tickSinceLoad ? lastPing : loadedAt);
+  if (quiet < (tickSinceLoad ? STALL_MS : LOAD_GRACE_MS) || now - lastRecover < RECOVER_GAP_MS) return;
+  lastRecover = now;
+  const why = tickSinceLoad ? '화면 멈춤' : '콕핏 못 뜸';
+  console.error(`SHADEX: ${why} ${Math.round(quiet / 1000)}초 — 다시 띄운다`);
+  pendingNotice = `${why} — 다시 띄움`;
+  loadedAt = 0;   // 다시 뜰 때까지 지켜보지 않는다 (did-finish-load 가 다시 잡는다)
+  // 멈춘 화면은 이동이 안 먹으니 프로세스를 내리고(→ render-process-gone 이 다시 띄운다), 살아 있으면 그냥 다시 연다
+  if (win.webContents.isCrashed()) win.loadURL(pageURL());
+  else win.webContents.forcefullyCrashRenderer();
+}
+
+// 🔴 종료 신호도 창 닫기와 같은 확인을 지난다 (2026-11-18) — 예전엔 SIGTERM 에 바로 꺼져 하트비트가 멈췄다.
+//    SIGKILL(kill -9)은 막을 수 없다.
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(sig, () => { console.error(`SHADEX: ${sig} 받음 — 닫기 확인`); requestQuit(); });
+}
 
 app.on('window-all-closed', () => {
   closing = true;

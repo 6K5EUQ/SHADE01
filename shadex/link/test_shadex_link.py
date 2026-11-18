@@ -543,3 +543,28 @@ class TestPiStamp(unittest.TestCase):
             self.assertEqual(B.StaleGate().check(data, 1000.05), (b'\xfdframe', False))
         finally:
             link.close(); pi_in.close()
+
+
+class TestSurvivesException(Rig):
+    """프레임 처리 중 예외가 나도 서비스는 다음 프레임(하트비트)을 계속 넘긴다 (2026-11-18)."""
+
+    def test_uplink_exception_then_heartbeat_still_flows(self):
+        orig = self.svc._uplink
+        calls = []
+
+        def boom(who, data):
+            calls.append(data)
+            if len(calls) == 1:
+                raise RuntimeError('bad frame')
+            return orig(who, data)
+        self.svc._uplink = boom
+        app = udp()
+        try:
+            app.sendto(b'\xfejunk', self.app_in)
+            self.svc.step(0.2)
+            self.assertEqual(self.svc.stats.get('errors'), 1)
+            app.sendto(b'\xfejunk2', self.app_in)
+            self.svc.step(0.2)
+            self.assertEqual(len(calls), 2)                    # 두 번째 프레임도 처리했다
+        finally:
+            app.close()

@@ -396,6 +396,7 @@ class Service:
         self.mode = 'auto'               # 제어 HTTP 스레드가 바꾼다 (문자열 대입 하나라 락 없음)
         self.t0 = clock()
         self.last_drop_log = -1e9
+        self.err_log = {}           # 예외 자리 → 마지막으로 남긴 때
 
     # ── 링크 선택 ──
     def _link(self, kind):
@@ -537,11 +538,29 @@ class Service:
                     break                # ICMP 거부 등 — 이 소켓은 이번 주기에 그만 읽는다
                 if not data:
                     break
-                if what == 'link':
-                    if who.accept(addr):
-                        self._downlink(who, data)
-                else:
-                    self._uplink(who, data)
+                # 🔴 프레임 하나의 예외가 서비스를 끄지 않게 (2026-11-18) — 꺼지면 재시작까지 하트비트가 3~5초 빈다
+                try:
+                    if what == 'link':
+                        if who.accept(addr):
+                            self._downlink(who, data)
+                    else:
+                        self._uplink(who, data)
+                except Exception as e:
+                    self._error('%s %s' % (what, getattr(who, 'kind', who)), e)
+
+    def _error(self, where, e):
+        """처리 중 예외 — 세고, 같은 자리는 DROP_LOG_SEC 에 한 줄만 남긴다 (첫 번은 traceback 까지)."""
+        self.stats['errors'] = self.stats.get('errors', 0) + 1
+        now = self.clock()
+        last = self.err_log.get(where)
+        if last is None:
+            import traceback
+            log('🔴 처리 예외 %s: %r\n%s' % (where, e, traceback.format_exc()))
+        elif now - last < DROP_LOG_SEC:
+            return
+        else:
+            log('🔴 처리 예외 %s: %r (누적 %d)' % (where, e, self.stats['errors']))
+        self.err_log[where] = now
 
     def close(self):
         for link in self.links:
@@ -669,7 +688,13 @@ def main(argv=None):
         log('링크 선택 %s · 제어 http://%s:%d' % (svc.mode, ctl[0], ctl[1]))
     try:
         while True:
-            svc.step()
+            try:
+                svc.step()
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:      # 주기 하나가 터져도 서비스는 산다 — 하트비트 전달이 끊기지 않게
+                svc._error('step', e)
+                time.sleep(0.05)
     except KeyboardInterrupt:
         log('종료')
     finally:
