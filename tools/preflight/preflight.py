@@ -83,12 +83,12 @@ EXPECT = {
     # 🔴 배터리 저전압 대응. 이 값들이 어긋나면 "알아서 돌아온다" 가 거짓이 된다.
     #    근거: FC_CHANGELOG.md
     'COM_LOW_BAT_ACT': (3, 'blk', '저전압 시 RTL 이어야 한다. 0 이면 경고만 하고 계속 난다'),
-    'BAT_LOW_THR':     (0.15, 'warn', '잔량 15% 경고'),
-    'BAT_CRIT_THR':    (0.07, 'warn', '잔량 7% 위험'),
+    'BAT_LOW_THR':     (0.30, 'warn', '잔량 30% 경고 (2026-11-18)'),
+    'BAT_CRIT_THR':    (0.20, 'warn', '잔량 20% 자동 RTL (COM_LOW_BAT_ACT=3, 2026-11-18)'),
     'BAT_EMERGEN_THR': (0.05, 'warn', '잔량 5% 비상 — 즉시 착륙'),
     'BAT1_CAPACITY':   (16000, 'warn', '16000 mAh. 틀리면 잔량 %가 통째로 어긋난다'),
     'BAT1_V_CHARGED':  (4.2, 'warn', '셀 만충 전압'),
-    'BAT1_V_EMPTY':    (3.6, 'warn', '셀 공전압'),
+    'BAT1_V_EMPTY':    (3.5, 'warn', '셀 0% 전압 — 충전기(HOTA) % 에 맞춤 (2026-11-18)'),
     'CBRK_SUPPLY_CHK': (0, 'warn', '0 = 공급 검사 켜짐. 풀면 전원 이상을 못 잡는다'),
 
     # 착륙·arm. 지상 시험용으로 바꿔 둔 것이 남아 있기 쉬운 자리다.

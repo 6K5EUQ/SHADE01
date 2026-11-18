@@ -44,9 +44,9 @@ BASE_PARAMS = {
     'COM_ARM_WO_GPS': (1, 6), 'MIS_TAKEOFF_ALT': (20.0, 9),
     'NAV_FORCE_VT': (1, 6),
     # 아래는 같은 스냅샷 (MIS_DIST_1WP 는 덤프에 없어 PX4 기본값)
-    'COM_RC_LOSS_T': (1.0, 9), 'COM_LOW_BAT_ACT': (3, 6), 'BAT_LOW_THR': (0.15, 9),
-    'BAT_CRIT_THR': (0.07, 9), 'BAT_EMERGEN_THR': (0.05, 9), 'BAT1_CAPACITY': (16000.0, 9),
-    'BAT1_V_CHARGED': (4.2, 9), 'BAT1_V_EMPTY': (3.6, 9), 'CBRK_SUPPLY_CHK': (0, 6),
+    'COM_RC_LOSS_T': (1.0, 9), 'COM_LOW_BAT_ACT': (3, 6), 'BAT_LOW_THR': (0.30, 9),
+    'BAT_CRIT_THR': (0.20, 9), 'BAT_EMERGEN_THR': (0.05, 9), 'BAT1_CAPACITY': (16000.0, 9),
+    'BAT1_V_CHARGED': (4.2, 9), 'BAT1_V_EMPTY': (3.5, 9), 'CBRK_SUPPLY_CHK': (0, 6),
     'COM_DISARM_LAND': (2.0, 9), 'COM_ARM_MAG_ANG': (60, 6), 'SENS_BOARD_ROT': (0, 6),
     'MPC_XY_VEL_MAX': (8.0, 9), 'MPC_Z_VEL_MAX_UP': (3.0, 9), 'MPC_TILTMAX_AIR': (30.0, 9),
     'COM_DISARM_PRFLT': (10.0, 9), 'SDLOG_MODE': (0, 6), 'SDLOG_PROFILE': (1, 6),
