@@ -10,6 +10,7 @@ import gzip
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -35,8 +36,11 @@ PIPE_WRITE_TIMEOUT = 5.0    # 캠 실시간 — 앱이 이만큼 안 받아 가�
 PIPE_BUF = 64 * 1024        # 캠 실시간 소켓 버퍼
 PEER_RETRY_S = 5.0          # Tailscale 입구를 못 열면 이 간격으로 다시
 # 기내 녹화 — 로그 재생 중 캠 버튼. 보는 PC 가 Pi5 에서 받아 여기 둔다 (한 번 받으면 다시 안 받는다)
-DEFAULT_RECCACHE = Path.home() / '.cache' / 'shadex' / 'camrec'
-REC_CACHE_CAP = 20 * 1024 ** 3   # 넘으면 오래 안 본 것부터 지운다
+# 🔴 Pi5 녹화를 받아 두는 곳 — 영상 제작에 쓰므로 사람이 찾는 자리에 두고 지우지 않는다 (2026-11-18).
+#    예전 자리(~/.cache/shadex/camrec, 20 GB 넘으면 오래 안 본 것부터 지웠다)는 시작할 때 옮긴다.
+DEFAULT_RECCACHE = Path(os.environ.get('SHADEX_RECCACHE') or Path.home() / 'Videos' / 'shade01').expanduser()
+OLD_RECCACHE = Path.home() / '.cache' / 'shadex' / 'camrec'
+REC_CACHE_CAP = None             # None = 지우지 않는다. 숫자(바이트)면 넘을 때 오래 안 본 것부터 지운다
 REC_NAME = re.compile(r'^\d{8}_\d{6}(_\d+)?\.mp4$')   # pi/cam/shadex_cam.py 와 같은 이름꼴
 REC_RETRY_S = 10.0          # 받기에 실패한 녹화는 이만큼 뒤에 다시
 REC_CHUNK = 256 * 1024
@@ -583,6 +587,29 @@ def parse_range(h, size):
     return a, min(b, size - 1)
 
 
+def move_old_recs(old=OLD_RECCACHE, new=DEFAULT_RECCACHE):
+    """예전 캐시 자리의 녹화를 새 자리로 옮긴다. 새 자리에 같은 이름이 있으면 옛것만 지운다. 옮긴 개수."""
+    n = 0
+    try:
+        olds = [f for f in Path(old).glob('*.mp4') if REC_NAME.match(f.name)]
+    except OSError:
+        return 0
+    if not olds:
+        return 0
+    Path(new).mkdir(parents=True, exist_ok=True)
+    for f in olds:
+        try:
+            dst = Path(new) / f.name
+            if dst.exists() and dst.stat().st_size == f.stat().st_size:
+                f.unlink()
+            elif not dst.exists():
+                shutil.move(str(f), str(dst))
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 class RecCache:
     """Pi5 녹화를 이 PC 에 받아 둔다. 이름마다 한 번에 하나만 받고(.part → 이름 바꾸기), 받는 동안은 진행을 알려 준다."""
 
@@ -642,7 +669,9 @@ class RecCache:
                 j.update(state='error', code=code, at=self.clock())
 
     def trim(self, keep=None):
-        """합이 cap 을 넘으면 오래 안 본(mtime) 것부터 지운다. keep 은 남긴다."""
+        """합이 cap 을 넘으면 오래 안 본(mtime) 것부터 지운다. keep 은 남긴다. cap 이 None 이면 안 지운다."""
+        if self.cap is None:
+            return
         try:
             fs = [(f.stat().st_mtime, f.stat().st_size, f) for f in self.d.glob('*.mp4') if REC_NAME.match(f.name)]
         except OSError:
@@ -667,7 +696,8 @@ class Ctx:
                  hb_send=None, rtl_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
                  fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
-                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True):
+                 master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True,
+                 reccache=None):
         # role: master = rim3·Pi5 (FC 와 붙는다) · remote = ku·gram·sw (화면은 같고 /api 는 master(Pi5)로 넘긴다)
         self.role = role
         # 🔴 FC 미션·파라미터는 rim3 에서만 (SHADEX_FC_CONTROL=0 — Pi5 백엔드). ku·gram·sw 는 Pi5 로 넘기므로 같이 막힌다
@@ -675,7 +705,7 @@ class Ctx:
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
         self.cam = os.environ.get('SHADEX_CAM', DEFAULT_CAM).rstrip('/')   # 캠 실시간 — share_via 가 있으면 그쪽으로 넘긴다
-        self.reccache = RecCache(Path(cache).parent / 'camrec')   # 기본 ~/.cache/shadex/camrec (타일 옆)
+        self.reccache = RecCache(Path(reccache) if reccache else Path(cache).parent / 'camrec')   # main 은 DEFAULT_RECCACHE
         self.logsync_via = None        # 로그 올리기를 넘길 곳 — rim3 에 FC USB 가 없을 때 Pi5 백엔드
         self.logsync_force = False     # True 면 USB 유무와 상관없이 늘 넘긴다
         self.master = master.rstrip('/')
@@ -1494,7 +1524,10 @@ def main():
               peers=[x for x in a.peers.split(',') if x], web=a.web, lte=probe,
               hb_send=udp_gcs_sender(fc_host, fc_port) if master else None,
               rtl_send=udp_rtl_sender(fc_host, fc_port) if master else None,
-              fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0')
+              fc_control=os.environ.get('SHADEX_FC_CONTROL', '1') != '0', reccache=DEFAULT_RECCACHE)
+    moved = move_old_recs()
+    if moved:
+        print('camrec: 예전 캐시에서 %d개를 %s 로 옮겼다' % (moved, DEFAULT_RECCACHE), flush=True)
     # 🔴 웹 중계는 기체 Pi5 가 한다 (2026-11-06) — rim3 의 「공유」 버튼은 Pi5 의 shade-livepush 를 켜고 끈다
     ctx.share_via = os.environ.get('SHADEX_SHARE_VIA', lte_url if master else '') or None
     # 로그 올리기도 같다 — rim3 에 FC USB 가 없으면 Pi5 백엔드가 한다 (SHADEX_LOGSYNC_VIA 로 늘 넘기게 할 수도 있다)

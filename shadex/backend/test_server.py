@@ -1093,3 +1093,25 @@ def wait_until(cond, s=5.0):
             return True
         time.sleep(0.05)
     return False
+
+
+def test_reccache_keeps_all_by_default(tmp_path):
+    """영상 제작용 — 기본은 지우지 않는다 (2026-11-18)."""
+    c = S.RecCache(tmp_path)
+    assert c.cap is None
+    (tmp_path / '20261117_164753.mp4').write_bytes(b'x' * 100)
+    c.trim()
+    assert (tmp_path / '20261117_164753.mp4').exists()
+
+
+def test_move_old_recs(tmp_path):
+    old, new = tmp_path / 'old', tmp_path / 'new'
+    old.mkdir()
+    (old / '20261110_155305.mp4').write_bytes(b'a')
+    (old / '20261117_164753.mp4').write_bytes(b'bb')
+    (old / 'note.txt').write_text('x')
+    new.mkdir()
+    (new / '20261117_164753.mp4').write_bytes(b'bb')                  # 이미 있다 — 옛것만 지운다
+    assert S.move_old_recs(old, new) == 1
+    assert (new / '20261110_155305.mp4').read_bytes() == b'a'
+    assert not (old / '20261117_164753.mp4').exists() and (old / 'note.txt').exists()
