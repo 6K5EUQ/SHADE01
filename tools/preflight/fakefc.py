@@ -40,10 +40,10 @@ BASE_PARAMS = {
     'NAV_ACC_RAD': (3.0, 9), 'BAT1_N_CELLS': (6, 6), 'MPC_THR_HOVER': (0.65, 9),
     'MAV_0_RATE': (1400, 6), 'MAV_0_FORWARD': (0, 6), 'RC_MAP_KILL_SW': (9, 6),
     'COM_PREARM_MODE': (2, 6),
-    'SENS_DPRES_OFF': (22.41318702697754, 9), 'COM_RC_IN_MODE': (3, 6),
+    'SENS_DPRES_OFF': (22.41318702697754, 9), 'ASPD_SCALE_1': (1.0, 9), 'COM_RC_IN_MODE': (3, 6),
     'COM_ARM_WO_GPS': (1, 6), 'MIS_TAKEOFF_ALT': (20.0, 9),
     'NAV_FORCE_VT': (1, 6),
-    # 아래는 같은 스냅샷 (MIS_DIST_1WP · CBRK_AIRSPD_CHK 는 덤프에 없어 PX4 기본값)
+    # 아래는 같은 스냅샷 (MIS_DIST_1WP 는 덤프에 없어 PX4 기본값)
     'COM_RC_LOSS_T': (1.0, 9), 'COM_LOW_BAT_ACT': (3, 6), 'BAT_LOW_THR': (0.15, 9),
     'BAT_CRIT_THR': (0.07, 9), 'BAT_EMERGEN_THR': (0.05, 9), 'BAT1_CAPACITY': (16000.0, 9),
     'BAT1_V_CHARGED': (4.2, 9), 'BAT1_V_EMPTY': (3.6, 9), 'CBRK_SUPPLY_CHK': (0, 6),
@@ -54,7 +54,7 @@ BASE_PARAMS = {
     'EKF2_HGT_REF': (1, 6), 'FD_FAIL_P': (60, 6), 'FD_FAIL_R': (60, 6),
     'MIS_DIST_1WP': (900.0, 9),
     'CBRK_FLIGHTTERM': (121212, 6), 'CBRK_IO_SAFETY': (22027, 6),
-    'CBRK_USB_CHK': (197848, 6), 'CBRK_AIRSPD_CHK': (0, 6),
+    'CBRK_USB_CHK': (197848, 6),
     'COM_FLTMODE1': (3, 6), 'COM_FLTMODE2': (8, 6), 'COM_FLTMODE3': (1, 6),
     'COM_FLTMODE4': (2, 6), 'COM_FLTMODE5': (2, 6), 'COM_FLTMODE6': (5, 6),
 }

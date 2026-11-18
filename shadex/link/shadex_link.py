@@ -446,7 +446,7 @@ class Service:
             if link is None:
                 continue                 # 꺼 둔 링크(--pi off 등)는 상태에 안 낸다
             t = link.last_rx if link.active else None
-            links[kind] = {'up': self._alive(link, now),
+            links[kind] = {'up': self._alive(link, now), 'open': link.active,   # open: 상행을 보낼 수 있다(하행과 별개)
                            'age': None if t is None else round(now - t, 1)}
             if kind == 'ELRS' and link.dbm is not None:
                 links[kind]['dbm'] = link.dbm

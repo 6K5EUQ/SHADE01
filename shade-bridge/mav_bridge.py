@@ -77,6 +77,10 @@ PEER_TIMEOUT = 30.0
 
 # 시리얼이 사라졌을 때 다시 열어보는 간격.
 REOPEN_INTERVAL = 2.0
+# 🔴 FC 쓰기 제한시간 (2026-11-18). FC 가 받기를 멈추면(USB 버퍼가 참) 쓰기가 영원히 막혀 루프 전체 — FC 읽기·
+#    중계·먹통 감시까지 — 가 선다. 넘으면 그 datagram 만 버리고, WRITE_STALL_S 넘게 이어지면 포트를 다시 연다.
+WRITE_TIMEOUT_S = 0.2
+WRITE_STALL_S = 3.0
 STALL_EXIT_S = 30        # 장치가 보이는데 FC 데이터가 이만큼 없으면 먹통으로 보고 종료한다
 
 # Tailscale 주소가 아직 없을 때 다시 찾아보는 간격 (부팅 직후 레이스).
@@ -358,7 +362,7 @@ def open_serial(path=None, baud=None):
         port = fcport.find_port() if path == fcport.BY_ID else path
         if port is None:
             return None, fcport.NO_PORT
-        ser = serial.Serial(port, baud or BAUD, timeout=0, exclusive=True)
+        ser = serial.Serial(port, baud or BAUD, timeout=0, write_timeout=WRITE_TIMEOUT_S, exclusive=True)
     except (serial.SerialException, OSError) as e:
         return None, e
     return ser, None
@@ -555,6 +559,8 @@ def main():
     # 시리얼이 끊긴 동안 명령을 버렸다고 이미 알렸는지.
     dropped_while_down = False
     gate = StaleGate()
+    write_stall_since = None      # FC 쓰기 제한시간이 처음 걸린 때 — 성공하면 None
+    write_dropped = 0
     stale_logged = 0.0
 
     # 최근에 패킷을 보내온 GCS. {(ip, port): 마지막 수신 시각}
@@ -816,6 +822,23 @@ def main():
                 if True:
                     try:
                         ser.write(data)
+                        write_stall_since = None
+                    except serial.SerialTimeoutException:
+                        write_dropped += 1
+                        if write_stall_since is None:
+                            write_stall_since = now
+                            log("mav_bridge: FC 쓰기 %.1f초 제한 넘음 - 그 명령은 버린다 (누적 %d)"
+                                % (WRITE_TIMEOUT_S, write_dropped))
+                        if now - write_stall_since < WRITE_STALL_S:
+                            continue
+                        log("mav_bridge: FC 쓰기가 %.0f초째 막힌다 - 포트를 다시 연다" % WRITE_STALL_S)
+                        write_stall_since = None
+                        try:
+                            ser.close()
+                        except Exception:
+                            pass
+                        ser = None
+                        break
                     except (serial.SerialException, OSError) as e:
                         log("mav_bridge: serial write failed (%s) - will reopen" % e)
                         try:

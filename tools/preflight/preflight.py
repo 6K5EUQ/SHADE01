@@ -117,8 +117,6 @@ CBRK_OPEN = {
                                '스위치를 안 눌러도 모터가 돌 수 있다.'),
     'CBRK_USB_CHK':    (197848, 'USB 가 꽂힌 채로도 시동(arm)을 허용한다. '
                                 '정비 중 모터가 도는 사고로 이어질 수 있다.'),
-    'CBRK_AIRSPD_CHK': (162128, '대기속도계 이상 검사를 건너뛴다. '
-                                '피토관이 막혀도 경고가 안 뜬다.'),
 }
 
 # 스위치는 "매핑되어 있기만" 하면 된다. 채널 번호는 조종기 구성에 따라 바뀐다.
@@ -129,6 +127,7 @@ MUST_BE_MAPPED = {
 # 값을 보여만 주고 판정하지 않는 것. 맥락이 있어야 읽히는 값들이다.
 INFORM = {
     'SENS_DPRES_OFF':  '피토관 영점 — 센서 온도 1 °C 당 약 −2.5 Pa 움직인다 (9~10월 −3.06, 11월 22.41 이 맞음). 고정익 비행 당일 피토관을 덮고 SHADEX 피토 보정',
+    'ASPD_SCALE_1':    '피토 배율 — 1.0 이면 아직 학습 전. 고정익 원선회로만 학습된다 (ASPD_SCALE_APPLY=2). 천이 완료 판정이 이 값에 달렸다',
     'COM_RC_IN_MODE':  '0=RC only, 1=MAVLink, 3=둘 다',
     'COM_ARM_WO_GPS':  '1 이어도 Position·Mission 은 자체 검사가 막는다',
     'MIS_TAKEOFF_ALT': '미션 이륙 고도',
@@ -616,7 +615,7 @@ def check_params(r, p):
     # 이름을 붙여 두면 절차 목록이 저절로 절 단위로 줄선다.
     G = {
         'RC_MAP_TRANS_SW': '고정익·천이', 'VT_ELEV_MC_LOCK': '고정익·천이',
-        'VT_ARSP_TRANS': '고정익·천이', 'ASPD_FALLBACK': '고정익·천이', 'FW_AIRSPD_STALL': '고정익·천이', 'FW_AIRSPD_MIN': '고정익·천이',
+        'VT_ARSP_TRANS': '고정익·천이', 'ASPD_FALLBACK': '에어스피드', 'FW_AIRSPD_STALL': '고정익·천이', 'FW_AIRSPD_MIN': '고정익·천이',
         'FW_AIRSPD_TRIM': '고정익·천이', 'FW_AIRSPD_MAX': '고정익·천이', 'VT_FW_MIN_ALT': '고정익·천이',
         'VT_FW_QC_P': '고정익·천이', 'VT_FW_QC_R': '고정익·천이', 'VT_QC_ALT_LOSS': '고정익·천이',
         'NAV_RCL_ACT': 'failsafe', 'NAV_DLL_ACT': 'failsafe',
@@ -629,7 +628,7 @@ def check_params(r, p):
         'BAT1_N_CELLS': '전원', 'MPC_THR_HOVER': '전원',
         'MAV_0_RATE': '링크', 'MAV_0_FORWARD': '링크',
         'COM_RC_IN_MODE': '링크', 'COM_ARM_WO_GPS': '항법·미션',
-        'SENS_DPRES_OFF': '센서', 'SENS_BOARD_ROT': '센서',
+        'SENS_DPRES_OFF': '에어스피드', 'ASPD_SCALE_1': '에어스피드', 'SENS_BOARD_ROT': '센서',
         'COM_LOW_BAT_ACT': '전원', 'BAT_LOW_THR': '전원', 'BAT_CRIT_THR': '전원',
         'BAT_EMERGEN_THR': '전원', 'BAT1_CAPACITY': '전원',
         'BAT1_V_CHARGED': '전원', 'BAT1_V_EMPTY': '전원', 'CBRK_SUPPLY_CHK': '전원',
@@ -962,7 +961,7 @@ def check_live(r, tel, msgs):
     # ⚠️ 실내에서는 **에어컨 바람**이 그대로 읽힌다 (2026-09-13 실측 +2.2 m/s).
     #    그 값으로 영점을 판정하지 마라 — 한 번 「과보정」이라 오판하고 철회했다.
     #    판정은 야외 무풍 또는 실비행 로그로 한다 (CLAUDE.md 「값을 뽑을 때」).
-    r.group = '센서'
+    r.group = '에어스피드'
     a = tel.get('airspeed')
     if a is not None:
         if a > 1.5:
@@ -1031,9 +1030,9 @@ def check_live(r, tel, msgs):
     p1, p2 = tel.get('imu_press'), tel.get('baro_press')
     if p1 is not None and p2 is not None:
         gap = abs(p1 - p2)
-        r.add('info', '기압계 2중', '%.2f / %.2f hPa (차 %.2f)' % (p1, p2, gap),
-              'HIGHRES_IMU 와 SCALED_PRESSURE 는 다른 센서다. 정상 편차가 '
-              '얼마인지는 아직 실측이 없다 — 실내 조회값으로 판정하지 마라')
+        r.add('info', '기압계', '%.2f / %.2f hPa (차 %.2f)' % (p1, p2, gap),
+              '같은 기압계 하나다 — HIGHRES_IMU 는 보정값, SCALED_PRESSURE 는 원시값. '
+              '차의 대부분은 CAL_BARO0_OFF(482 Pa ≈ 4.8 hPa) 보정이다. 피토와 무관')
 
     # ── 액추에이터 출력 ───────────────────────────────────────────────
     # 🔴 **번호마다 기대값이 다르다.** 이 기체는 VTOL(4+1)이라 servo1·2 는
@@ -1160,7 +1159,7 @@ GROUP_NEEDS = {
     '고정익·천이': {
         'params': ['RC_MAP_TRANS_SW', 'VT_ELEV_MC_LOCK', 'VT_ARSP_TRANS', 'FW_AIRSPD_STALL', 'FW_AIRSPD_MIN',
                    'FW_AIRSPD_TRIM', 'FW_AIRSPD_MAX', 'VT_FW_MIN_ALT', 'VT_FW_QC_P', 'VT_FW_QC_R',
-                   'VT_QC_ALT_LOSS', 'ASPD_FALLBACK'] + FLTMODE_PARAMS,
+                   'VT_QC_ALT_LOSS'] + FLTMODE_PARAMS,
         'tel': ['vtol_state'],
     },
     'failsafe': {
@@ -1189,9 +1188,13 @@ GROUP_NEEDS = {
         # 값이 None 인 것도 판정거리다 ("전압 없음").
         'tel': ['sensors_present'],
     },
+    '에어스피드': {
+        'params': ['SENS_DPRES_OFF', 'ASPD_SCALE_1', 'ASPD_FALLBACK'],
+        'tel': ['airspeed'],
+    },
     '센서': {
-        'params': ['SENS_DPRES_OFF', 'SENS_BOARD_ROT'],
-        'tel': ['sensors_health', 'airspeed', 'acc_mag', 'gyro_mag', 'mag_mag',
+        'params': ['SENS_BOARD_ROT'],
+        'tel': ['sensors_health', 'acc_mag', 'gyro_mag', 'mag_mag',
                 'imu_temp', 'baro_press'],
     },
     '기체 상태': {
@@ -1242,6 +1245,7 @@ GROUP_LABEL = {
     '항법·미션':       '항법 파라미터',
     'GPS·추정':       'GPS · 추정기',
     '전원':           '전원 · 배터리',
+    '에어스피드':      '에어스피드 (피토)',
     '센서':           'FC 센서',
     '기체 상태':       '기체 상태',
     '링크':           '링크 · 조종기',
@@ -1284,7 +1288,7 @@ def group_progress(name, params, mission, tel, elapsed, secs):
 
 # 묶음을 화면에 낼 순서. 여기 없는 이름은 뒤에 붙는다.
 # 🔴 순서는 **현장 점검 순서**다 — 먼저 막을 것(고정익·천이·failsafe)을 위로 둔다.
-GROUP_ORDER = ['고정익·천이', 'failsafe', '회로차단기', '지오펜스', '미션',
+GROUP_ORDER = ['고정익·천이', '에어스피드', 'failsafe', '회로차단기', '지오펜스', '미션',
                '항법·미션', 'ARM 조건', 'GPS·추정', '전원', '센서', '기체 상태',
                '기동 한계', '링크', '기록', '파라미터', 'FC 자신의 말']
 

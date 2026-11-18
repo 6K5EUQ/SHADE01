@@ -284,7 +284,7 @@ class MissionService:
             back = None
             try:
                 back = self._dl(m)
-                diffs = ml.compare_diffs(plan, back)
+                diffs = ml.compare_diffs(plan, back, self.yaw_unspecified)
                 self._publish(ml.msgs_to_api(back))
             except ml.MissionError as e:
                 diffs = ['되읽기 실패: %s' % e]

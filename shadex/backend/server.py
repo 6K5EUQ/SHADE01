@@ -139,6 +139,25 @@ def udp_gcs_sender(host='127.0.0.1', port=14561):
 
 RTL_REPEAT, RTL_GAP = 6, 0.5   # 하행이 끊기면 FC 응답을 못 보니 같은 명령을 3초 동안 되풀이한다
 
+RTL_CONFIRM_S = 3.0            # 보낸 뒤 FC 모드가 RTL 로 바뀌는지 트래커로 이만큼 본다
+
+
+def rtl_gate(st):
+    """링크 서비스 상태로 RTL 버튼을 받을지. (거절 코드, 이유, 보낼 링크들) — 받으면 코드 None.
+
+    🔴 앱 RTL 버튼은 링크가 끊겼을 때만이다 (2026-11-18) — 화면이 LINK LOST·ELRS LOST 일 때만 버튼을 내고,
+       ELRS 가 살아 있으면 RTL 은 조종기 모드 스위치로 건다. 하행이 끊겨도 상행은 살아 있을 수 있어
+       「보낼 수 있는 링크(open)」가 하나라도 있으면 보낸다."""
+    if st is None:
+        return 503, '링크 서비스 없음', []
+    links = st.get('links') or {}
+    if (links.get('ELRS') or {}).get('up'):
+        return 409, 'ELRS 정상', []
+    via = [k for k, v in links.items() if v.get('open')]
+    if not via:
+        return 503, '보낼 링크 없음', []
+    return None, '', via
+
 
 def udp_rtl_sender(host='127.0.0.1', port=14561):
     """MAV_CMD_NAV_RETURN_TO_LAUNCH 를 하트비트와 같은 길(sysid 255 / comp 190)로 보내는 함수를 만든다."""
@@ -707,6 +726,28 @@ def make_handler(ctx, peer=False):
             except Exception:
                 return None
 
+        def _linkctl_state(self):
+            try:
+                req = urllib.request.Request(ctx.linkctl + '/state', headers={'X-SHADEX': '1'})
+                with urllib.request.urlopen(req, timeout=2) as r:
+                    return json.loads(r.read())
+            except Exception:
+                return None
+
+        def _wait_rtl(self, secs):
+            end = time.monotonic() + secs
+            while True:
+                r = self._tracker('/api/state?track=0')
+                try:
+                    j = json.loads(r[1]) if r and r[0] == 200 else {}
+                except ValueError:
+                    j = {}
+                if j.get('live') and (j.get('d') or {}).get('mode') == 'AUTO.RTL':
+                    return True
+                if time.monotonic() >= end:
+                    return False
+                time.sleep(0.25)
+
         def _proxy(self, pathq):
             r = self._tracker(pathq)
             if r is None:
@@ -1224,8 +1265,14 @@ def make_handler(ctx, peer=False):
                 self._body()
                 if ctx.rtl_send is None:
                     return self._send(503, {'ok': False, 'error': 'no link'})
+                via = None
+                if ctx.fc_control:         # rim3 — 링크 서비스를 거친다. 보내기 전에 그 상태를 본다
+                    code, err, via = rtl_gate(self._linkctl_state())
+                    if code:
+                        return self._send(code, {'ok': False, 'error': err})
                 threading.Thread(target=rtl_burst, args=(ctx.rtl_send, RTL_REPEAT, RTL_GAP), daemon=True).start()
-                return self._send(200, {'ok': True})
+                # 보낸 뒤 FC 가 RTL 로 바뀌었는지 — 하행이 끊겼으면 확인할 길이 없다(confirmed False)
+                return self._send(200, {'ok': True, 'via': via, 'confirmed': self._wait_rtl(RTL_CONFIRM_S)})
             if u.path == '/api/wifi':
                 d = self._json() or {}
                 if ctx.share_via:

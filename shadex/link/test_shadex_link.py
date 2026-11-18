@@ -287,7 +287,7 @@ class TestSelect(Rig):
         self.elrs.watch()
         self.pump(1)
         st = self.svc.state()
-        self.assertEqual(st['links']['ELRS'], {'up': False, 'age': None})
+        self.assertEqual(st['links']['ELRS'], {'up': False, 'open': False, 'age': None})
         self.assertEqual(st['active'], 'USB')
 
     def test_pinned_dead_5s_falls_back_then_returns(self):
@@ -307,8 +307,8 @@ class TestSelect(Rig):
         self.clock.t += 1.25
         st = self.svc.state()
         self.assertEqual(st, {'mode': 'auto', 'active': 'USB', 'fallback': False,
-                              'links': {'USB': {'up': True, 'age': 1.2},
-                                        'ELRS': {'up': True, 'age': 1.2}}})
+                              'links': {'USB': {'up': True, 'open': True, 'age': 1.2},
+                                        'ELRS': {'up': True, 'open': True, 'age': 1.2}}})
         for bad in ('usb', 'Pi', None, ''):
             with self.assertRaises(ValueError):
                 self.svc.select(bad)

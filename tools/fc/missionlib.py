@@ -503,7 +503,7 @@ def upload(m, items, timeout=10, retries=0, yaw_unspecified=True, log=print):
     raise MissionError('FC 가 항목을 요청하지 않는다')
 
 
-def compare_diffs(sent, got):
+def compare_diffs(sent, got, yaw_unspecified=True):
     """올린 것과 되읽은 것의 차이 목록. 비면 같다. CRC 가 없으니 이것이 유일한 확인이다."""
     if len(sent) != len(got):
         return ['개수가 다르다: 보낸 %d, 받은 %d' % (len(sent), len(got))]
@@ -526,7 +526,38 @@ def compare_diffs(sent, got):
         for name, a, b in checks:
             if a != b:
                 diffs.append('%d번 %s: 보낸 %s ≠ 받은 %s' % (i, name, a, b))
+        # 선회 반경·정지 반경·기수·자동 진행 (2026-11-18) — PX4 가 되돌려 주는 칸만 본다 (mavlink_mission.cpp
+        # format_mavlink_mission_item). 기수는 PX4 가 0~360 으로 감아 두니 각도로, NaN(지정 안 함)은 NaN 끼리 같다.
+        for k in READBACK_PARAMS.get(s['command'], ()):
+            b = getattr(g, 'param%d' % (k + 1), None)
+            if b is None:
+                continue
+            a = _param(p[k], k, yaw_unspecified)
+            if k == 3:
+                same = (math.isnan(a) and math.isnan(b)) or (
+                    not math.isnan(a) and not math.isnan(b) and abs((a - b + 180) % 360 - 180) < 0.1)
+                name = '기수'
+            else:
+                same = round(a, 2) == round(b, 2)
+                name = '반경' if (s['command'], k) in RADIUS_PARAMS else 'param%d' % (k + 1)
+            if not same:
+                diffs.append('%d번 %s: 보낸 %s ≠ 받은 %s' % (i, name, a, b))
+        ac = getattr(g, 'autocontinue', None)
+        if ac is not None and int(bool(s.get('autoContinue', True))) != int(ac):
+            diffs.append('%d번 자동 진행: 보낸 %d ≠ 받은 %d' % (i, int(bool(s.get('autoContinue', True))), ac))
     return diffs
+
+
+# 되읽기에서 더 보는 칸 (0 부터) — PX4 v1.17 이 그 명령에 대해 저장해 되돌려 주는 것만.
+# LOITER_TIME(19) p4 는 xtrack 으로 돌아오고 우리는 늘 NaN 으로 보내므로 안 본다.
+READBACK_PARAMS = {
+    16: (1, 3),        # WAYPOINT: 도달 반경 · 기수
+    17: (2, 3),        # LOITER_UNLIM: 선회 반경 · 기수
+    19: (2,),          # LOITER_TIME: 선회 반경
+    31: (1,),          # LOITER_TO_ALT: 선회 반경
+    21: (3,), 22: (3,), 84: (3,), 85: (3,),   # LAND·TAKEOFF·VTOL_TAKEOFF·VTOL_LAND: 기수
+}
+RADIUS_PARAMS = {(17, 2), (19, 2), (31, 1)}
 
 
 def compare(sent, got):

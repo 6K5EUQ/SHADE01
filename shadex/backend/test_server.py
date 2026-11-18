@@ -326,20 +326,41 @@ def test_rtl_burst_repeats():
     assert sent == [0, 1, 2] and naps == [0.5, 0.5]
 
 
+def test_rtl_gate():
+    """앱 RTL 은 링크가 끊겼을 때만 — ELRS 가 살아 있으면 409, 링크 서비스·보낼 링크가 없으면 503."""
+    assert S.rtl_gate(None)[0] == 503
+    up = {'links': {'LTE': {'up': True, 'open': True}, 'ELRS': {'up': True, 'open': True}}}
+    assert S.rtl_gate(up)[0] == 409
+    lost = {'links': {'LTE': {'up': False, 'open': True}, 'ELRS': {'up': False, 'open': True}}}
+    assert S.rtl_gate(lost) == (None, '', ['LTE', 'ELRS'])
+    elrs_lost = {'links': {'LTE': {'up': True, 'open': True}, 'ELRS': {'up': False, 'open': False}}}
+    assert S.rtl_gate(elrs_lost) == (None, '', ['LTE'])
+    closed = {'links': {'LTE': {'up': False, 'open': False}, 'ELRS': {'up': False, 'open': False}}}
+    assert S.rtl_gate(closed)[0] == 503
+
+
 def test_rtl_endpoint(env, monkeypatch):
-    """RTL — 앱만 (X-SHADEX), 같은 명령을 되풀이해 보낸다. 보낼 길이 없으면 503."""
+    """RTL — 앱만 (X-SHADEX), 같은 명령을 되풀이해 보낸다. 보낼 길이 없으면 503. 보낸 뒤 FC 모드로 확인한다."""
     monkeypatch.setattr(S, 'RTL_GAP', 0)
+    monkeypatch.setattr(S, 'RTL_CONFIRM_S', 0.3)
     url = env.base + '/api/rtl'
     assert post(url)[0] == 503
     sent = []
     env.ctx.rtl_send = sent.append
+    code, body = post(url)
+    assert code == 503 and '링크 서비스 없음' in json.loads(body)['error']        # 링크 서비스가 없다 — 안 보낸다
+    assert sent == []
+    monkeypatch.setattr(S, 'rtl_gate', lambda st: (None, '', ['LTE']))
     assert post(url, headers={'Content-Type': 'application/json'})[0] == 403        # 남의 웹페이지
-    assert post(url)[0] == 200
+    code, body = post(url)
+    assert code == 200 and json.loads(body) == {'ok': True, 'via': ['LTE'], 'confirmed': False}   # 하행 없음 — 확인 못 함
+    TSTATE.update(live=True, d={'mode': 'AUTO.RTL'})
+    assert json.loads(post(url)[1])['confirmed'] is True
     for _ in range(50):
-        if len(sent) == S.RTL_REPEAT:
+        if len(sent) == 2 * S.RTL_REPEAT:
             break
         time.sleep(0.02)
-    assert sent == list(range(S.RTL_REPEAT))
+    assert sent == list(range(S.RTL_REPEAT)) * 2
 
 
 def test_udp_rtl_sender_packs_command_long():
@@ -463,7 +484,8 @@ def test_remote_role_forwards_to_master(env, tmp_path):
         assert code == 200 and json.loads(body)['on'] is True and env.state['on']  # 쓰기도 rim3 에서 실행
         sent = []
         env.ctx.rtl_send = sent.append
-        assert post(rb + '/api/rtl')[0] == 200                                     # RTL 도 rim3 가 보낸다
+        env.ctx.fc_control = False                                                  # 원격 앱의 master 는 Pi5 (링크 서비스 없음)
+        assert post(rb + '/api/rtl')[0] == 200                                     # RTL 은 master 가 보낸다
         rows = json.loads(get(rb + '/api/logs')[1])
         assert rows[0]['title'].startswith('log_98 · 2026-08-25 18:11')            # 로그 목록은 웹에서
         assert post(rb + '/api/share', b'{"on": true}', headers={'Content-Type': 'application/json'})[0] == 403  # 이 PC 의 CSRF 막기는 그대로

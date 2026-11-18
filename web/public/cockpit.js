@@ -2860,10 +2860,12 @@ ${CAM_CSS}
       return;
     }
     b.disabled = true; b.classList.remove('arm');
-    let ok = false;
-    try { ok = (await misApi('/api/rtl', {})).status === 200; } catch { /* 아래에서 실패 표시 */ }
-    b.textContent = ok ? 'RTL 보냄' : 'RTL 실패';
-    b._t = setTimeout(rtlReset, 4000);
+    // 백엔드가 링크 서비스를 확인하고 보낸 뒤, 3초 안에 FC 모드가 RTL 로 바뀌는지 본다 (하행이 끊겼으면 확인 못 함)
+    let r = null;
+    try { r = await misApi('/api/rtl', {}); } catch { /* 아래에서 실패 표시 */ }
+    b.textContent = !r ? 'RTL 실패 · 앱 백엔드 없음' : r.status !== 200 ? 'RTL 실패 · ' + (r.j.error || r.status)
+      : r.j.confirmed ? 'RTL 확인' : 'RTL 보냄 · 응답 없음';
+    b._t = setTimeout(rtlReset, 6000);
   });
   // 기록 패널 머리에 업로드(FC 로그 → 랩서버) 버튼
   $('recX').insertAdjacentHTML('beforebegin', '<button class="up" id="pbUp"><svg class="i"><use href="#i-up"/></svg><span class="ring"><i class="spin"></i><b class="pct"></b></span><svg class="i warn"><use href="#i-warn"/></svg><b class="cnt"></b></button>');
@@ -3167,7 +3169,13 @@ async function misUpload() {
     const r = await misApi('/api/mission/upload', { items: MIS.items, name: MIS.name, default_alt: MIS.defAlt });
     if (r.status === 403) { btnFail('misUp'); return; }
     if (r.status === 409) { misMsg(`<div class="e">${r.j.error === 'busy' ? '다른 작업 중' : '시동 중'}</div>`); return; }
-    if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '업로드 실패')}</div>`); return; }
+    // 미확인 — 응답이 끊겨 새 미션이 들어갔는지 모른다. 「이전 미션 그대로」로 읽히면 안 된다
+    if (!r.j.ok && r.j.unverified) {
+      misMsg(`<div class="e">업로드 미확인 · FC 미션 다시 읽기</div><div class="e">${esc(r.j.error || '')}</div>` +
+        (r.j.diffs || []).map((d) => `<div class="e">${esc(typeof d === 'string' ? d : JSON.stringify(d))}</div>`).join(''));
+      return;
+    }
+    if (!r.j.ok) { misMsg(`<div class="e">${esc(r.j.error || '업로드 실패')} · FC 미션 이전 그대로</div>`); return; }
     const push = { pending: '푸시 대기', done: '푸시 완료', failed: '푸시 실패' }[r.j.push] || '';
     const diffs = r.j.diffs || [];
     misMsg(`<div class="${r.j.readback_ok ? 'o' : 'e'}">${r.j.readback_ok ? '되읽기 일치' : `되읽기 불일치 ${diffs.length}`}</div>` +
