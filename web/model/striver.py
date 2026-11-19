@@ -60,11 +60,11 @@ PMBLUE = mat('pm_blue', srgb('#2b4c7e'), 0.4)
 XT = mat('xt_yellow', srgb('#e0b51f'), 0.5)
 BAYVOL = mat('bayvol', srgb('#3e6ae1'), 0.5)     # 탑재칸 클릭 영역 — 화면에서는 안 그린다
 ANOD = mat('anodized', srgb('#1d1e22'), 0.34, 0.85)        # 검정 아노다이징 알루미늄 (모터 받침)
-GUN = mat('gunmetal', srgb('#30333a'), 0.26, 0.9)          # 모터 벨
 STEEL = mat('steel', srgb('#c4c8cd'), 0.2, 1.0)            # 나사·축
 SILVER = mat('silver_alu', srgb('#c9ccd0'), 0.3, 0.95)     # 접이 관절 (무도장 CNC)
 RUBBER = mat('rubber', srgb('#141414'), 0.85)
 WHITE = mat('white_print', srgb('#ececec'), 0.55)
+PROPGREY = mat('prop_grey', srgb('#8e9195'), 0.45)       # 기수 프롭 — APC 16x12E 회색 (실기 사진 2026-11-19)
 
 def carbon_material():
     """2/2 능직 카본 — 이미지 질감 하나(한 칸 16 mm)로 굽는다. glTF 는 절차 질감을 못 싣는다."""
@@ -371,8 +371,8 @@ modifier_apply(bo, 'SUBSURF', levels=1)
 # ── 기수 모터·프롭 (검정) ─────────────────────────────────────────────
 if not DETAIL:
     cyl('nose_mount', 0.029, 0.010, (0, -0.522, -0.001), BLACK, rot=(math.pi / 2, 0, 0))
-    cyl('nose_motor', 0.026, 0.030, (0, -0.542, -0.001), GLASS, rot=(math.pi / 2, 0, 0))
-    cyl('nose_motor_band', 0.0265, 0.006, (0, -0.535, -0.001), ALU, rot=(math.pi / 2, 0, 0))
+    cyl('nose_motor', 0.026, 0.030, (0, -0.542, -0.001), ANOD, rot=(math.pi / 2, 0, 0))
+    cyl('nose_motor_band', 0.0265, 0.006, (0, -0.535, -0.001), BLACK, rot=(math.pi / 2, 0, 0))
 
 def blade_mesh(name, R, root_c, tip_c, m, thick=0.004, pitch=0.25, n=14):
     """평면형 날 한 장 — 허브(원점)에서 +X 로 뻗는다. 뿌리에서 끝으로 비틀림이 준다."""
@@ -410,15 +410,12 @@ def propeller(name, R, root_c, tip_c, m, hub_m, loc, axis='Z'):
     hub = cyl(f'{name}_hub', 0.013, 0.012, (0, 0, 0), hub_m, parent=e)
     return e
 
-if not DETAIL:
-    pn = propeller('prop_nose', 0.18, 0.030, 0.016, CARBON, BLACK, (0, -0.563, -0.001), axis='Y')
-    sp = cyl('spinner', 0.015, 0.032, (0, 0, 0.019), BLACK, parent=pn, r2=0.002)
 
 # ── 날개 ─────────────────────────────────────────────────────────────
 # 평면형은 제조사 평면도(airframes/striver-mini-vtol/images/02, 정사영)를 픽셀로 잰 값 — 날개폭 2100 mm 로
 # 축척을 맞췄고 동체 길이가 1217 mm 로 나와 제원 1200 mm 와 1.4% 맞는다 (2026-10-03).
 # 앞전은 곧고 뒷전만 줄어든다. 날개 면적 0.591 m² = 제원 59 dm².
-LE0, C0, Z0 = -0.245, 0.300, 0.080       # 뿌리 앞전·시위·높이
+LE0, C0, Z0 = -0.245, 0.300, 0.050       # 뿌리 앞전·시위·높이 — 윗면이 동체 등과 거의 같은 높이 (실기 사진 2026-11-19, 얹힌 날개 아님)
 DIH = 0.022                              # 상반각 (z/x)
 TWK = 0.2                                # 비틀림 반영 비율
 def wing_sec(x):
@@ -643,15 +640,6 @@ for sgn in (-1, 1):
     loft(f'htail_mid_{s}', [hring(x, split_prof(AFT, UE, False)) for x in mid], FOAM, parent=root)
     loft(f'htail_tip_{s}', [hring(x) for x in tip], FOAM, parent=root)
     surface(f'elevator_{s}', [hring(x, split_prof(AFT, UE, True)) for x in mid], hhinge(mid[0]), hhinge(mid[-1]))
-for sgn in (-1, 1):
-    # 뿌리 앞전 검정 띠 · 엘리베이터 힌지 홈
-    xs = sorted((sgn * 0.02, sgn * 0.075))
-    rs = []
-    for x in [xs[0] + (xs[1] - xs[0]) * k / 3 for k in range(4)]:
-        le, c = ht_sec(x)
-        rs.append(wing_ring(x, le - 0.001, c * 0.30, HT_Z - 0.0003, prof=AFT, thick=3.6))
-    loft(f'ht_root_{sgn}', rs, BLACK, parent=root)
-
 # 수직꼬리 — 앞전이 크게 후퇴하고 위 뒤쪽이 둥글다
 def vt_ring(z, le, c):
     return [Vector((v * c, le + u * c, z)) for u, v in AFT]
@@ -685,6 +673,63 @@ for sgn in (-1, 1):
         le, c = vt_at(zz)
         box(f'rudder_hinge_{sgn}{k}', (0.0015, 0.022, 0.004), vt_side(le + 0.66 * c, zz, sgn), BLACK)
 
+# ── 크루즈 ESC 창 — 기수 좌측(+X) 옆구리, MFE 6100 방열판이 보인다 (실기 사진 2026-11-19)
+def side_pt(y, z, lift=0.0):
+    """동체 +X 옆면의 (y, z) 자리 — 다듬어진(SUBSURF) 실제 면에 광선을 쏘아 찾는다."""
+    ok, loc, _, _ = fus.ray_cast(Vector((0.3, y, z)), Vector((-1, 0, 0)))
+    return Vector((loc.x + lift, y, z)) if ok else Vector((0.09 + lift, y, z))
+def side_patch(name, y0, y1, z0, z1, m, lift, n=12, k=8):
+    """옆면(+X)에 붙는 얇은 판 — 곡면을 따르는 격자 한 장, 면은 바깥(+X)을 본다."""
+    me = bpy.data.meshes.new(name)
+    V = [tuple(side_pt(y0 + (y1 - y0) * i / n, z0 + (z1 - z0) * j / k, lift)) for i in range(n + 1) for j in range(k + 1)]
+    F = [(i * (k + 1) + j, (i + 1) * (k + 1) + j, (i + 1) * (k + 1) + j + 1, i * (k + 1) + j + 1) for i in range(n) for j in range(k)]
+    me.from_pydata(V, [], F)
+    return obj(name, me, m, root, smooth=True)
+EY0, EY1, EZ0, EZ1 = -0.372, -0.300, -0.044, 0.000
+side_patch('esc_window', EY0 - 0.003, EY1 + 0.003, EZ0 - 0.003, EZ1 + 0.003, RUBBER, 0.0005)
+for i in range(9):
+    for j in range(6):
+        y = EY0 + 0.004 + i * 0.0062
+        z = EZ0 + 0.004 + j * 0.0072
+        p_ = side_pt(y, z, 0.0014)
+        box(f'esc_pin{i}{j}', (0.0012, 0.0044, 0.0054), tuple(p_), GLASS)
+side_patch('esc_label', EY1 - 0.011, EY1, EZ0, EZ1, BLACK, 0.0010, n=2, k=8)
+
+# 수직꼬리 글씨 — 실기 스티커 6K5EUQ, 좌면(+X)만. 뿌리→끝으로 읽힌다 (실기 사진 2026-11-19).
+# 글자 윗변이 앞전 쪽.
+FIN_FONT = bpy.data.fonts.load('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') \
+    if os.path.exists('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') else FONT
+# 글줄은 러더 힌지와 나란한 곧은 줄 — 힌지 앞 36 mm 를 가운데로 (글자는 기울이지 않고 줄째 돌린다).
+FZ0, FZ1 = 0.035, 0.245
+def fin_yc(z):
+    le, c = vt_at(z)
+    return le + UR * c - 0.036
+_p0 = Vector((fin_yc(FZ0), FZ0)); _p1 = Vector((fin_yc(FZ1), FZ1))
+_dv = (_p1 - _p0).normalized(); _nv = Vector((-_dv.y, _dv.x))      # 줄 방향 · 그 수직(앞전 쪽 = -Y)
+_pm = (_p0 + _p1) / 2
+_font_keep = FONT
+FONT = FIN_FONT
+for sgn in (1,):          # 실기는 좌면(+X)에만 붙어 있다 (2026-11-19)
+    def _fin_place(tx, ty, half, sgn=sgn):
+        q = _pm + _dv * tx + _nv * (ty * sgn)
+        return vt_side(q.x, q.y, sgn, 0.0009)
+    lettering(f'fin_text_{"L" if sgn > 0 else "R"}', '6K5EUQ', (_p1 - _p0).length, _fin_place)
+FONT = _font_keep
+# 수평꼬리 뿌리 결합 페어링 (위·아래 검정, 시위 전체) · 엘리베이터 힌지 클립 둘씩
+for sgn in (-1, 1):
+    s = 'L' if sgn > 0 else 'R'
+    xs = sorted((sgn * 0.028, sgn * 0.066))
+    rs = []
+    for x in [xs[0] + (xs[1] - xs[0]) * k / 3 for k in range(4)]:
+        le, c = ht_sec(x)
+        rs.append(wing_ring(x, le - 0.002, c * 0.98, HT_Z, prof=AFT, thick=1.55))
+    loft(f'ht_root_{sgn}', rs, BLACK, parent=root)
+    for k, xx in enumerate((0.13, 0.23)):
+        hp = hhinge(sgn * xx)
+        le, c = ht_sec(sgn * xx)
+        hb = HT_Z - airfoil_top(UE, AFT) * c * 0.9
+        box(f'hd_{s}_clip{k}', (0.008, 0.012, 0.004), (hp.x, hp.y, hb - 0.0015), BLACK, bevel=0.0008)
+
 # ── VTOL 로터암 (카본 원형 파이프) ─────────────────────────────────────
 ARM_Y0, ARM_Y1 = -0.562, 0.253
 FRONT_Y, BACK_Y = -0.537, 0.228     # 평면도: 앞 로터 날개 앞전 −0.292 m, 뒤 +0.473 m
@@ -711,34 +756,6 @@ def screw(name, loc, down=True, r=0.0027, washer=True, parent=root):
     hz = z + sz * (0.0006 + 0.0011)
     pcyl(f'{name}_h', r, 0.0022, (x, y, hz), STEEL, verts=24, bevel=0.0005, parent=parent)
     pcyl(f'{name}_s', r * 0.45, 0.0008, (x, y, hz + sz * 0.0008), BLACK, verts=6, parent=parent)
-
-def stadium(name, cx, cy, r, L, z0, z1, m, dirn, rr=0.009, parent=root):
-    """모터 받침 — 모터 쪽 끝은 반원, 팔 쪽 끝은 모서리가 둥근 사각. dirn = 팔이 뻗는 쪽(±Y)."""
-    pts = []
-    for k in range(25):
-        a = math.pi * k / 24
-        pts.append((cx + r * math.cos(a), cy - dirn * r * math.sin(a)))
-    ye = cy + dirn * L
-    c0 = (cx - r + rr, ye - dirn * rr)
-    for k in range(7):
-        t = math.pi / 2 * k / 6
-        pts.append((c0[0] - math.cos(t) * rr, c0[1] + dirn * math.sin(t) * rr))
-    c1 = (cx + r - rr, ye - dirn * rr)
-    for k in range(7):
-        t = math.pi / 2 * k / 6
-        pts.append((c1[0] + math.sin(t) * rr, c1[1] + dirn * math.cos(t) * rr))
-    bm = bmesh.new()
-    bot = [bm.verts.new((px, py, z0)) for px, py in pts]
-    top = [bm.verts.new((px, py, z1)) for px, py in pts]
-    n = len(pts)
-    for k in range(n):
-        bm.faces.new((bot[k], bot[(k + 1) % n], top[(k + 1) % n], top[k]))
-    bm.faces.new(bot[::-1]); bm.faces.new(top)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    o = obj(name, me, m, parent)
-    modifier_apply(o, 'BEVEL', width=0.0028, segments=3, limit_method='ANGLE')
-    return autosmooth(o)
 
 def blade_detail(name, R, m, parent, P=0.127, croot=0.021, cmax=0.038, ctip=0.021, tmax=0.13, tex=True):
     """프롭 날 한 장 — +X 로 뻗는다. 피치 P(m) 의 실제 비틀림, 뿌리에서 넓어졌다 끝이 타원으로 준다."""
@@ -769,6 +786,33 @@ def blade_detail(name, R, m, parent, P=0.127, croot=0.021, cmax=0.038, ctip=0.02
 
 def blade1550(name, R, m, parent):
     return blade_detail(name, R, m, parent)
+
+def nose_motor_vents(pre, y, r):
+    """X4120 벨 옆 통풍구 — 둘레에 검은 구멍 10개 (실기 사진 2026-11-19)."""
+    for k in range(10):
+        a = 2 * math.pi * k / 10
+        cyl(f'{pre}{k}', 0.0034, 0.0012, (r * math.cos(a), y, -0.001 + r * math.sin(a)), RUBBER,
+            rot=(0, math.pi / 2 - a, 0), verts=12)
+
+def nose_prop(detail):
+    """기수 프롭 APC 16x12E — 지름 406 mm, 피치 305 mm, 회색. 회전축 = prop_nose 의 로컬 Z (= 앞)."""
+    pn = bpy.data.objects.new('prop_nose', None)
+    scn.collection.objects.link(pn)
+    pn.parent = root
+    pn.location = (0, -0.563, -0.001)
+    pn.rotation_euler = (math.pi / 2, 0, 0)
+    if detail:
+        pcyl('prop_nose_adapter', 0.012, 0.006, (0, 0, -0.003), SILVER, bevel=0.0008, parent=pn)
+    for k in range(2):
+        b = blade_detail(f'prop_nose_b{k}', 0.203, PROPGREY, pn, P=0.305, croot=0.017, cmax=0.034, ctip=0.016, tmax=0.11, tex=False)
+        b.rotation_euler = (0, 0, math.pi * k)
+    pcyl('prop_nose_hub', 0.014, 0.012, (0, 0, 0), PROPGREY, bevel=0.0015, parent=pn)
+    pcyl('spinner', 0.0125, 0.03, (0, 0, 0.021), BLACK, r2=0.0045, verts=48, bevel=0.0008, parent=pn)
+    return pn
+
+if not DETAIL:
+    nose_prop(False)
+    nose_motor_vents('nose_vent', -0.548, 0.0258)
 
 def wire(name, pts, r, m, n=8, seg=6, parent=root):
     """전선 — 점들을 부드럽게 잇는 관. 단면이 비틀리지 않게 법선을 끌고 간다."""
@@ -850,24 +894,27 @@ def vtol_arm_detail(sgn):
         pbox(f'armd_{S}{F}_fold_latch', (0.022, 0.034, 0.003), (x, yf + d * 0.004, az - 0.0168), SILVER, bevel=0.0008)
         pcyl(f'armd_{S}{F}_fold_set', 0.0022, 0.002, (x + sgn * 0.0131, yf + d * 0.017, az + 0.004), BLACK, axis='X', verts=6)
         # 모터 받침 — 검정 아노다이징, 모터 쪽 반원, 팔 쪽 클램프 링과 볼트 2개
-        L = 0.05
-        stadium(f'armd_{S}{F}_base', x, yy, 0.029, L, az - 0.011, az + 0.011, ANOD, d)
+        # 실기 사진(2026-11-19): ESC 가 든 모서리 둥근 납작한 상자 (73 × 54 × 21), 모터는 가운데, 다리 없음
+        L = 0.0405
+        pbox(f'armd_{S}{F}_base', (0.054, 0.073, 0.021), (x, yy, az), ANOD, bevel=0.005)
         ye = yy + d * L
         pcyl(f'armd_{S}{F}_collar', 0.0138, 0.02, (x, ye + d * 0.008, az), ANOD, axis='Y', bevel=0.0012)
+        for k in range(2):
+            pcyl(f'armd_{S}{F}_collar_g{k}', 0.0141, 0.0008, (x, ye + d * (0.004 + 0.008 * k), az), BLACK, axis='Y', verts=40)
         for k in range(2):
             screw(f'armd_{S}{F}_collar{k}', (x, ye + d * (0.004 + 0.009 * k), az - 0.0138), r=0.0022, washer=False)
         # 둥근 카본 튜브 — 받침 클램프에서 접이 관절까지
         y0, y1 = ye + d * 0.016, yf - d * 0.033
         o = pcyl(f'armd_{S}{F}_tube', 0.011, abs(y1 - y0), (x, (y0 + y1) / 2, az), CARBON_T, axis='Y', verts=40)
         uv_project(o)
-        # 착지 다리 — 받침 밑 원통과 고무 발
-        pcyl(f'armd_{S}{F}_leg', 0.019, 0.04, (x, yy, az - 0.031), ANOD, bevel=0.0015)
-        pcyl(f'armd_{S}{F}_foot', 0.0205, 0.007, (x, yy, az - 0.0535), RUBBER, bevel=0.0025)
         # 모터 M4112 — ⌀49.8 × 27, 플랜지 · 틈 · 벨 · 아래 홈 두 줄 · 윗면 구멍 8개 · 축
-        zt = az + 0.011
-        pcyl(f'armd_{S}{F}_mflange', 0.0225, 0.004, (x, yy, zt + 0.002), ANOD, bevel=0.0006)
+        zt = az + 0.0105
+        pcyl(f'armd_{S}{F}_mflange', 0.0225, 0.002, (x, yy, zt + 0.001), ANOD, bevel=0.0004)
+        for k in range(3):     # 통풍 링 — 얇은 판 셋과 틈
+            pcyl(f'armd_{S}{F}_mfin{k}', 0.0238, 0.0011, (x, yy, zt + 0.0028 + k * 0.0019), ANOD, verts=64)
+            pcyl(f'armd_{S}{F}_mslot{k}', 0.0215, 0.0008, (x, yy, zt + 0.0038 + k * 0.0019), RUBBER, verts=32)
         pcyl(f'armd_{S}{F}_mgap', 0.0232, 0.0015, (x, yy, zt + 0.00475), BLACK)
-        pcyl(f'armd_{S}{F}_bell', 0.0249, 0.0215, (x, yy, zt + 0.01625), GUN, verts=64, bevel=0.0018)
+        pcyl(f'armd_{S}{F}_bell', 0.0249, 0.0215, (x, yy, zt + 0.01625), ANOD, verts=64, bevel=0.0018)
         for k, zz in enumerate((0.0085, 0.0104)):
             pcyl(f'armd_{S}{F}_mgroove{k}', 0.02505, 0.0006, (x, yy, zt + zz), BLACK, verts=64)
         top = zt + 0.027
@@ -893,7 +940,10 @@ def vtol_arm_detail(sgn):
             b.rotation_euler = (0, 0, math.pi * k)
             b.location = (0, 0, 0.0035)
         pcyl(f'rotor_{S}{F}_hub', 0.011, 0.007, (0, 0, 0.0035), CARBON, bevel=0.0012, parent=e)
-        pcyl(f'rotor_{S}{F}_nut', 0.0048, 0.0045, (0, 0, 0.0092), STEEL, verts=6, bevel=0.0006, parent=e)
+        # 프롭 클램프 — 원판과 볼트 두 개 (실기 사진)
+        pcyl(f'rotor_{S}{F}_clamp', 0.0105, 0.0025, (0, 0, 0.0083), ANOD, bevel=0.0006, parent=e)
+        for k in (-1, 1):
+            pcyl(f'rotor_{S}{F}_cbolt{k}', 0.0022, 0.002, (k * 0.0055, 0, 0.0105), BLACK, verts=16, bevel=0.0004, parent=e)
 
 for sgn in (-1, 1):
     x = sgn * 0.419                       # 평면도: 동체 중심에서 0.419 m
@@ -914,18 +964,16 @@ for sgn in (-1, 1):
         # 접이 관절 — 검정 슬리브
         cyl(f'fold_{s}', 0.015, 0.05, (x, yy - d * 0.085, az), BLACK, rot=(math.pi / 2, 0, 0), verts=24)
         cyl(f'fold_knob_{s}', 0.009, 0.036, (x, yy - d * 0.085, az), BLACK, rot=(0, math.pi / 2, 0), verts=16)
-        # 모터 받침 — 파이프 끝을 감싸는 검정 블록과 그 아래 원통(착지부)
-        box(f'mount_{s}', (0.034, 0.05, 0.03), (x, yy - d * 0.01, az), BLACK, bevel=0.004)
-        cyl(f'pod_{s}', 0.024, 0.055, (x, yy, az - 0.035), BLACK, verts=32)
-        cyl(f'pod_cap_{s}', 0.02, 0.004, (x, yy, az - 0.064), GLASS, verts=32)
-        # 모터 (M4112 — 지름 46, 높이 ~28)
-        mz = az + 0.015
-        cyl(f'motor_base_{s}', 0.022, 0.006, (x, yy, mz + 0.003), BLACK)
-        cyl(f'motor_{s}', 0.023, 0.024, (x, yy, mz + 0.018), GLASS)
-        cyl(f'motor_label_{s}', 0.0233, 0.006, (x, yy, mz + 0.016), ALU)
-        cyl(f'motor_cap_{s}', 0.016, 0.006, (x, yy, mz + 0.033), BLACK)
+        # 모터 받침 — ESC 가 든 납작한 검정 상자(모서리 둥근), 팔 쪽 클램프 링 (실기 사진 2026-11-19)
+        box(f'mount_{s}', (0.054, 0.073, 0.021), (x, yy, az), BLACK, bevel=0.005)
+        cyl(f'mount_collar_{s}', 0.0135, 0.022, (x, yy - d * 0.047, az), BLACK, rot=(math.pi / 2, 0, 0), verts=24)
+        # 모터 (M4112) — 검정 벨, 아래 통풍 링, 위 프롭 클램프
+        mz = az + 0.0105
+        cyl(f'motor_base_{s}', 0.0235, 0.007, (x, yy, mz + 0.0035), RUBBER)
+        cyl(f'motor_{s}', 0.025, 0.021, (x, yy, mz + 0.0175), ANOD)
+        cyl(f'motor_cap_{s}', 0.009, 0.003, (x, yy, mz + 0.0295), BLACK, verts=20)
         # 프롭 (카본 2엽, 지름 ~0.43)
-        p = propeller(f'rotor_{s}', 0.215, 0.038, 0.020, CARBON, BLACK, (x, yy, mz + 0.041))
+        p = propeller(f'rotor_{s}', 0.215, 0.038, 0.020, CARBON, BLACK, (x, yy, mz + 0.034))
         p.rotation_euler = (0, 0, {'LF': 0.4, 'RF': 1.9, 'LB': 2.7, 'RB': 0.9}[s])
 
 # GPS — 날개 앞 동체 윗면의 검정 모듈 · 흰 안테나 받침
@@ -980,12 +1028,10 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     WG = mat('wire_grey', srgb('#8c9096'), 0.5)
     COPPER = mat('copper', srgb('#c27a4a'), 0.3, 1.0)
     # 기수 — 크루즈 ESC (MFE ESC 6100, 74×37×16) · 알루미늄 방열판 · 모터선 3가닥
-    pbox('in_head_esc', (0.037, 0.074, 0.016), (0, -0.455, -0.012), BLACK, bevel=0.002)
-    pbox('in_head_esc_sink', (0.036, 0.06, 0.003), (0, -0.458, -0.0025), SILVER, bevel=0.0006)
-    for k in range(7):
-        pbox(f'in_head_esc_fin{k}', (0.0018, 0.058, 0.006), (-0.015 + k * 0.005, -0.458, 0.002), SILVER, bevel=0.0004)
-    for k, xx in enumerate((-0.008, 0.0, 0.008)):
-        wire(f'in_head_mw{k}', [(xx, -0.49, -0.012), (xx * 1.4, -0.503, -0.006), (xx * 1.2, -0.518, -0.002)], 0.0019, WK)
+    # 실기: 좌측 옆구리 창에 방열판이 닿게 세워 놓았다 (사진 2026-11-19)
+    pbox('in_head_esc', (0.016, 0.074, 0.037), (0.074, -0.336, -0.022), BLACK, bevel=0.002)
+    for k, zz in enumerate((-0.03, -0.022, -0.014)):
+        wire(f'in_head_mw{k}', [(0.066, -0.373, zz), (0.04, -0.42, zz * 0.6), (0.012, -0.49, -0.006), (0.004 * (k - 1), -0.518, -0.002)], 0.0019, WK)
     # 배터리 — Fullymax 6S 16000mAh (196.5×89×59), 인쇄, XT90, 밸런스 리드
     pbox('in_battery', (0.089, 0.1965, 0.059), (0, -0.285, -0.012), BATT, bevel=0.005)
     pbox('in_battery_label', (0.0905, 0.03, 0.0605), (0, -0.25, -0.012), LABEL, bevel=0.005)
@@ -1012,8 +1058,8 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     pbox('in_power_ubec_label', (0.0332, 0.024, 0.0132), (-0.022, -0.1, -0.037), LABEL, bevel=0.002)
     # 배전판 → 크루즈 ESC
     for nm, dx, m_ in (('r', 0.0, WR), ('k', -0.008, WK)):
-        wire(f'in_power_esc{nm}', [(-0.012 + dx, -0.137, -0.046), (-0.05 + dx, -0.2, -0.058), (-0.054 + dx, -0.37, -0.05),
-                                   (-0.02 + dx, -0.416, -0.016)], 0.0028, m_)
+        wire(f'in_power_esc{nm}', [(-0.012 + dx, -0.137, -0.046), (0.02 + dx, -0.2, -0.058), (0.05 + dx, -0.27, -0.05),
+                                   (0.068 + dx * 0.3, -0.297, -0.03)], 0.0028, m_)
     # 탑재 — SDR 페이로드 (탑재칸 220×150×110) · 방열 핀 · SMA 단자
     pbox('in_payload_sdr', (0.09, 0.13, 0.045), (0, 0.03, -0.022), ALU, bevel=0.003)
     for k in range(8):
@@ -1024,17 +1070,99 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
         wire(f'in_payload_coax{k}', [(-0.025 + k * 0.025, -0.043, -0.018), (-0.03 + k * 0.03, -0.05, -0.006),
                                      (-0.04 + k * 0.04, -0.03, 0.012), (-0.045 + k * 0.045, 0.02, 0.018)], 0.0016, WK)
     # FC — Pixhawk 6C Mini (54×39×18) · 커넥터 · RP4TD-M 수신기 · 배전판에서 오는 CAN 선
-    pbox('in_fc_fmu', (0.039, 0.054, 0.016), (0, 0.15, -0.012), GLASS, bevel=0.003)
-    pbox('in_fc_cap', (0.037, 0.052, 0.002), (0, 0.15, -0.003), ALU, bevel=0.001)
-    lettering('in_fc_print', 'PIXHAWK', 0.024, lambda tx, ty, half: Vector((-ty, 0.15 + tx, -0.0019)), m=INK)
+    # 실기 사진(2026-11-19): 검정 몸체·흰 글씨·앞을 가리키는 흰 삼각형, 폼 받침 위 검정 벨크로 패드.
+    # 앞쪽 끝에 GPS1·POWER·TELEM·CAN 흰 단자, 뒤쪽 끝에 서보 핀 헤더와 서보선 다발.
+    FY = 0.15
+    WY = mat('wire_yellow', srgb('#e2b520'), 0.45)
+    FABRIC = mat('velcro_white', srgb('#e6e7e8'), 0.95)
+    pbox('in_fc_shelf', (0.064, 0.082, 0.022), (0, FY, -0.034), FOAM, bevel=0.002)
+    pbox('in_fc_pad', (0.06, 0.078, 0.002), (0, FY, -0.022), RUBBER, bevel=0.0005)
+    pbox('in_fc_fmu', (0.039, 0.054, 0.016), (0, FY, -0.012), ANOD, bevel=0.003)
+    pbox('in_fc_cap', (0.037, 0.050, 0.0012), (0, FY, -0.0037), BLACK, bevel=0.0005)
+    lettering('in_fc_print', 'pixhawk 6C mini', 0.026, lambda tx, ty, half: Vector((-ty, FY + 0.004 + tx, -0.0029)), m=WHITE)
+    cyl('in_fc_arrow', 0.0035, 0.0004, (0, FY - 0.017, -0.0029), WHITE, rot=(0, 0, -math.pi / 2), verts=3)
+    for k, (xx, zz) in enumerate([(-0.012, -0.008), (0.0, -0.008), (0.012, -0.008), (-0.012, -0.015), (0.0, -0.015), (0.012, -0.015)]):
+        pbox(f'in_fc_jst{k}', (0.010, 0.004, 0.005), (xx, FY - 0.0285, zz), WHITE, bevel=0.0004)
+    pbox('in_fc_header', (0.034, 0.006, 0.009), (0, FY + 0.03, -0.011), BLACK, bevel=0.0006)
     for k in range(4):
-        pbox(f'in_fc_port{k}', (0.004, 0.008, 0.005), (0.0215, 0.13 + k * 0.012, -0.013), WHITE, bevel=0.0005)
-    pbox('in_fc_rx', (0.018, 0.03, 0.007), (0.03, 0.15, -0.014), BLACK, bevel=0.001)
+        pbox(f'in_fc_port{k}', (0.004, 0.008, 0.005), (0.0215, FY - 0.02 + k * 0.012, -0.013), WHITE, bevel=0.0005)
+    pbox('in_fc_rx', (0.018, 0.03, 0.007), (0.03, FY, -0.014), BLACK, bevel=0.001)
     for sgn in (-1, 1):
-        cyl(f'in_fc_rx_ant{sgn}', 0.0015, 0.05, (0.03 + sgn * 0.006, 0.18, -0.008), BLACK, rot=(math.pi / 2 - 0.3, 0, 0), verts=8)
+        cyl(f'in_fc_rx_ant{sgn}', 0.0015, 0.05, (0.03 + sgn * 0.006, FY + 0.03, -0.008), BLACK, rot=(math.pi / 2 - 0.3, 0, 0), verts=8)
     for nm, dx, m_ in (('r', 0.0, WR), ('k', 0.003, WK)):
         wire(f'in_fc_can{nm}', [(0.02 + dx, -0.072, -0.03), (0.046 + dx, -0.02, -0.05), (0.05 + dx, 0.08, -0.048),
-                                (0.024 + dx, 0.124, -0.014)], 0.0011, m_)
+                                (0.008 + dx, FY - 0.04, -0.012), (0.004 + dx, FY - 0.031, -0.012)], 0.0011, m_)
+    # 서보선 — 헤더에서 뒤로 (검정·빨강·노랑 세 가닥씩), 흰 이름표 AILE 2 · ELEV
+    for k in range(6):
+        xx = -0.0125 + k * 0.005
+        for j, m_ in enumerate((WK, WR, WY)):
+            dz = (j - 1) * 0.0014
+            wire(f'in_fc_servo{k}{j}', [(xx, FY + 0.033, -0.008 + dz), (xx * 1.3, FY + 0.045, -0.002 + dz),
+                                        (xx * 1.8 + (0.012 if k > 2 else -0.012), FY + 0.07, 0.004 + dz)], 0.0007, m_, n=6)
+    for nm, xx in (('AILE 2', -0.022), ('ELEV', 0.022)):
+        pbox(f'in_fc_tag_{nm[:4]}', (0.012, 0.0008, 0.022), (xx, FY + 0.062, 0.012), WHITE, bevel=0.0003)
+        lettering(f'in_fc_tag_{nm[:4]}_t', nm, 0.016, lambda tx, ty, half, xx=xx: Vector((xx + ty, FY + 0.0614, 0.012 - tx)), m=INK)
+    # 무지개 리본 — FC 옆에서 왼쪽 벽을 따라 앞으로
+    RAINBOW = ['#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad']
+    for k, h in enumerate(RAINBOW):
+        dz = k * 0.0013
+        wire(f'in_fc_ribbon{k}', [(0.019, FY + 0.012, -0.010 + dz), (0.04, FY - 0.01, -0.004 + dz), (0.06, 0.06, 0.004 + dz),
+                                  (0.062, 0.0, 0.004 + dz), (0.055, -0.05, -0.012 + dz)], 0.0007, mat(f'wire_rb{k}', srgb(h), 0.45), n=6)
+    # TELEM1 — 검정 피복선과 흰 이름표 (ELRS 수신기로)
+    wire('in_fc_telem1', [(-0.01, FY - 0.03, -0.012), (-0.02, FY - 0.045, -0.006), (-0.04, 0.08, -0.016), (-0.05, 0.0, -0.035)], 0.0018, WK)
+    pbox('in_fc_tag_telem1', (0.0008, 0.024, 0.011), (-0.03, FY - 0.055, -0.006), WHITE, bevel=0.0003)
+    lettering('in_fc_tag_telem1_t', 'TELEM 1', 0.02, lambda tx, ty, half: Vector((-0.0305, FY - 0.055 - tx, -0.006 + ty)), m=INK)
+
+    # 탑재칸 골조 — 카본 가로봉 두 개, 구멍 뚫린 검정 옆레일, 앞 검정 판 「STRIVER MINI」, 흰 벨크로 띠
+    def inner_x(y, z, wall=0.007):
+        _, w, zt, zb = fus_at(y)
+        zc, h = (zt + zb) / 2, (zt - zb) / 2
+        return w * max(0.0, 1 - (abs(z - zc) / h) ** 2.4) ** (1 / 2.4) - wall
+    ROD_Y = (-0.005, 0.108)
+    for k, ry in enumerate(ROD_Y):
+        rz = surf_z(ry) - 0.022
+        xi = inner_x(ry, rz)
+        tube(f'in_frame_rod{k}', 0.0065, Vector((-xi, ry, rz)), Vector((xi, ry, rz)), CARBON_T)
+        for sgn in (-1, 1):
+            pcyl(f'in_frame_rodend{k}{sgn}', 0.0095, 0.004, (sgn * (xi - 0.002), ry, rz), BLACK, axis='X', bevel=0.0006)
+    RY0, RY1, RH = -0.05, 0.125, 0.026
+    ys = [RY0 + (RY1 - RY0) * i / 9 for i in range(10)]
+    for sgn in (-1, 1):
+        s_ = 'L' if sgn > 0 else 'R'
+        pts = []
+        for y in ys:
+            zc_ = surf_z(y) - 0.026
+            pts.append((sgn * inner_x(y, zc_, wall=0.006), y, zc_))
+        for i, (x, y, z) in enumerate(pts):
+            pbox(f'in_frame_rail{s_}_post{i}', (0.0025, 0.004, RH), (x, y, z), ANOD)
+        for i in range(len(pts) - 1):
+            (x0, y0, z0), (x1, y1, z1) = pts[i], pts[i + 1]
+            L = math.hypot(x1 - x0, y1 - y0)
+            yaw = math.atan2(-(x1 - x0), y1 - y0)
+            for dz, nm in ((RH / 2 - 0.002, 't'), (-RH / 2 + 0.002, 'b')):
+                pbox(f'in_frame_rail{s_}_{nm}{i}', (0.0025, L + 0.001, 0.004), ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2 + dz), ANOD,
+                     rot=(0, 0, yaw))
+    PY0, PY1 = -0.058, -0.016
+    pz = surf_z((PY0 + PY1) / 2) - 0.012
+    pw = inner_x(PY0, pz, wall=0.004) * 2
+    pbox('in_frame_plate', (pw, PY1 - PY0, 0.002), (0, (PY0 + PY1) / 2, pz), ANOD, bevel=0.0006)
+    cyl('in_frame_plate_hole', 0.0075, 0.0022, (0.012, (PY0 + PY1) / 2, pz), FOAM, verts=32)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            screw(f'in_frame_plate_s{sx}{sy}', (sx * (pw / 2 - 0.007), (PY0 + PY1) / 2 + sy * 0.015, pz + 0.001), down=False, r=0.0016, washer=False)
+    lettering('in_frame_plate_t', 'STRIVER', 0.034, lambda tx, ty, half: Vector((-0.032 - ty, (PY0 + PY1) / 2 + tx, pz + 0.0012)), m=WHITE)
+    lettering('in_frame_plate_t2', 'MakeFlyEasy', 0.03, lambda tx, ty, half: Vector((0.036 - ty, (PY0 + PY1) / 2 + tx, pz + 0.0012)), m=WG)
+    rz0 = surf_z(ROD_Y[0]) - 0.022
+    pbox('in_frame_strap', (0.06, 0.0015, 0.05), (0, ROD_Y[0] + 0.0075, rz0 - 0.024), FABRIC, bevel=0.0005)
+    pbox('in_frame_strap_top', (0.06, 0.016, 0.0015), (0, ROD_Y[0], rz0 + 0.0072), FABRIC, bevel=0.0005)
+
+# ── 피토 (좌익, 동체 중심에서 56 cm) — 앞전 프로브만 (튜브·센서는 화면에 넣지 않는다, 2026-11-19)
+if DETAIL:
+    PX = 0.56
+    le_, c_, _, _ = wing_sec(PX)
+    _, zl = wing_mid(PX, 0.0)
+    pcyl('wd_L_pitot_base', 0.006, 0.012, (PX, le_ + 0.003, zl), BLACK, axis='Y', bevel=0.001)
+    pcyl('wd_L_pitot_probe', 0.0025, 0.07, (PX, le_ - 0.035, zl), STEEL, axis='Y', verts=20)
 
 # ── 분해도 부품 — 실기가 갈라지는 단위 (제조사 images/04·12·13·16·17·18, README 「구조/캐빈별 사양」) ──
 # 날개·꼬리는 공구 없이 빠지고, 로터암은 날개 탄소튜브에 붙어 통째로 빠진다. 화면(부품 탭)은
@@ -1098,7 +1226,7 @@ if DETAIL:
     loft('bay_tail', [fus_ring(*fus_at(y), scale=1.08) for y in ys], BAYVOL, parent=root)
     loft('bay_tail_fin', [[Vector((v * c * 1.6, le - 0.006 + u * (c + 0.012), z)) for u, v in AFT] for z, le, c in VT], BAYVOL, parent=root)
 
-    # ── 겉 디테일 — 기수 모터·프롭, 날개 보강 스티커·서보 덮개·연결대, 꼬리 서보·연결대·걸쇠, 해치 걸쇠
+    # ── 겉 디테일 — 기수 모터·프롭, 서보 덮개·연결대, 꼬리 서보·연결대·걸쇠, 해치 걸쇠
     PROPBLK = mat('prop_black', srgb('#1a1b1e'), 0.42)
     def stick(o, parent_obj):
         """세계 자리 그대로 parent_obj 밑으로 (조종면과 함께 움직이게)."""
@@ -1107,11 +1235,11 @@ if DETAIL:
         o.matrix_parent_inverse = parent_obj.matrix_world.inverted()
         return o
 
-    # 기수 — MFE X4120 (⌀50 × 47.5) 와 APC 1612, 스피너. 회전축 = prop_nose 의 로컬 Z (= 앞)
+    # 기수 — MFE X4120 (⌀50 × 47.5, 전부 검정·옆 통풍구) 와 APC 16x12E 회색, 스피너. 회전축 = prop_nose 의 로컬 Z (= 앞)
     pcyl('nd_mount', 0.029, 0.010, (0, -0.522, -0.001), BLACK, axis='Y', bevel=0.0015)
     pcyl('nd_flange', 0.0235, 0.004, (0, -0.529, -0.001), ANOD, axis='Y', bevel=0.0006)
     pcyl('nd_gap', 0.024, 0.0015, (0, -0.5315, -0.001), BLACK, axis='Y')
-    pcyl('nd_bell', 0.025, 0.024, (0, -0.5445, -0.001), GUN, axis='Y', verts=64, bevel=0.0018)
+    pcyl('nd_bell', 0.025, 0.024, (0, -0.5445, -0.001), ANOD, axis='Y', verts=64, bevel=0.0018)
     for k, yy in enumerate((-0.535, -0.537)):
         pcyl(f'nd_groove{k}', 0.02505, 0.0006, (0, yy, -0.001), BLACK, axis='Y', verts=64)
     for k in range(8):
@@ -1119,17 +1247,8 @@ if DETAIL:
         rr_ = 0.0062 if k % 2 else 0.0076
         pcyl(f'nd_hole{k}', 0.0014, 0.0008, (rr_ * math.cos(a), -0.5563, -0.001 + rr_ * math.sin(a)), BLACK, axis='Y', verts=12)
     lettering('nd_label', 'X4120', 0.013, lambda tx, ty, half: Vector((tx, -0.5567, -0.0165 + ty)), m=WHITE)
-    pn = bpy.data.objects.new('prop_nose', None)
-    scn.collection.objects.link(pn)
-    pn.parent = root
-    pn.location = (0, -0.563, -0.001)
-    pn.rotation_euler = (math.pi / 2, 0, 0)
-    pcyl('prop_nose_adapter', 0.012, 0.006, (0, 0, -0.003), SILVER, bevel=0.0008, parent=pn)
-    for k in range(2):
-        b = blade_detail(f'prop_nose_b{k}', 0.18, PROPBLK, pn, P=0.305, croot=0.016, cmax=0.03, ctip=0.015, tmax=0.11, tex=False)
-        b.rotation_euler = (0, 0, math.pi * k)
-    pcyl('prop_nose_hub', 0.013, 0.012, (0, 0, 0), BLACK, bevel=0.0015, parent=pn)
-    pcyl('spinner', 0.015, 0.032, (0, 0, 0.019), BLACK, r2=0.0025, verts=48, bevel=0.0008, parent=pn)
+    nose_motor_vents('nd_vent', -0.548, 0.0248)
+    nose_prop(True)
 
     for sgn in (-1, 1):
         s = 'L' if sgn > 0 else 'R'
@@ -1139,20 +1258,6 @@ if DETAIL:
         y, zz = wing_mid(sgn * WROOT, 0.45)
         for k in (-1, 1):
             screw_x(f'wd_{s}_connscrew{k}', (sgn * (WROOT - 0.0035), y + k * 0.021, zz), -sgn, r=0.0018)
-        # 3M 카본 보강 스티커 — 로터암 자리 앞전·뒷전, 흰 갈매기 무늬 (images/04·13)
-        xa, xb = sorted((sgn * 0.394, sgn * 0.444))
-        for nm, u0, u1, uc in (('le', 0.0, 0.17, 0.10), ('te', 0.83, 1.0, 0.91)):
-            uv_project(top_patch(f'wd_{s}_sticker_{nm}', xa, xb, u0, u1, CARBON_T))
-            for kk in range(2):
-                le_, c_, _, _ = wing_sec(sgn * 0.419)
-                yc = le_ + (uc + (kk - 0.5) * 0.045) * c_
-                for side in (-1, 1):
-                    ax, ay = sgn * 0.419, yc - 0.006
-                    bx, by = ax + side * 0.014, yc + 0.005
-                    cx_, cy_ = (ax + bx) / 2, (ay + by) / 2
-                    ang = math.atan2(by - ay, bx - ax)
-                    pbox(f'wd_{s}_chev_{nm}{kk}{side}', (math.hypot(bx - ax, by - ay), 0.0035, 0.0006),
-                         (cx_, cy_, wing_top(cx_, cy_) + 0.0013), WHITE, rot=(0, 0, ang))
         # 에일러론 서보 덮개 볼트 · 서보 혼 · 연결대 · 에일러론 혼 (images/12·16)
         x = sgn * 0.64
         y, zz = wing_mid(x, 0.50)
@@ -1210,10 +1315,10 @@ if DETAIL:
         ('wing_R', r'^(wd_R_.*|wing_root_R|wing_mid_R|wing_tip_R|aileron_R|root_band_R|center_panel_R|panel_seam_R|hinge_R\d|servo_R|registration|spar_\w+_R|wconn\w*_R|sv_AR|sv_hatch_R|term\w*_R|bay_wing_R|bay_servo_AR)$'),
         ('arm_L', r'^(armd_L.*|arm_L|clamp_1_.*|fold_L.|fold_knob_L.|mount_L.|pod_L.|pod_cap_L.|motor_base_L.|motor_L.|motor_label_L.|motor_cap_L.|rotor_L.|bay_arm_L)$'),
         ('arm_R', r'^(armd_R.*|arm_R|clamp_-1_.*|fold_R.|fold_knob_R.|mount_R.|pod_R.|pod_cap_R.|motor_base_R.|motor_R.|motor_label_R.|motor_cap_R.|rotor_R.|bay_arm_R)$'),
-        ('tail', r'^(td_.*|fuselage_tail|boom_seam|vtail|vtail_top|rudder|rudder_servo_.*|rudder_hinge_.*|htail|tail_\w+|sv_R|bay_tail|bay_tail_fin|bay_servo_R)$'),
+        ('tail', r'^(td_.*|fin_text_.|fuselage_tail|boom_seam|vtail|vtail_top|rudder|rudder_servo_.*|rudder_hinge_.*|htail|tail_\w+|sv_R|bay_tail|bay_tail_fin|bay_servo_R)$'),
         ('htail_L', r'^(hd_L_.*|htail_mid_L|htail_tip_L|elevator_L|ht_root_1|sv_EL|bay_htail_L|bay_servo_EL)$'),
         ('htail_R', r'^(hd_R_.*|htail_mid_R|htail_tip_R|elevator_R|ht_root_-1|sv_ER|bay_htail_R|bay_servo_ER)$'),
-        ('nose', r'^(nd_.*|nose_mount|nose_motor|nose_motor_band)$'),
+        ('nose', r'^(nd_.*|nose_mount|nose_motor|nose_motor_band|esc_.*)$'),
         ('prop', r'^prop_nose$'),
         ('hatch_F', r'^hatch_F.*$'),
         ('hatch_R', r'^hatch_R.*$'),
