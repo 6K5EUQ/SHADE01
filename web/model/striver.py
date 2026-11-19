@@ -362,11 +362,25 @@ def surf_z(y, x=0.0):
     zc, h = (zt + zb) / 2, (zt - zb) / 2
     return zc + h * max(0.0, 1 - (abs(x) / w) ** 2.4) ** (1 / 2.4)
 
-# 배 — 검정 스키드
-belly = [fus_ring(y, w * 0.5, zb + 0.010, zb - 0.002) for y, w, zt, zb in
-         [fus_at(v) for v in (-0.40, -0.36, -0.28, -0.15, -0.04, 0.02)]]
-bo = loft('belly', belly, BLACK, parent=root)
-modifier_apply(bo, 'SUBSURF', levels=1)
+# 배 — 좌우 검정 타원 패드 두 개 (실기 사진 2026-11-19)
+def belly_pad(name, xc, yc, L, W, n=16, k=6, lift=0.0012, th=0.003):
+    me = bpy.data.meshes.new(name)
+    V = []
+    for i in range(n + 1):
+        u = -1 + 2 * i / n
+        hw = W / 2 * math.sqrt(max(0.0, 1 - u * u)) + 1e-4
+        for j in range(k + 1):
+            x = xc - hw + 2 * hw * j / k
+            y = yc + u * L / 2
+            ok, loc, _, _ = fus.ray_cast(Vector((x, y, -0.3)), Vector((0, 0, 1)))
+            V.append((x, y, (loc.z if ok else -0.07) - lift))
+    F = [(i * (k + 1) + j, (i + 1) * (k + 1) + j, (i + 1) * (k + 1) + j + 1, i * (k + 1) + j + 1) for i in range(n) for j in range(k)]
+    me.from_pydata(V, [], F)
+    o = obj(name, me, BLACK, root, smooth=True)
+    modifier_apply(o, 'SOLIDIFY', thickness=th, offset=1.0)
+    return o
+for sgn in (-1, 1):
+    belly_pad(f'belly_{"L" if sgn > 0 else "R"}', sgn * 0.045, -0.12, 0.17, 0.042)
 
 # ── 기수 모터·프롭 (검정) ─────────────────────────────────────────────
 if not DETAIL:
@@ -443,9 +457,9 @@ def whinge(x):
     return wring(x, [(UA, (airfoil_top(UA) + min(v for u, v in AF if abs(u - UA) < 0.05)) / 2)])[0]
 # 좌우 날개는 뿌리(x=±0.10)에서 동체와 갈라진다 — 가운데는 동체 위 날개 안장
 WROOT = 0.10
-loft('wing_center', [wring(x) for x in (-WROOT, 0.0, WROOT)], FOAM, parent=root)
-loft('wing_root_L', [wring(x) for x in (WROOT, 0.3, 0.5)], FOAM, parent=root)
-loft('wing_root_R', [wring(x) for x in (-0.5, -0.3, -WROOT)], FOAM, parent=root)
+# 날개가 동체 옆에 수평으로 붙으므로 가운데 판은 없다 — 뿌리를 동체 속(x=±0.07)까지 넣어 틈을 막는다
+loft('wing_root_L', [wring(x) for x in (0.07, WROOT, 0.3, 0.5)], FOAM, parent=root)
+loft('wing_root_R', [wring(x) for x in (-0.5, -0.3, -WROOT, -0.07)], FOAM, parent=root)
 for sgn in (-1, 1):
     s = 'L' if sgn > 0 else 'R'
     mid = sorted(sgn * x for x in (0.5, 0.6, 0.7, 0.85, 0.93, 0.95))
@@ -489,6 +503,16 @@ def tube(name, r, p0, p1, m, parent=root, verts=20):
     o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
     return o
 
+def top_only(o):
+    """아랫면을 지운다 — 실기의 결합 띠는 윗면에만 보인다 (밑에서 보면 다리처럼 보였다, 2026-11-19)."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.normal_update()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -0.1], context='FACES')
+    bm.to_mesh(o.data)
+    bm.free()
+    return o
+
 def wing_band(name, x0, x1, m, grow=1.02, n=4):
     rs = []
     for k in range(n + 1):
@@ -525,7 +549,7 @@ for sgn in (-1, 1):
     s = 'L' if sgn > 0 else 'R'
     # 날개-동체 결합부 검정 띠
     xs = sorted((sgn * 0.100, sgn * 0.116))
-    wing_band(f'root_band_{s}', xs[0], xs[1], BLACK, grow=1.03, n=1)
+    top_only(wing_band(f'root_band_{s}', xs[0], xs[1], BLACK, grow=1.03, n=1))
     # 가운데 판(광택)과 바깥 판 이음새
     xs = sorted((sgn * 0.116, sgn * 0.47))
     wing_band(f'center_panel_{s}', xs[0], xs[1], PANEL, grow=1.004, n=6)
@@ -666,9 +690,25 @@ def vt_side(y, z, sgn, lift=0.0008):
     u = min(1.0, max(0.0, (y - le) / c))
     return Vector((sgn * (airfoil_top(u, AFT) * c + lift), y, z))
 
+# 러더 서보 — 우면(-X) 고정면 뒤쪽 아래에 검정 덮개(50 mm 각), 연결대가 러더 혼으로 간다.
+# 좌면(+X)은 러더 위 작은 검정 판뿐 (실기 사진 2026-11-19).
+def rudder_hinge_y(z):
+    le, c = vt_at(z)
+    return le + UR * c
+SVZ = 0.085
+SVY = rudder_hinge_y(SVZ) - 0.085
+box('rudder_servo_-1', (0.002, 0.05, 0.05), vt_side(SVY, SVZ, -1, 0.0012), BLACK, bevel=0.0006)
+RHZ = SVZ + 0.018
+_rh = rudder_hinge_y(RHZ)
+_rud = bpy.data.objects['rudder']
+for sgn, sz in ((-1, (0.002, 0.014, 0.022)), (1, (0.002, 0.020, 0.034))):
+    o = box(f'rudder_servo_horn{sgn}', sz, vt_side(_rh + 0.004 + sz[1] / 2, RHZ - (0.0 if sgn < 0 else 0.012), sgn, 0.0012), BLACK)
+    bpy.context.view_layer.update()
+    o.parent = _rud
+    o.matrix_parent_inverse = _rud.matrix_world.inverted()
+tube('rudder_servo_rod', 0.0007, vt_side(SVY + 0.012, RHZ, -1, 0.0045), vt_side(_rh + 0.008, RHZ, -1, 0.0045), STEEL, verts=8)
 for sgn in (-1, 1):
-    # 러더 서보 판 · 힌지 세 개
-    box(f'rudder_servo_{sgn}', (0.002, 0.036, 0.036), vt_side(0.64, 0.05, sgn, 0.0012), BLACK)
+    # 힌지 세 개
     for k, zz in enumerate((0.07, 0.14, 0.21)):
         le, c = vt_at(zz)
         box(f'rudder_hinge_{sgn}{k}', (0.0015, 0.022, 0.004), vt_side(le + 0.66 * c, zz, sgn), BLACK)
@@ -715,15 +755,15 @@ for sgn in (1,):          # 실기는 좌면(+X)에만 붙어 있다 (2026-11-19
         return vt_side(q.x, q.y, sgn, 0.0009)
     lettering(f'fin_text_{"L" if sgn > 0 else "R"}', '6K5EUQ', (_p1 - _p0).length, _fin_place)
 FONT = _font_keep
-# 수평꼬리 뿌리 결합 페어링 (위·아래 검정, 시위 전체) · 엘리베이터 힌지 클립 둘씩
+# 수평꼬리 뿌리 결합 띠 (검정, 시위 전체를 감는 가는 띠) · 엘리베이터 힌지 클립 둘씩
 for sgn in (-1, 1):
     s = 'L' if sgn > 0 else 'R'
-    xs = sorted((sgn * 0.028, sgn * 0.066))
+    xs = sorted((sgn * 0.030, sgn * 0.042))
     rs = []
-    for x in [xs[0] + (xs[1] - xs[0]) * k / 3 for k in range(4)]:
+    for x in xs:
         le, c = ht_sec(x)
-        rs.append(wing_ring(x, le - 0.002, c * 0.98, HT_Z, prof=AFT, thick=1.55))
-    loft(f'ht_root_{sgn}', rs, BLACK, parent=root)
+        rs.append(wing_ring(x, le - 0.002, c * 1.01, HT_Z, prof=AFT, thick=1.3))
+    top_only(loft(f'ht_root_{sgn}', rs, BLACK, parent=root))
     for k, xx in enumerate((0.13, 0.23)):
         hp = hhinge(sgn * xx)
         le, c = ht_sec(sgn * xx)
@@ -1115,13 +1155,11 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
 
     # 탑재칸 골조 — 카본 가로봉 두 개, 구멍 뚫린 검정 옆레일, 앞 검정 판 「STRIVER MINI」, 흰 벨크로 띠
     def inner_x(y, z, wall=0.007):
-        _, w, zt, zb = fus_at(y)
-        zc, h = (zt + zb) / 2, (zt - zb) / 2
-        return w * max(0.0, 1 - (abs(z - zc) / h) ** 2.4) ** (1 / 2.4) - wall
+        return side_pt(y, z).x - wall      # 다듬어진 실제 겉면에서 벽 두께만큼 안쪽 — 레일이 겉으로 비죽 나오지 않게
     ROD_Y = (-0.005, 0.108)
     for k, ry in enumerate(ROD_Y):
         rz = surf_z(ry) - 0.022
-        xi = inner_x(ry, rz)
+        xi = inner_x(ry, rz + 0.0095)      # 끝 마개 윗변에서 잰다
         tube(f'in_frame_rod{k}', 0.0065, Vector((-xi, ry, rz)), Vector((xi, ry, rz)), CARBON_T)
         for sgn in (-1, 1):
             pcyl(f'in_frame_rodend{k}{sgn}', 0.0095, 0.004, (sgn * (xi - 0.002), ry, rz), BLACK, axis='X', bevel=0.0006)
@@ -1132,7 +1170,7 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
         pts = []
         for y in ys:
             zc_ = surf_z(y) - 0.026
-            pts.append((sgn * inner_x(y, zc_, wall=0.006), y, zc_))
+            pts.append((sgn * inner_x(y, zc_ + RH / 2, wall=0.005), y, zc_))   # 레일 윗변에서 잰다 — 위로 갈수록 동체가 좁다
         for i, (x, y, z) in enumerate(pts):
             pbox(f'in_frame_rail{s_}_post{i}', (0.0025, 0.004, RH), (x, y, z), ANOD)
         for i in range(len(pts) - 1):
@@ -1286,19 +1324,13 @@ if DETAIL:
         stick(pbox(f'hd_{s}_horn', (0.0016, 0.012, 0.01), (x, yh, zl - 0.001), BLACK, bevel=0.0004), bpy.data.objects[f'elevator_{s}'])
         wire(f'hd_{s}_pushrod', [(x, HT_LE + 0.40 * HT_C + 0.021, zl - 0.001), (x, yh - 0.004, zl - 0.004)], 0.0007, STEEL, n=6)
 
-    # 수직꼬리 — 러더 서보 판 볼트, 서보 혼·연결대·러더 혼 (한쪽, images/17), 결합판 걸쇠
-    for sgn in (-1, 1):
-        for ky in (-1, 1):
-            for kz in (-1, 1):
-                q = vt_side(0.64 + ky * 0.014, 0.05 + kz * 0.014, sgn, 0.0022)
-                screw_x(f'td_svscrew{sgn}{ky}{kz}', tuple(q), sgn, r=0.0014)
-    q = vt_side(0.652, 0.05, 1, 0.0035)
-    pbox('td_svhorn', (0.002, 0.018, 0.003), tuple(q), WHITE, bevel=0.0005)
-    le, c = vt_at(0.05)
-    yr = le + 0.72 * c
-    qr = vt_side(yr, 0.05, 1, 0.006)
-    stick(pbox('td_ruddhorn', (0.011, 0.012, 0.0016), tuple(qr), BLACK, bevel=0.0004), bpy.data.objects['rudder'])
-    wire('td_pushrod', [tuple(vt_side(0.66, 0.05, 1, 0.0045)), tuple(vt_side(yr - 0.004, 0.05, 1, 0.0095))], 0.0007, STEEL, n=6)
+    # 수직꼬리 — 러더 서보 덮개 볼트·서보 혼 (우면), 결합판 걸쇠
+    for ky in (-1, 1):
+        for kz in (-1, 1):
+            q = vt_side(SVY + ky * 0.021, SVZ + kz * 0.021, -1, 0.0022)
+            screw_x(f'td_svscrew{ky}{kz}', tuple(q), -1, r=0.0014)
+    q = vt_side(SVY + 0.006, RHZ, -1, 0.0035)
+    pbox('td_svhorn', (0.002, 0.018, 0.003), tuple(q), BLACK, bevel=0.0005)
     _, w, zt, zb = fus_at(TAIL_Y)
     for sgn in (-1, 1):
         pbox(f'td_latch{sgn}', (0.007, 0.014, 0.012), (sgn * (w + 0.0025), TAIL_Y + 0.004, (zt + zb) / 2), BLACK, bevel=0.0012)

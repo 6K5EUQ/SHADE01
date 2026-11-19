@@ -211,6 +211,8 @@ const hatches = {};         // hatch_F/R → { node, base, t }
 const bays = {};            // gps/battery/... → { look, a } — 점검에서 문제가 난 부위의 실제 부품 메시(색을 바꾼다)
 const skin = [];            // 반투명이 되는 겉면 재질
 let skinT = 0;              // 0 불투명 ~ 1 반투명
+let shellT = 0;             // 부품 탭 — 동체 껍데기·해치만 비친다 (안쪽 부품이 보이게)
+const SHELL = /^(fuselage$|hatch_[FR]$|belly)/;
 const discMat = new THREE.MeshBasicMaterial({ color: 0x5a5d63, transparent: true, opacity: 0, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
 function addDisc(node, R) {
   const d = new THREE.Mesh(new THREE.CircleGeometry(R, 64), discMat.clone());
@@ -249,8 +251,10 @@ function setupModel(m) {
   m.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
-    if (o.userData.skin ?? SKIN.test(o.name)) {
+    const shell = SHELL.test(o.name) || /^hatch_[FR]$/.test(o.parent?.name || '');
+    if (o.userData.skin ?? (SKIN.test(o.name) || shell)) {
       o.material = o.material.clone();
+      o.material.userData.shell = shell;
       skin.push(o.material);
     }
   });
@@ -1041,11 +1045,13 @@ function frame(now = performance.now()) {
   }
   // 겉면 — 칸을 고르면 비친다
   skinT += ((sel && !BAYS[sel].outside ? 1 : 0) - skinT) * ease(5);
+  shellT += ((inParts && !sel ? 1 : 0) - shellT) * ease(5);
   for (const m of skin) {
     // 비칠 때만 반투명 — 반투명·양면 재질은 three 가 매 프레임 두 번 그리며 셰이더를 다시 고른다
-    m.transparent = skinT > 0.001;
-    m.opacity = 1 - 0.85 * skinT;
-    m.depthWrite = skinT < 0.5;
+    const t = m.userData.shell ? Math.max(skinT, shellT) : skinT;
+    m.transparent = t > 0.001;
+    m.opacity = 1 - 0.85 * t;
+    m.depthWrite = t < 0.5;
   }
   // 점검에서 문제가 난 부품 — 부품 색을 빨강 쪽으로
   for (const [k, b] of Object.entries(bays)) {
