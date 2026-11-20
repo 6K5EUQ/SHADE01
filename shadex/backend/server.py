@@ -468,22 +468,33 @@ def pi_health(ups_dir=UPS_LOG, run=subprocess.run, sysfs='/sys'):
 
 
 DONGLE = os.environ.get('SHADEX_DONGLE', 'http://192.168.0.1')
-_dongle = {'at': 0.0, 'v': {'rsrp': None}, 'busy': False, 'op': None}
+_dongle = {'at': 0.0, 'v': {'rsrp': None}, 'busy': False, 'op': None, 'jar': None}
+
+
+def _dongle_opener():
+    """동글용 opener 하나를 계속 쓴다 — 실패할 때마다 새로 만들면 버린 opener 가 SSL 컨텍스트(~0.5 MB)를 품은
+    순환참조로 남아 동글이 없을 때 메모리가 쌓였다 (2026-11-20). 세션을 버릴 땐 _dongle_reset() 으로 쿠키만 비운다."""
+    import http.cookiejar
+    if _dongle['op'] is None:
+        _dongle['jar'] = http.cookiejar.CookieJar()
+        _dongle['op'] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_dongle['jar']))
+    return _dongle['op']
+
+
+def _dongle_reset():
+    if _dongle['jar'] is not None:
+        _dongle['jar'].clear()
 
 
 def _dongle_refresh(base, pw):
     """동글 관리 화면에서 신호를 읽는다. 로그인이 5초 넘게 걸려 세션을 들고 있다가 풀렸을 때만 다시 한다."""
     import base64
-    import http.cookiejar
     hdr = {'Referer': base + '/index.html'}
     q = base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=lte_rsrp,network_type,loginfo'
     v = {'rsrp': None}
     try:
         for attempt in (0, 1):
-            if _dongle['op'] is None:
-                _dongle['op'] = urllib.request.build_opener(
-                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-            op = _dongle['op']
+            op = _dongle_opener()
             with op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
                 d = json.loads(r.read())
             if d.get('loginfo') == 'ok' or attempt:
@@ -495,7 +506,7 @@ def _dongle_refresh(base, pw):
         rsrp = str(d.get('lte_rsrp', ''))
         v = {'rsrp': int(rsrp) if rsrp.lstrip('-').isdigit() else None, 'net': d.get('network_type') or None}
     except Exception:
-        _dongle['op'] = None
+        _dongle_reset()
     _dongle.update(at=time.monotonic(), v=v, busy=False)
 
 
@@ -520,12 +531,9 @@ _wifi_lock = threading.Lock()
 def _dongle_req(base, pw, cmd=None, data=None):
     """동글 goform — 세션이 풀렸으면 한 번 로그인하고 다시. cmd 는 읽을 칸, data 는 설정 본문."""
     import base64
-    import http.cookiejar
     hdr = {'Referer': base + '/index.html'}
     for attempt in (0, 1):
-        if _dongle['op'] is None:
-            _dongle['op'] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        op = _dongle['op']
+        op = _dongle_opener()
         q = base + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=loginfo' + (',' + cmd if cmd else '')
         with op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
             d = json.loads(r.read())
@@ -568,7 +576,7 @@ def wifi_state(base=DONGLE, pw=None):
         with _wifi_lock:
             dongle = str(_dongle_req(base, pw, 'wifi_cur_state').get('wifi_cur_state')) == '1'
     except Exception:
-        _dongle['op'] = None
+        _dongle_reset()
         dongle = None
     return {'dongle': dongle, 'pi': pi_wifi_on(), 'usb': lte_usb()}
 

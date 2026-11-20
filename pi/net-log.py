@@ -84,15 +84,16 @@ class Dongle:
     FIELDS = 'loginfo,lte_rsrp,rssi,signalbar,network_type,cell_id,ppp_status'
 
     def __init__(self):
-        self.v, self.op = {}, None
+        # opener 는 하나만 만들어 쓴다 — 버린 opener 는 SSL 컨텍스트(~0.5 MB)를 품은 순환참조로 남아
+        # 동글이 없을 때 하루 수백 MB 씩 쌓였다 (2026-11-20). 실패하면 쿠키(세션)만 비운다.
+        self.jar = http.cookiejar.CookieJar()
+        self.v, self.op = {}, urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         threading.Thread(target=self._run, daemon=True).start()
 
     def _read(self):
         hdr = {'Referer': DONGLE + '/index.html'}
         q = DONGLE + '/goform/goform_get_cmd_process?multi_data=1&isTest=false&cmd=' + self.FIELDS
         for attempt in (0, 1):
-            if self.op is None:
-                self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             with self.op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
                 d = json.loads(r.read())
             if d.get('loginfo') == 'ok' or attempt:
@@ -110,7 +111,8 @@ class Dongle:
                 self.v = {'rsrp': d.get('lte_rsrp'), 'rssi': d.get('rssi'), 'bars': d.get('signalbar'),
                           'net': d.get('network_type'), 'cell': d.get('cell_id'), 'ppp': d.get('ppp_status')}
             except Exception:
-                self.op, self.v = None, {}           # 못 읽었으면 빈칸 — 낡은 값을 남기지 않는다
+                self.jar.clear()
+                self.v = {}                          # 못 읽었으면 빈칸 — 낡은 값을 남기지 않는다
             time.sleep(max(0.5, DONGLE_S - (time.monotonic() - t0)))
 
 
