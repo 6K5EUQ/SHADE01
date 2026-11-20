@@ -2047,7 +2047,7 @@ const DEM = { st: 0, m: null, h: null };   // st 0 안 받음 · 1 받는 중 ·
 function demLoad() {
   if (DEM.st) return;
   DEM.st = 1;
-  Promise.all([fetch('/terrain/dem.json').then((r) => r.json()), fetch('/terrain/dem.bin').then((r) => r.arrayBuffer())])
+  Promise.all([fetch('/terrain/dem.json?v=2').then((r) => r.json()), fetch('/terrain/dem.bin?v=2').then((r) => r.arrayBuffer())])
     .then(([m, b]) => { DEM.m = m; DEM.h = new Int16Array(b); DEM.st = 2; misTable(); misDraw(); })
     .catch(() => { DEM.st = 3; });
 }
