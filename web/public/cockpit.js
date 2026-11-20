@@ -1293,11 +1293,21 @@ $('modes').addEventListener('click', (e) => { const b = e.target.closest('button
 // [globe] 3D 뷰 — 처음 열 때만 모듈을 불러온다. 지우려면 이 블록과 위 [globe] 줄들, cockpit-globe.js·vendor/3d-tiles 를 지운다.
 const VWORLD_KEY = '5ADF4480-BD49-48FC-963F-1401671F0D38';
 let globe = null, globeLoading = null;
+// [globe] 지형 격자 밖(새 비행장)이면 평평한 땅 — 높이는 홈 해발(기체 GNSS 해발 − 상대고도). 홈이 100 m 넘게 옮겨지면 다시 잡는다
+let gFlat = null;
+function groundAt(lat, lon) {
+  const g = demAt(lat, lon);
+  if (g != null || DEM.st < 2) return g;
+  const hs = geo.hs || (Array.isArray(S.home) ? S.home : null) || SAT_FIELD;
+  if (gFlat && Math.hypot((hs[0] - gFlat.lat) * 111320, (hs[1] - gFlat.lon) * 111320 * Math.cos(hs[0] * Math.PI / 180)) > 100) gFlat = null;
+  if (!gFlat) { const d = D(); gFlat = { lat: hs[0], lon: hs[1], h: d.alt_msl != null && d.alt != null ? d.alt_msl - d.alt : 0 }; }
+  return gFlat.h;
+}
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
   globeLoading = import('/cockpit-globe.js?v=11')
-    .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
+    .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt: groundAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
 // [globe] 항적·미션 — 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 보낸다(뷰 재진입·모듈 준비 직후).
@@ -1307,7 +1317,7 @@ function globeFeed() {
   if (!globe || viewMode !== 'geo3d') return;
   const force = gForce; gForce = false;
   const hs = geo.hs || (Array.isArray(S.home) ? S.home : null);
-  const homeAmsl = hs ? demAt(hs[0], hs[1]) : null;
+  const homeAmsl = hs ? groundAt(hs[0], hs[1]) : null;
   globe.showTrack(!pb.on);
   if (pb.on) gTrkReset = true;   // 재생이 끝나면 전부 다시
   // 항적은 새 점만 붙인다 — 앞이 바뀌었으면(새로 받음·앞을 잘라 냄) 또는 홈 해발이 바뀌었으면 전부 다시
