@@ -45,7 +45,6 @@ def srgb(h):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
 
 FOAM = mat('foam', srgb('#f1f2f3'), 0.6)
-PANEL = mat('panel', srgb('#f7f7f8'), 0.35)          # 날개 가운데 판 — 광택이 조금 다르다
 BLACK = mat('black', srgb('#17181b'), 0.5)
 INK = mat('ink', srgb('#111214'), 0.7)               # 표식 글씨
 CARBON = mat('carbon', srgb('#202226'), 0.3, 0.3, 0.6)
@@ -458,14 +457,36 @@ def whinge(x):
 # 좌우 날개는 뿌리(x=±0.10)에서 동체와 갈라진다 — 가운데는 동체 위 날개 안장
 WROOT = 0.10
 # 날개가 동체 옆에 수평으로 붙으므로 가운데 판은 없다 — 뿌리를 동체 속(x=±0.07)까지 넣어 틈을 막는다
-loft('wing_root_L', [wring(x) for x in (0.07, WROOT, 0.3, 0.5)], FOAM, parent=root)
-loft('wing_root_R', [wring(x) for x in (-0.5, -0.3, -WROOT, -0.07)], FOAM, parent=root)
+def cut_prof(prof, uc):
+    """점 개수는 prof 그대로, 시위 uc 뒤의 점을 힌지 위·아래 점으로 모은다 — 에일러론 칸."""
+    cut = split_prof(prof, uc, False)
+    cu, cl = cut[0], cut[-1]
+    n = len(prof) // 2
+    return [(q if q[0] <= uc else (cu if i <= n else cl)) for i, q in enumerate(prof)]
+
+def wing_piece(name, sgn):
+    """한쪽 날개 한 조각 — 뿌리부터 끝까지 점을 공유해 이음선 없이 빛이 이어진다. 에일러론 칸은 파낸다."""
+    full = [0.07, WROOT, 0.3, 0.5]
+    mid = [0.5, 0.6, 0.7, 0.85, 0.93, 0.95]
+    tip = [0.95, 0.975, 1.0, 1.02, 1.035, 1.045, 1.05]
+    rings = ([wring(sgn * x) for x in full] + [wring(sgn * x, cut_prof(AF, UA)) for x in mid]
+             + [wring(sgn * x) for x in tip])
+    if sgn < 0:
+        rings.reverse()
+    o = loft(name, rings, FOAM, parent=root)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(o.data)
+    bm.free()
+    return autosmooth(o, 40)
+
 for sgn in (-1, 1):
     s = 'L' if sgn > 0 else 'R'
     mid = sorted(sgn * x for x in (0.5, 0.6, 0.7, 0.85, 0.93, 0.95))
-    tip = sorted(sgn * x for x in (0.95, 0.975, 1.0, 1.02, 1.035, 1.045, 1.05))
-    loft(f'wing_mid_{s}', [wring(x, split_prof(AF, UA, False)) for x in mid], FOAM, parent=root)
-    loft(f'wing_tip_{s}', [wring(x) for x in tip], FOAM, parent=root)
+    wing_piece(f'wing_{s}', sgn)
     surface(f'aileron_{s}', [wring(x, split_prof(AF, UA, True)) for x in mid], whinge(mid[0]), whinge(mid[-1]))
 
 def wing_top(x, y):
@@ -534,26 +555,11 @@ def surface_line(name, x0, x1, u, m, wid=0.003, n=10):
                       Vector((x, y + wid / 2, z - 0.0015)), Vector((x, y - wid / 2, z - 0.0015))])
     return loft(name, rings, m, parent=root, smooth=False)
 
-def chord_line(name, x, u0, u1, m, wid=0.003, n=12):
-    """날개 윗면 시위 방향의 가는 선 (판 이음새)."""
-    rings = []
-    for k in range(n + 1):
-        le, c, _, _ = wing_sec(x)
-        y = le + (u0 + (u1 - u0) * k / n) * c
-        z = wing_top(x, y) + 0.0006
-        rings.append([Vector((x - wid / 2, y, z)), Vector((x + wid / 2, y, z)),
-                      Vector((x + wid / 2, y, z - 0.0015)), Vector((x - wid / 2, y, z - 0.0015))])
-    return loft(name, rings, m, parent=root, smooth=False)
-
 for sgn in (-1, 1):
     s = 'L' if sgn > 0 else 'R'
     # 날개-동체 결합부 검정 띠
     xs = sorted((sgn * 0.100, sgn * 0.116))
     top_only(wing_band(f'root_band_{s}', xs[0], xs[1], BLACK, grow=1.03, n=1))
-    # 가운데 판(광택)과 바깥 판 이음새
-    xs = sorted((sgn * 0.116, sgn * 0.47))
-    wing_band(f'center_panel_{s}', xs[0], xs[1], PANEL, grow=1.004, n=6)
-    chord_line(f'panel_seam_{s}', sgn * 0.47, 0.02, 0.98, GROOVE)
     # 에일러론 힌지 홈 · 힌지 세 개 · 서보 혼 덮개
     for k, xx in enumerate((0.56, 0.72, 0.88)):
         x = sgn * xx
@@ -1343,8 +1349,8 @@ if DETAIL:
     # 부품 묶음 — 이름 규칙으로 SHADE01 바로 밑 객체를 part_* 밑으로 옮긴다 (빈 노드는 원점·무회전이라 자리는 그대로)
     import re
     PART_RULES = [
-        ('wing_L', r'^(wd_L_.*|wing_root_L|wing_mid_L|wing_tip_L|aileron_L|root_band_L|center_panel_L|panel_seam_L|hinge_L\d|servo_L|name|spar_\w+_L|wconn\w*_L|sv_AL|sv_hatch_L|term\w*_L|bay_wing_L|bay_servo_AL)$'),
-        ('wing_R', r'^(wd_R_.*|wing_root_R|wing_mid_R|wing_tip_R|aileron_R|root_band_R|center_panel_R|panel_seam_R|hinge_R\d|servo_R|registration|spar_\w+_R|wconn\w*_R|sv_AR|sv_hatch_R|term\w*_R|bay_wing_R|bay_servo_AR)$'),
+        ('wing_L', r'^(wd_L_.*|wing_L|aileron_L|root_band_L|hinge_L\d|servo_L|name|spar_\w+_L|wconn\w*_L|sv_AL|sv_hatch_L|term\w*_L|bay_wing_L|bay_servo_AL)$'),
+        ('wing_R', r'^(wd_R_.*|wing_R|aileron_R|root_band_R|hinge_R\d|servo_R|registration|spar_\w+_R|wconn\w*_R|sv_AR|sv_hatch_R|term\w*_R|bay_wing_R|bay_servo_AR)$'),
         ('arm_L', r'^(armd_L.*|arm_L|clamp_1_.*|fold_L.|fold_knob_L.|mount_L.|pod_L.|pod_cap_L.|motor_base_L.|motor_L.|motor_label_L.|motor_cap_L.|rotor_L.|bay_arm_L)$'),
         ('arm_R', r'^(armd_R.*|arm_R|clamp_-1_.*|fold_R.|fold_knob_R.|mount_R.|pod_R.|pod_cap_R.|motor_base_R.|motor_R.|motor_label_R.|motor_cap_R.|rotor_R.|bay_arm_R)$'),
         ('tail', r'^(td_.*|fin_text_.|fuselage_tail|boom_seam|vtail|vtail_top|rudder|rudder_servo_.*|rudder_hinge_.*|htail|tail_\w+|sv_R|bay_tail|bay_tail_fin|bay_servo_R)$'),
