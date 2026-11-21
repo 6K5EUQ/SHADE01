@@ -943,6 +943,16 @@ def vtol_arm_detail(sgn):
         # 실기 사진(2026-11-19): ESC 가 든 모서리 둥근 납작한 상자 (73 × 54 × 21), 모터는 가운데, 다리 없음
         L = 0.0405
         pbox(f'armd_{S}{F}_base', (0.054, 0.073, 0.021), (x, yy, az), ANOD, bevel=0.005)
+        # ESC — MFE ESC 650 (6S 50A, 49 g) 가 받침 안에 방열 실리콘 패드와 함께 들어 있다 (부품 README). 분해도에서만 보인다
+        ESCM = mat('esc650', srgb('#1b2433'), 0.55)
+        PADM = mat('esc_pad', srgb('#3d7fd1'), 0.7)
+        pbox(f'armd_{S}{F}_esc', (0.026, 0.058, 0.009), (x, yy - d * 0.004, az - 0.001), ESCM, bevel=0.0015)
+        pbox(f'armd_{S}{F}_escpad', (0.024, 0.05, 0.0015), (x, yy - d * 0.004, az + 0.0045), PADM, bevel=0.0004)
+        lettering(f'armd_{S}{F}_esclabel', 'MFE 650', 0.016, lambda tx, ty, half, x=x, yy=yy, d=d: Vector((x - ty, yy - d * 0.004 + tx, az - 0.0057)), m=WHITE)
+        for k in range(3):
+            wire(f'armd_{S}{F}_escmw{k}', [(x - 0.008 + k * 0.008, yy - d * 0.033, az - 0.001), (x - 0.008 + k * 0.008, yy - d * 0.04, az + 0.002)], 0.0016, BLACK)
+        for k, m_ in enumerate((mat('esc_red', srgb('#b3261e'), 0.45), BLACK)):
+            wire(f'armd_{S}{F}_escpw{k}', [(x - 0.004 + k * 0.008, yy + d * 0.025, az - 0.001), (x - 0.004 + k * 0.008, yy + d * 0.034, az)], 0.002, m_)
         ye = yy + d * L
         pcyl(f'armd_{S}{F}_collar', 0.0138, 0.02, (x, ye + d * 0.008, az), ANOD, axis='Y', bevel=0.0012)
         for k in range(2):
@@ -2051,6 +2061,12 @@ if DETAIL:
         ('hatch_R', r'^hatch_R.*$'),
         ('hatch_B', r'^hatch_B.*$'),
         ('gps', r'^(gps|gps_bracket|top_stub|top_stub_t|bay_gps)$'),
+        # 내부 탑재체 — 분해도에서 덩어리째 빠진다 (골조·바닥판·FC 받침판·기수 ESC 는 제자리)
+        ('battery', r'^in_battery.*$'),
+        ('power', r'^in_power_.*$'),
+        ('payload', r'^in_payload_(?!floor).*$'),
+        ('fc', r'^in_fc_(?!shelf).*$'),
+        ('sdr', r'^in_sdr(_.*)?$'),
     ]
     PART = {}
     for k, _ in PART_RULES:
@@ -2068,6 +2084,52 @@ if DETAIL:
     for k, e in PART.items():
         if not e.children:
             raise SystemExit(f'part_{k} 이 비었다 — 이름 규칙을 확인하라')
+
+    # 부품 안의 부품 — 분해도에서 부모 덩어리를 따라 나간 뒤 한 번 더 빠진다 (서보·덮개·조종면·모터·프롭·탄소튜브)
+    SUB_RULES = []     # (찾을 부모, 이름, 규칙, 붙일 부모 — 없으면 찾을 부모)
+    for s_ in ('L', 'R'):
+        SUB_RULES += [
+            (f'wing_{s_}', f'wsvh_{s_}', rf'^sv_hatch_{s_}$', None),
+            (f'wing_{s_}', f'wsvs_{s_}', rf'^wd_{s_}_svscrew.*$', f'wsvh_{s_}'),
+            (f'wing_{s_}', f'wsv_{s_}', rf'^(sv_A{s_}|bay_servo_A{s_})$', None),
+            (f'wing_{s_}', f'wsvhorn_{s_}', rf'^wd_{s_}_svhorn$', f'wsv_{s_}'),
+            (f'wing_{s_}', f'wtermh_{s_}', rf'^term_hatch_{s_}$', None),
+            (f'wing_{s_}', f'wterms_{s_}', rf'^wd_{s_}_tmscrew.*$', f'wtermh_{s_}'),
+            (f'wing_{s_}', f'wterm_{s_}', rf'^term_{s_}$', None),
+            (f'wing_{s_}', f'wail_{s_}', rf'^(aileron_{s_}|hinge_{s_}\d+)$', None),
+            (f'wing_{s_}', f'wspar_{s_}', rf'^spar_(main|aux)_{s_}$', None),
+            (f'htail_{s_}', f'hsv_{s_}', rf'^(sv_E{s_}|bay_servo_E{s_})$', None),
+            (f'htail_{s_}', f'hsvhorn_{s_}', rf'^(hd_{s_}_svhorn|hd_{s_}_clip\d*)$', f'hsv_{s_}'),
+            (f'htail_{s_}', f'hel_{s_}', rf'^elevator_{s_}$', None),
+        ]
+        for fb in ('F', 'B'):
+            k_ = s_ + fb
+            SUB_RULES += [
+                (f'arm_{s_}', f'amot_{k_}', rf'^armd_{k_}_(bell|m\w*)$', None),
+                (f'arm_{s_}', f'arot_{k_}', rf'^rotor_{k_}$', f'amot_{k_}'),
+                (f'arm_{s_}', f'aesc_{k_}', rf'^armd_{k_}_esc\w*$', None),
+            ]
+    SUB_RULES += [
+        ('tail', 'tsv', r'^(sv_R|rudder_servo_-?\d+|bay_servo_R)$', None),
+        ('tail', 'tsvs', r'^(td_svscrew.*|td_svhorn)$', 'tsv'),
+        ('tail', 'trud', r'^(rudder|rudder_hinge_-?\d+)$', None),
+    ]
+    for par, k, rx, under in SUB_RULES:
+        P = PART[par]
+        e = bpy.data.objects.new(f'part_{k}', None)
+        scn.collection.objects.link(e)
+        e.parent = PART[under] if under else P
+        PART[k] = e
+        for o in list(P.children):
+            if not o.name.startswith('part_') and re.match(rx, o.name):
+                o.parent = e
+        if not e.children:
+            raise SystemExit(f'part_{k} 이 비었다 — 이름 규칙을 확인하라')
+    # 기수 ESC (동체 안) — 따로 옆으로 빠진다
+    e = bpy.data.objects.new('part_head', None); scn.collection.objects.link(e); e.parent = root
+    for o in list(root.children):
+        if o.name == 'in_head_esc':
+            o.parent = e
 
 # ── 내보내기 ─────────────────────────────────────────────────────────
 bpy.ops.object.select_all(action='SELECT')

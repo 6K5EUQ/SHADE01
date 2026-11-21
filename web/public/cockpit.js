@@ -99,13 +99,28 @@ const BAYS = {
 };
 // 부품 탭 분해도 — part_* 노드를 이만큼 벌린다 (m, glTF: +x 좌익, +y 위, +z 기수). 앞 순서부터 빠진다.
 const EXPLODE = [
-  ['hatch_F', [0, 0.15, 0]], ['hatch_R', [0, 0.15, 0]], ['hatch_B', [0, -0.12, 0]], ['gps', [0, 0.1, 0]],
+  ['hatch_F', [0, 0.27, 0]], ['hatch_R', [0, 0.27, 0]], ['hatch_B', [0, -0.12, 0]], ['gps', [0, 0.1, 0]],
+  ['battery', [0, 0.14, 0]], ['power', [0, 0.08, 0]], ['payload', [0, 0.17, 0]], ['fc', [0, 0.12, 0]], ['sdr', [0, -0.26, 0]],
+  ['head', [0.13, 0.02, 0]],
+  ['wspar_L', [-0.2, 0, 0]], ['wspar_R', [0.2, 0, 0]],
+  ['wsvh_L', [0, -0.16, 0]], ['wsvh_R', [0, -0.16, 0]], ['wsvs_L', [0, -0.05, 0]], ['wsvs_R', [0, -0.05, 0]],
+  ['wsv_L', [0, -0.08, 0]], ['wsv_R', [0, -0.08, 0]], ['wsvhorn_L', [0, 0, -0.035]], ['wsvhorn_R', [0, 0, -0.035]],
+  ['wtermh_L', [0, -0.16, 0]], ['wtermh_R', [0, -0.16, 0]], ['wterms_L', [0, -0.05, 0]], ['wterms_R', [0, -0.05, 0]],
+  ['wterm_L', [0, -0.08, 0]], ['wterm_R', [0, -0.08, 0]],
+  ['wail_L', [0, 0, -0.07]], ['wail_R', [0, 0, -0.07]], ['hel_L', [0, 0, -0.06]], ['hel_R', [0, 0, -0.06]],
+  ['hsv_L', [0, -0.07, 0]], ['hsv_R', [0, -0.07, 0]], ['hsvhorn_L', [0, 0, -0.03]], ['hsvhorn_R', [0, 0, -0.03]],
+  ['tsv', [-0.07, 0, 0]], ['tsvs', [-0.04, 0, 0]], ['trud', [0, 0, -0.06]],
+  ['amot_LF', [0, 0.07, 0]], ['amot_LB', [0, 0.07, 0]], ['amot_RF', [0, 0.07, 0]], ['amot_RB', [0, 0.07, 0]],
+  ['arot_LF', [0, 0.06, 0]], ['arot_LB', [0, 0.06, 0]], ['arot_RF', [0, 0.06, 0]], ['arot_RB', [0, 0.06, 0]],
+  ['aesc_LF', [0, -0.07, 0]], ['aesc_LB', [0, -0.07, 0]], ['aesc_RF', [0, -0.07, 0]], ['aesc_RB', [0, -0.07, 0]],
   ['prop', [0, 0, 0.27]], ['nose', [0, 0, 0.14]],
   ['wing_L', [0.3, 0.05, 0]], ['wing_R', [-0.3, 0.05, 0]],
   ['arm_L', [0.3, -0.16, 0]], ['arm_R', [-0.3, -0.16, 0]],
   ['tail', [0, 0, -0.28]], ['htail_L', [0.2, 0, -0.4]], ['htail_R', [-0.2, 0, -0.4]],
 ];
 const parts = [];           // { node, off, base }
+const xwires = [];
+const XWIRE = /^(in_power_(bat|esc)[rk]|in_fc_can[rk]|in_fc_telem1|in_fc_ribbon\d|in_sdr_coax|in_payload_(usb3|fcline)|in_head_mw\d|wd_[LR]_pushrod|hd_[LR]_pushrod|rudder_servo_rod)$/;
 const ex = { t: 0 };        // 0 조립 ~ 1 분해
 // 점검 묶음 → 기체 부위. 소프트웨어 설정(failsafe·미션 등)은 부위가 없다.
 const PF_BAY = {
@@ -236,12 +251,12 @@ const SKIN = /^(fuselage|wing|wing_mid|wing_tip|center_panel|root_band|boom_|bel
 let extCtx = null, partsCtx = null, active = null, partsLoading = false;
 function clearActive() {
   for (const o of [rotors, surfaces, hatches, bays]) for (const k of Object.keys(o)) delete o[k];
-  skin.length = 0; parts.length = 0; nose = null; anchors = {};
+  skin.length = 0; parts.length = 0; xwires.length = 0; nose = null; anchors = {};
 }
 function useModel(c) {
   clearActive();
   Object.assign(rotors, c.rotors); Object.assign(surfaces, c.surfaces); Object.assign(hatches, c.hatches); Object.assign(bays, c.bays);
-  skin.push(...c.skin); parts.push(...c.parts); nose = c.nose; anchors = c.anchors;
+  skin.push(...c.skin); parts.push(...c.parts); xwires.push(...c.xwires); nose = c.nose; anchors = c.anchors;
   for (const x of [extCtx, partsCtx]) if (x) x.root.visible = x === c;
   active = c;
 }
@@ -298,6 +313,8 @@ function setupModel(m) {
     const n = m.getObjectByName('part_' + k);
     if (n) parts.push({ node: n, off: new THREE.Vector3(...off), base: n.position.clone() });
   }
+  // 덩어리 사이를 잇는 선(전원·신호·동축·푸시로드)은 분해하면 끝이 허공에 뜬다 — 분해 중에는 숨긴다
+  m.traverse((o) => { if (o.isMesh && (XWIRE.test(o.name) || XWIRE.test(o.parent?.name || ''))) xwires.push(o); });
   // 부위 표시가 붙을 자리
   const at = (name, off = [0, 0, 0]) => { const n = m.getObjectByName(name); if (!n) return null; const a = new THREE.Object3D(); a.position.set(...off); n.add(a); return a; };
   anchors = {
@@ -308,7 +325,7 @@ function setupModel(m) {
   };
   anchors.tail = new THREE.Object3D(); anchors.tail.position.set(0, (tailY0 + tailY1) / 2, tailZ); m.add(anchors.tail);   // 지나온 길이 매달리는 곳
   return { root: m, rotors: { ...rotors }, surfaces: { ...surfaces }, hatches: { ...hatches }, bays: { ...bays },
-           skin: [...skin], parts: [...parts], nose, anchors };
+           skin: [...skin], parts: [...parts], xwires: [...xwires], nose, anchors };
 }
 // 평소 모델의 고정 부품을 재질별로 한 덩어리로 합친다 — 조각마다 그리기 명령이 따로 나가
 // 137조각이 그림자·본 화면 두 번씩 매 프레임 CPU 를 먹었다 (2026-10-19). 움직이는 것(로터·프롭·조종면·해치),
@@ -1046,6 +1063,7 @@ function frame(now = performance.now()) {
     const d = i / parts.length * 0.35, f = Math.min(1, Math.max(0, (ex.t - d) / (1 - d)));
     p.node.position.copy(p.base).addScaledVector(p.off, f * f * (3 - 2 * f));
   });
+  for (const o of xwires) o.visible = ex.t < 0.02;
   // 해치 — 고른 칸의 해치만 들린다
   const open = sel && BAYS[sel].hatch;
   for (const [name, h] of Object.entries(hatches)) {
