@@ -1890,7 +1890,6 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     for sx in (-1, 1):
         for sy in (-1, 1):
             screw(f'in_frame_plate_s{sx}{sy}', (sx * (pw / 2 - 0.007), (PY0 + PY1) / 2 + sy * 0.015, pz + 0.001), down=False, r=0.0016, washer=False)
-    lettering('in_frame_plate_t', 'STRIVER', 0.034, lambda tx, ty, half: Vector((-0.032 - ty, (PY0 + PY1) / 2 + tx, pz + 0.0012)), m=WHITE)
     rz0 = surf_z(ROD_Y[0]) - 0.022
     pbox('in_frame_strap', (0.06, 0.0015, 0.05), (0, ROD_Y[0] + 0.0075, rz0 - 0.024), FABRIC, bevel=0.0005)
     pbox('in_frame_strap_top', (0.06, 0.016, 0.0015), (0, ROD_Y[0], rz0 + 0.0072), FABRIC, bevel=0.0005)
