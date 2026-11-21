@@ -1058,6 +1058,267 @@ def hatch(name, y0, y1, n=10):
 hatch('hatch_F', -0.44, -0.255)
 hatch('hatch_R', 0.055, 0.19)
 
+# 배 탑재칸 — 날개 밑 배(패드 뒤)에 SDR 이 들어가는 움푹한 칸과 덮개 (실기 사진 2026-11-21).
+# 덮개 겉에 ELRS 수신 안테나 두 개(T자 다이폴, 서로 직각)가 붙어 있다. 덮개는 아래로 열린다.
+BY0, BY1 = 0.075, 0.195
+def belly_arc(y, a0, a1, scale, n=16):
+    """fus_ring 과 같은 단면(배를 납작하게)의 아랫부분 호."""
+    _, w, zt, zb = fus_at(y)
+    zc, h = (zt + zb) / 2, (zt - zb) / 2
+    e = 2.4
+    out = []
+    for k in range(n + 1):
+        a = a0 + (a1 - a0) * k / n
+        c, s_ = math.cos(a), math.sin(a)
+        z = zc + h * scale * math.copysign(abs(s_) ** (2 / e), s_)
+        if z < zc:
+            z = zc + (z - zc) * 0.92
+        out.append(Vector((w * scale * math.copysign(abs(c) ** (2 / e), c), y, z)))
+    return out
+rings = []
+for k in range(11):
+    y = BY0 + (BY1 - BY0) * k / 10
+    outer = belly_arc(y, math.radians(212), math.radians(328), 1.014)
+    inner = belly_arc(y, math.radians(212), math.radians(328), 1.002)
+    rings.append(outer + inner[::-1])
+hatch_B = loft('hatch_B', rings, FOAM, parent=root)
+
+def belly_z(y, x=0.0):
+    _, w, zt, zb = fus_at(y)
+    zc, h = (zt + zb) / 2, (zt - zb) / 2
+    return zc - 0.92 * h * max(0.0, 1 - (abs(x) / w) ** 2.4) ** (1 / 2.4) - 0.0012
+ELRS_M = mat('elrs_ant', srgb('#141416'), 0.6)
+for k, (cx, cy, yaw) in enumerate(((0.012, 0.165, 0.0), (-0.012, 0.118, math.pi / 2))):
+    z = belly_z(cy, cx) * 1.014 - 0.003
+    o = cyl(f'hatch_B_ant{k}', 0.0016, 0.05, (cx, cy, z), ELRS_M, parent=hatch_B, rot=(0, math.pi / 2, yaw), verts=10)
+    o = cyl(f'hatch_B_ant{k}_hub', 0.0045, 0.006, (cx, cy, z + 0.002), ELRS_M, parent=hatch_B, verts=16)
+    for sgn in (-1, 1):
+        dx, dy = (0.026 * math.cos(yaw) * sgn, 0.026 * math.sin(yaw) * sgn)
+        cyl(f'hatch_B_ant{k}_tip{sgn}', 0.0028, 0.008, (cx + dx, cy + dy, z), ELRS_M, parent=hatch_B, rot=(0, math.pi / 2, yaw), verts=10)
+
+# ── 장비 정밀 모형 도구 — 구멍 뚫린 판·회전체·상자 묶음 (Pi 케이스·bladeRF·OmniLOG, 2026-11-21) ──
+mm = 0.001
+def rrect(cx, cy, lx, ly, r=None, n=3):
+    """둥근 모서리 사각 고리(반시계). r 을 안 주면 양 끝이 반원인 긴 구멍(또는 원)."""
+    if r is None:
+        r = min(lx, ly) / 2
+    r = min(r, lx / 2, ly / 2)
+    if r <= 0:
+        return [(cx - lx / 2, cy - ly / 2), (cx + lx / 2, cy - ly / 2), (cx + lx / 2, cy + ly / 2), (cx - lx / 2, cy + ly / 2)]
+    pts = []
+    for sx, sy, a0 in ((1, -1, -90), (1, 1, 0), (-1, 1, 90), (-1, -1, 180)):
+        ox, oy = cx + sx * (lx / 2 - r), cy + sy * (ly / 2 - r)
+        for k in range(n + 1):
+            a = math.radians(a0 + 90 * k / n)
+            p = (ox + r * math.cos(a), oy + r * math.sin(a))
+            if not pts or abs(p[0] - pts[-1][0]) + abs(p[1] - pts[-1][1]) > 1e-6:
+                pts.append(p)
+    if abs(pts[0][0] - pts[-1][0]) + abs(pts[0][1] - pts[-1][1]) < 1e-6:
+        pts.pop()
+    return pts
+
+def stroke(pts, w):
+    """꺾은선을 폭 w 의 띠 고리로."""
+    P = [Vector(p) for p in pts]
+    L, R = [], []
+    for i, p in enumerate(P):
+        d0 = (p - P[i - 1]).normalized() if i > 0 else (P[1] - p).normalized()
+        d1 = (P[i + 1] - p).normalized() if i < len(P) - 1 else d0
+        n0, n1 = Vector((-d0.y, d0.x)), Vector((-d1.y, d1.x))
+        nm = (n0 + n1).normalized()
+        k = (w / 2) / max(0.3, nm.dot(n0))
+        L.append(p + nm * k); R.append(p - nm * k)
+    return [tuple(v) for v in L] + [tuple(v) for v in reversed(R)]
+
+def inset(poly, d):
+    """볼록 다각형(반시계)을 d 만큼 안으로."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        p0, p1, p2 = Vector(poly[i - 1]), Vector(poly[i]), Vector(poly[(i + 1) % n])
+        e0, e1 = (p1 - p0).normalized(), (p2 - p1).normalized()
+        n0, n1 = Vector((-e0.y, e0.x)), Vector((-e1.y, e1.x))
+        out.append(tuple(p1 + (n0 + n1) * (d / (1 + n0.dot(n1)))))
+    return out
+
+def basis(o, ex, ey):
+    """원점 o, 축 ex·ey (ez = ex × ey) 인 자리 행렬."""
+    ex, ey = Vector(ex).normalized(), Vector(ey).normalized()
+    ez = ex.cross(ey)
+    M = Matrix.Identity(4)
+    for i, c in enumerate((ex, ey, ez)):
+        for j in range(3):
+            M[j][i] = c[j]
+    for j in range(3):
+        M[j][3] = o[j]
+    return M
+
+def mscale(o):
+    """mm 로 만든 것을 원점 o(미터)에 놓는 행렬."""
+    return Matrix.Translation(Vector(o)) @ Matrix.Scale(mm, 4)
+
+def plate(name, outline, holes, t, m, M=None, z=0.0):
+    """구멍이 실제로 뚫린 판 — outline·holes 는 2D 고리, 두께 t 는 +Z 로. M 으로 옮긴다."""
+    bm = bmesh.new()
+    for lp in [outline] + list(holes):
+        vs = [bm.verts.new((x, y, z)) for x, y in lp]
+        for i in range(len(vs)):
+            bm.edges.new((vs[i], vs[(i + 1) % len(vs)]))
+    bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=bm.edges[:])
+    r = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
+    bmesh.ops.translate(bm, vec=(0, 0, t), verts=[e for e in r['geom'] if isinstance(e, bmesh.types.BMVert)])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    if M is not None:
+        me.transform(M)
+    return autosmooth(obj(name, me, m, root, smooth=False))
+
+def lathe(name, prof, m, loc=(0, 0, 0), axis='Z', verts=16, M=None, knurl=0.0):
+    """회전체 — prof: [(축 방향 거리, 반지름), ...]. knurl 이면 한 칸 걸러 반지름을 줄인다(톱니)."""
+    rings = [[Vector((r * (1 - knurl * (k % 2)) * math.cos(2 * math.pi * k / verts),
+                      r * (1 - knurl * (k % 2)) * math.sin(2 * math.pi * k / verts), d)) for k in range(verts)] for d, r in prof]
+    o = loft(name, rings, m, parent=root)
+    R = {'Z': Matrix.Identity(4), 'Y': Matrix.Rotation(-math.pi / 2, 4, 'X'), 'X': Matrix.Rotation(math.pi / 2, 4, 'Y')}[axis]
+    o.data.transform(Matrix.Translation(Vector(loc)) @ R)
+    if M is not None:
+        o.data.transform(M)
+    return autosmooth(o)
+
+def thread(d0, d1, r, depth=0.32, pitch=0.6):
+    """나사산 단면 — d0 에서 d1 까지 지그재그."""
+    n = max(2, int(abs(d1 - d0) / pitch))
+    return [(d0 + (d1 - d0) * i / n, r - depth * (i % 2)) for i in range(n + 1)]
+
+def boxes(name, items, m, M=None):
+    """작은 상자 여럿을 한 메시로 — items: [(크기, 자리), ...]."""
+    bm = bmesh.new()
+    for size, loc in items:
+        r = bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, vec=Vector(size), verts=r['verts'])
+        bmesh.ops.translate(bm, vec=Vector(loc), verts=r['verts'])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    if M is not None:
+        me.transform(M)
+    return obj(name, me, m, root, smooth=False)
+
+def dots(name, pts, s, z, m, M=None, down=False):
+    """납작한 네모 점 여럿(면 하나씩) — 비아·패드. down 이면 아래를 본다."""
+    bm = bmesh.new()
+    for x, y in pts:
+        vs = [bm.verts.new((x + dx * s / 2, y + dy * s / 2, z)) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        bm.faces.new(vs[::-1] if down else vs)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    if M is not None:
+        me.transform(M)
+    return obj(name, me, m, root, smooth=False)
+
+def mbox(name, size, loc, m, bevel=0.0, O=(0, 0, 0), rot=(0, 0, 0)):
+    """pbox 의 mm 판 — 원점 O(미터) 기준."""
+    return pbox(name, tuple(s * mm for s in size), tuple(O[i] + loc[i] * mm for i in range(3)), m, bevel=bevel * mm, rot=rot)
+
+def ribbon(name, pts, wdir, w, th, m, seg=5):
+    """납작한 띠 케이블 — 폭 방향 wdir 고정."""
+    P = [Vector(p) for p in pts]
+    path = []
+    for i in range(len(P) - 1):
+        p0, p1, p2, p3 = P[max(0, i - 1)], P[i], P[i + 1], P[min(len(P) - 1, i + 2)]
+        for k in range(seg):
+            t = k / seg; t2 = t * t; t3 = t2 * t
+            path.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    path.append(P[-1])
+    W = Vector(wdir).normalized() * (w / 2)
+    rings = []
+    for i, p in enumerate(path):
+        td = (path[min(len(path) - 1, i + 1)] - path[max(0, i - 1)]).normalized()
+        nv = td.cross(W).normalized() * (th / 2)
+        rings.append([p - W - nv, p + W - nv, p + W + nv, p - W + nv])
+    return autosmooth(loft(name, rings, m, parent=root), 60)
+
+def mark():
+    return {o.name for o in scn.objects}
+
+def since(s):
+    return [o for o in scn.objects if o.name not in s]
+
+def join(name, objs):
+    """여러 객체를 하나로 (재질은 칸으로 남는다) — glTF 노드 수를 줄인다."""
+    objs = [o for o in objs if o.type == 'MESH']
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    o = objs[0]
+    o.select_set(False)
+    o.name = name
+    o.data.name = name
+    return o
+
+# 오른쪽(-X) 옆면 — Aaronia OmniLOG 70600 (173 × 62 × 9 mm, 680 MHz–6 GHz). 우후 쿼드 프롭 원판 앞끝보다 2 cm 앞에서 끝나고,
+# SMA 단자는 기수 쪽, 화살촉 끝은 꼬리 쪽 (실기 사진 2026-11-21 — 바깥에서 글씨가 바로 읽힌다).
+# 검정 몸체(모따기) · 파란 홈 줄무늬와 화살촉 쪽 꺾쇠 · 흰 글씨 · 검정 관절 → 파란 톱니 너트 → 금색 SMA → 동체로 들어가는 선
+def omnilog(L=0.173, W=0.062, T=0.009):
+    ya = 0.253 - 0.215 - 0.02  # 꼬리 쪽 끝 — 우후 로터(y 0.253, 반경 0.215) 원판 앞끝에서 2 cm 앞
+    yf = ya - L                # 기수 쪽 끝
+    zc = -0.008                # 날개 뿌리 밑
+    xa, xf = -side_pt(ya, zc).x, -side_pt(yf, zc).x     # 오른쪽 면은 -X
+    tn = (xa - xf) / (ya - yf)                           # 기수가 좁아 비스듬히 붙는다
+    # 동체가 볼록해 가운데가 뚫고 나오지 않게 — 안쪽 면을 가장 많이 나온 곳에 맞춘다
+    push = min(-side_pt(y, zc + dz).x - (xf + (y - yf) * tn)
+               for y in [yf + L * i / 12 for i in range(13)] for dz in (-W / 2, 0, W / 2))
+    xline = lambda y: xf + (y - yf) * tn + push - 0.0005
+    yaw = math.atan(tn)
+    cy = (ya + yf) / 2
+    # 안테나 자리 — 원점은 안쪽 면 가운데, +X 기수 쪽, +Y 위, +Z 바깥 (mm)
+    U = Vector((math.sin(yaw), math.cos(yaw), 0))
+    M = basis((xline(cy), cy, zc), -U, (0, 0, 1)) @ Matrix.Scale(mm, 4)
+    hl, hw, t = L / mm / 2, W / mm / 2, T / mm
+    BLUE = mat('omni_blue', srgb('#2b3a9a'), 0.5)
+    BODY = mat('omni_body', srgb('#141517'), 0.55)
+    P = [(hl, -hw + 6), (hl, hw - 6), (hl - 6, hw), (-hl + 22, hw), (-hl, hw - 12), (-hl, -hw + 12), (-hl + 22, -hw), (hl - 6, -hw)]
+    ring = lambda poly, z: [M @ Vector((x, y, z)) for x, y in poly]
+    g = mark()
+    loft('sdr_ant_back', [ring(inset(P, 0.3), 0.0), ring(inset(P, 0.3), 1.0)], BLUE, parent=root, smooth=False)   # 뒤판 (파란 테두리)
+    autosmooth(loft('sdr_ant_body', [ring(P, 1.0), ring(P, t - 1.6), ring(inset(P, 1.4), t - 0.5)], BODY, parent=root))
+    slots = []
+    for sg in (-1, 1):
+        for x0, x1, y in ((-74, 69, 22), (-66, 37, 17), (-52, 43, 12)):
+            slots.append(rrect((x0 + x1) / 2, sg * y, x1 - x0, 1.5))
+    for k in range(3):                                   # 화살촉 쪽 꺾쇠 세 겹
+        xk, hk = -81 + 5.5 * k, 9 - 2.0 * k
+        slots.append(stroke([(xk + 5, hk + 5), (xk, hk), (xk, -hk), (xk + 5, -hk - 5)], 1.5))
+    plate('sdr_ant_face', inset(P, 1.4), slots, 0.5, BODY, M, z=t - 0.5)
+    plate('sdr_ant_groove', inset(P, 3.0), [], 0.08, BLUE, M, z=t - 0.5)        # 홈 바닥 — 구멍으로만 보인다
+    boxes('sdr_ant_hinge', [((9, 10, 7), (hl + 3.5, 0, t / 2))], BODY, M)
+    lathe('sdr_ant_barrel', [(hl + 6, 3.4), (hl + 6.6, 4.0), (hl + 27, 4.0), (hl + 27.6, 3.5)], BODY, (0, 0, t / 2), 'X', 20, M)
+    join('sdr_ant', since(g))
+    g = mark()
+    lettering('sdr_ant_t1', 'OmniLOG 70600', 0.098, lambda tx, ty, half: M @ Vector((-7 + tx / mm, ty / mm, t + 0.05)), m=WHITE)
+    lettering('sdr_ant_t2', 'AARONIA AG', 0.022, lambda tx, ty, half: M @ Vector((53 - ty / mm, -6 + tx / mm, t + 0.05)), m=WHITE)
+    dots('sdr_ant_logo', [(56.5 + 3.6 * math.cos(a * math.pi / 5), 12 + 3.6 * math.sin(a * math.pi / 5)) for a in range(10)], 0.9, t + 0.05, BLUE, M)
+    join('sdr_ant_print', since(g))
+    # SMA (기수 쪽 끝) — 파란 톱니 너트 · 금색 육각 · 압착관 · 검정 선
+    g = mark()
+    lathe('sdr_ant_nut', [(hl + 27.6, 4.5), (hl + 28.3, 5.2), (hl + 34.3, 5.2), (hl + 35, 4.5)], mat('omni_nut', srgb('#2f5bd6'), 0.4),
+          (0, 0, t / 2), 'X', 28, M, knurl=0.09)
+    lathe('sdr_ant_hex', [(hl + 35, 4.5), (hl + 42.5, 4.5)], GOLD, (0, 0, t / 2), 'X', 6, M)
+    lathe('sdr_ant_ferrule', [(hl + 42.5, 2.9), (hl + 49, 2.9), (hl + 49.6, 2.2)], GOLD, (0, 0, t / 2), 'X', 14, M)
+    a, b = M @ Vector((hl + 49.5, 0, t / 2)), M @ Vector((hl + 60, 0, t / 2))
+    y3 = (M @ Vector((hl + 72, 0, 0))).y
+    s = Vector((-side_pt(y3, zc).x, y3, zc))             # 동체 겉면으로 들어가는 자리
+    inside = s + Vector((0.006, -0.004, 0))
+    wire('sdr_ant_cable', [tuple(a), tuple(b), tuple(s + Vector((-0.0015, 0.004, 0))), tuple(inside)], 0.0014, BODY)
+    join('sdr_ant_sma', since(g))
+    return inside
+OMNI_SMA = omnilog()
+
 BAYS = {'head': (-0.525, -0.40), 'battery': (-0.40, -0.155), 'power': (-0.155, -0.05),
         'payload': (-0.05, 0.11), 'fc': (0.11, 0.20)}
 # 칸 영역은 동체 곡면을 그대로 따른다 — 그 구간의 동체 단면을 조금 키워 잇는다.
@@ -1065,6 +1326,7 @@ BAYS = {'head': (-0.525, -0.40), 'battery': (-0.40, -0.155), 'power': (-0.155, -
 for k, (y0, y1) in BAYS.items():
     ys = [y0 + (y1 - y0) * i / 8 for i in range(9)]
     loft(f'bay_{k}', [fus_ring(*fus_at(y), scale=1.03) for y in ys], BAYVOL, parent=root)
+box('bay_sdr', (0.10, BY1 - BY0, 0.035), (0, (BY0 + BY1) / 2, -0.05), BAYVOL)
 # GPS — 모듈 모양(둥근 판)에 맞춘다
 cyl('bay_gps', 0.034, 0.03, (0, gy, surf_z(gy) + 0.006), BAYVOL, verts=32)
 
@@ -1106,23 +1368,444 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     for nm, dx, m_ in (('r', 0.0, WR), ('k', -0.008, WK)):
         wire(f'in_power_esc{nm}', [(-0.012 + dx, -0.137, -0.046), (0.02 + dx, -0.2, -0.058), (0.05 + dx, -0.27, -0.05),
                                    (0.068 + dx * 0.3, -0.297, -0.03)], 0.0028, m_)
-    # 탑재 — SDR 페이로드 (탑재칸 220×150×110) · 방열 핀 · SMA 단자
-    pbox('in_payload_sdr', (0.09, 0.13, 0.045), (0, 0.03, -0.022), ALU, bevel=0.003)
-    for k in range(8):
-        pbox(f'in_payload_fin{k}', (0.082, 0.0028, 0.005), (0, -0.02 + k * 0.014, 0.0025), ALU, bevel=0.0006)
-    for k in range(3):
-        pcyl(f'in_payload_port{k}', 0.0035, 0.009, (-0.025 + k * 0.025, -0.039, -0.018), GOLD, axis='Y', verts=16)
-        pcyl(f'in_payload_nut{k}', 0.0045, 0.003, (-0.025 + k * 0.025, -0.0365, -0.018), STEEL, axis='Y', verts=6)
-        wire(f'in_payload_coax{k}', [(-0.025 + k * 0.025, -0.043, -0.018), (-0.03 + k * 0.03, -0.05, -0.006),
-                                     (-0.04 + k * 0.04, -0.03, 0.012), (-0.045 + k * 0.045, 0.02, 0.018)], 0.0016, WK)
+    FY = 0.15
+    DARK = mat('cavity_dark', srgb('#070708'), 0.85)
+    CHIP = mat('chip_black', srgb('#111214'), 0.42)
+    TAN = mat('fpc_tan', srgb('#b08a5e'), 0.5)
+    MLCC = mat('smd_tan', srgb('#a88a63'), 0.5)
+    BRASS = mat('brass', srgb('#b99647'), 0.35, 0.9)
+    # ── 쌓임 (2026-11-21 사용자 확인): Pi 칸 바닥(폼) → 한 단 높은 FC 받침판 → 그 밑에 bladeRF 가 벨크로로 매달리고 → 배 덮개.
+    # FC 받침판 밑면 PBZ 는 bladeRF 케이스(24 mm)가 배 덮개 안쪽 면에 안 닿는 높이로 잡았다 (뒤쪽 모서리가 가장 빠듯하다).
+    FLOOR_Z = -0.023
+    PBZ = -0.004                                  # FC 받침판 밑면
+    FZ = (PBZ + 0.003) - (-0.023)                 # FC 묶음을 옛 자리(받침 윗면 −0.023)에서 올리는 높이
+    SY0 = 0.0785                                  # bladeRF 케이스 기수 쪽 끝
+    SZ0 = PBZ - 0.0015 - 0.024                    # 케이스 밑면 (받침판 − 벨크로 1.5 − 케이스 24)
+    # Raspberry Pi 5 + Geekworm X1202 UPS(18650 × 4) 철제 케이스 X1202-C1 — 100 × 90.8 × 62.8 mm.
+    # USB·랜 면이 기수 쪽, LTE 동글이 거기 직결. 뚜껑(윗면+앞·뒤 면을 한 장으로 접은 판)은 타공, 안에 구리 방열판 (실기 사진 2026-11-21).
+    # 아래 치수는 mm — 원점은 케이스 앞(기수)면·밑면·가운데, +Y 꼬리 쪽.
+    PCX, PCY, PCH = 0.0908, 0.100, 0.0628
+    py0 = -0.045                                  # 기수 쪽 면
+    cbot = FLOOR_Z + 0.002
+    ctop = cbot + PCH
+    OP = (0, py0, cbot)
+    MP = mscale(OP)
+    WP = lambda x, y, z: (x * mm, py0 + y * mm, cbot + z * mm)
+    CASE = mat('pi_case', srgb('#1b1c1f'), 0.62, 0.55)
+    T_, HX, HZ, RB = 1.2, 45.4, 62.8, 3.0          # 철판 두께 · 반폭 · 높이 · 접힌 모서리 반지름
+    bt, xb = 28.0, -10.0                          # Pi 기판 윗면 높이 · 기판 중심 x (HDMI 쪽 벽으로 치우쳐 있다)
+    plate('in_payload_floor', rrect(0, 49, 110, 108, 1.0), [rrect(-27.5, 101.5, 19, 2.2)], 4, FOAM, MP, z=-4)
+    # 케이스 몸통 — 바닥 + 양 옆
+    g = mark()
+    cross = lambda cx, cy: [(cx - 1, cy - 6), (cx + 1, cy - 6), (cx + 1, cy - 1), (cx + 5, cy - 1), (cx + 5, cy + 1), (cx + 1, cy + 1),
+                            (cx + 1, cy + 6), (cx - 1, cy + 6), (cx - 1, cy + 1), (cx - 5, cy + 1), (cx - 5, cy - 1), (cx - 1, cy - 1)]
+    plate('pi_bottom', rrect(0, 50, 2 * (HX - T_), 100 - 2 * T_, 0), [rrect(x, 54, 3, 46) for x in (-16, -8, 0, 8, 16)] + [cross(0, 14), cross(0, 90)],
+          T_, CASE, MP)
+    row = lambda z, spans, h=2.6: [rrect((a + b) / 2, z, b - a, h) for a, b in spans]
+    hole = lambda x, z, r=1.3: rrect(x, z, 2 * r, 2 * r)
+    side_out = lambda notch: ([(T_, 0), (100 - T_, 0), (100 - T_, HZ - T_)] + notch + [(T_, HZ - T_)])
+    # +X (GPIO 쪽) — 위쪽 긴 구멍 두 줄, 작은 구멍 둘
+    plate('pi_side_p', side_out([]),
+          row(50, ((16, 32), (35.5, 50), (53.5, 66), (69.5, 79.5), (83, 89.5))) + [hole(93.5, 50)] +
+          [hole(20.5, 44.5)] + row(44.5, ((24.5, 32), (35.5, 46), (49.5, 62), (65.5, 80), (83.5, 93))) + [hole(77, 17, 0.8), hole(82, 17, 0.8)],
+          T_, CASE, MP @ basis((HX - T_, 0, 0), (0, 1, 0), (0, 0, 1)))
+    # −X (HDMI 쪽) — Pi USB-C · micro-HDMI 둘 · UPS USB-C, 위쪽 구멍 몇 개
+    plate('pi_side_n', side_out([]),
+          [rrect(76.8, bt + 1.6, 9.8, 4.0), rrect(62.2, bt + 1.5, 7.6, 4.0, 0.9), rrect(48.8, bt + 1.5, 7.6, 4.0, 0.9), rrect(38, 24.1, 9.8, 4.0),
+           hole(82.6, 51.8), rrect(76, 51.8, 6, 2.6), rrect(76, 46, 14, 2.6)],
+          T_, CASE, MP @ basis((-HX, 0, 0), (0, 1, 0), (0, 0, 1)))
+    lathe('pi_plug', [(HX, 4.0), (HX + 1.6, 4.0), (HX + 2.0, 3.4)], RUBBER, (0, 93, 5.5), 'X', 16, MP)
+    join('in_payload_pi', since(g))
+    # 뚜껑 — 윗면(타공 12줄 + 꼬리 쪽 긴 틈) + 앞면(랜·USB 자리) + 뒷면(LED 창·버튼) + 둥글게 접힌 모서리
+    g = mark()
+    top_h = [rrect(0, 87, 74, 2.4)]
+    for i in range(12):
+        x = -30.3 + 5.84 * i
+        seq = [('s', 15), ('s', 9), ('s', 9), ('s', 12), ('s', 9), ('h', 3)]
+        y = 76.0
+        for kind, ln in (seq if i % 2 == 0 else seq[::-1]):
+            top_h.append(rrect(x, y - ln / 2, 3.0, ln))
+            y -= ln + 2.2
+    plate('pi_top', rrect(0, 50, 2 * HX, 100 - 2 * RB, 0), top_h, T_, CASE, MP, z=HZ - T_)
+    ETH_X, U3_X, U2_X = xb - 17.75, xb + 1.0, xb + 19.0
+    face = [(-HX, 0), (HX, 0), (HX, HZ - RB), (-HX, HZ - RB)]
+    plate('pi_front', face,
+          [rrect(ETH_X, bt + 6.75, 16.9, 14.3, 0.4), rrect(U3_X, bt + 7.8, 14.0, 16.5, 0.4), rrect(U2_X, bt + 7.8, 14.0, 16.5, 0.4), rrect(-6, 50.5, 66, 2.4)] +
+          [hole(-24.1, 16.5)] + row(16.5, ((-20.7, -14.5), (-11.6, -3.3), (-0.4, 8.3), (12.8, 26))) +
+          row(12.7, ((-24.8, -12.4), (-9.5, 0.4), (3.3, 11.2), (14, 19))) + [hole(23.6, 12.7)],
+          T_, CASE, MP @ basis((0, T_, 0), (1, 0, 0), (0, 0, 1)))
+    plate('pi_back', face,
+          [hole(30.7, 45.1)] + row(45.1, ((19, 26), (5.4, 15.4), (-10.4, 1.8), (-29.6, -14.3))) +
+          row(39.7, ((16.4, 31.4), (3.2, 13.2), (-11.4, -2.5), (-23.2, -15.7))) + [hole(-27.1, 39.7)] +
+          [hole(29.3 - 5.53 * k, 31, 1.4) for k in range(11)] + [rrect(-2.85, 23.6, 14.3, 2.2)] +
+          [hole(x, 20.2, 0.9) for x in (2.5, -1.8, -6.1, -10.7)] + [hole(13.4, 17, 2.6), hole(-20, 26, 1.0), hole(-22.5, 20.2, 0.9)],
+          T_, CASE, MP @ basis((0, 100, 0), (1, 0, 0), (0, 0, 1)))
+    for nm, yc, a0 in (('f', RB, 90), ('b', 100 - RB, 0)):
+        arc = lambda r: [(yc + r * math.cos(math.radians(a0 + 90 * k / 5)), HZ - RB + r * math.sin(math.radians(a0 + 90 * k / 5))) for k in range(6)]
+        sec = arc(RB) + arc(RB - T_)[::-1]
+        autosmooth(loft(f'pi_bend_{nm}', [[MP @ Vector((x, y, z)) for y, z in sec] for x in (-HX, HX)], CASE, parent=root))
+    join('in_payload_pi_lid', since(g))
+    # 뚜껑 나사 — 앞·뒤 면 네 귀퉁이 (검정 십자 접시머리)
+    g = mark()
+    SCREWK = mat('screw_black', srgb('#0d0d0f'), 0.4, 0.8)
+    for yy, sg in ((0, -1), (100, 1)):
+        for sx in (-39, 39):
+            for sz in (5.5, 55.5):
+                lathe('pi_scr', [(yy, 2.7), (yy + sg * 0.9, 2.4), (yy + sg * 1.2, 1.5)], SCREWK, (sx, 0, sz), 'Y', 14, MP)
+                boxes('pi_scr_x', [((2.6, 0.3, 0.5), (sx, yy + sg * 1.15, sz)), ((0.5, 0.3, 2.6), (sx, yy + sg * 1.15, sz))], DARK, MP)
+    join('in_payload_pi_lid_screws', since(g))
+
+    # 안 — 18650 × 4 (바닥) · X1202 UPS 기판 · Pi 5 기판(85 × 56) · 구리 방열판과 팬
+    g = mark()
+    CELL = mat('cell_blue', srgb('#1f9fc4'), 0.38)
+    CELLW = mat('cell_white', srgb('#e9ecee'), 0.5)
+    for k in range(4):
+        xc = -27.9 + 18.6 * k
+        lathe('pi_cell', [(-32.5, 7.8), (-32.0, 9.0), (-31.2, 9.2), (31.2, 9.2), (32.0, 9.0), (32.5, 7.8)], CELL, (xc, 50, 11), 'Y', 24, MP)
+        lathe('pi_cell_band', [(-27, 9.26), (-21, 9.26)], CELLW, (xc, 50, 11), 'Y', 24, MP)
+        lathe('pi_cell_cap', [(32.5, 4.0), (33.6, 4.0), (33.9, 3.3)], STEEL, (xc, 50, 11), 'Y', 12, MP)
+        lettering('pi_cell_t', 'Li-ion 18650', 0.032,
+                  lambda tx, ty, half, xc=xc: MP @ Vector((xc + 9.3 * math.sin(ty / mm / 9.3), 53 + tx / mm, 11 - 9.3 * math.cos(ty / mm / 9.3))), m=CELLW)
+    boxes('pi_cell_holder', [((80, 2.4, 17), (0, 15.2, 9.8)), ((80, 2.4, 17), (0, 85.8, 9.8))], CHIP, MP)
+    boxes('pi_cell_tab', [((8, 0.4, 10), (-27.9 + 18.6 * k, yy, 11)) for k in range(4) for yy in (17.2, 84.3)], STEEL, MP)
+    join('in_payload_pi_cells', since(g))
+
+    g = mark()
+    UPSPCB = mat('pcb_black', srgb('#15171a'), 0.45)
+    LED = mat('led_green', srgb('#3ddc5a'), 0.3)
+    LED.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = (*srgb('#3ddc5a'), 1)
+    LED.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 1.5
+    plate('pi_ups', rrect(0, 50, 86, 92, 2), [], 1.6, UPSPCB, MP, z=20.8)
+    lathe_at = lambda nm, prof, m_, x, y, v=12: lathe(nm, prof, m_, (x, y, 0), 'Z', v, MP)
+    for sx in (-40.6, 40.6):
+        for yy in (9, 91):
+            lathe_at('pi_post', [(T_, 1.6), (20.8, 1.6)], STEEL, sx, yy, 8)
+            lathe_at('pi_post_s', [(22.4, 2.4), (23.5, 2.2)], STEEL, sx, yy, 10)
+    HOLES = [(xb + sx, 3 + u) for sx in (-24.5, 24.5) for u in (3.5, 61.5)]
+    for hx, hy in HOLES:
+        lathe_at('pi_standoff', [(22.4, 2.6), (26.4, 2.6)], BRASS, hx, hy, 6)
+        lathe_at('pi_standoff_s', [(bt, 2.5), (bt + 1.2, 2.3), (bt + 1.5, 1.4)], STEEL, hx, hy, 12)
+    plate('pi_ups_usbc', rrect(0, 0, 8.9, 3.2), [rrect(0, 0, 8.2, 2.5)], 7.5, STEEL, MP @ basis((-45.2, 38, 24.1), (0, 1, 0), (0, 0, 1)))
+    boxes('pi_ups_dark', [((6.5, 6.5, 0.7), (-41.6, 38, 24.1)), ((1.5, 8.4, 2.6), (-37.6, 38, 24.1)),
+                          ((6, 5, 5), (13.4, 95, 18.3)), ((5, 12, 2.5), (xb + 24.5, 55.5, 23.65)),
+                          ((9, 9, 3.6), (31, 28, 24.2)), ((5, 5, 1.2), (30, 45, 23.0)), ((4, 6, 1.4), (33, 58, 23.1))], CHIP, MP)
+    lathe('pi_btn', [(97.5, 2.2), (100.4, 2.2), (100.7, 1.8)], CHIP, (13.4, 0, 17), 'Y', 14, MP)
+    boxes('pi_ups_led', [((1.6, 4.4, 1.5), (x, 96.4, 23.5)) for x in (2.5, -1.0, -4.5, -8.0)], LED, MP)
+    boxes('pi_ups_white', [((6, 8, 6), (33, 74, 25.4))], WHITE, MP)
+    boxes('pi_pogo', [((0.8, 0.8, 4), (xb + 24.5 + dx, 55.5 + dy, 24.4)) for dx in (-1.27, 1.27) for dy in (-3.8, -1.27, 1.27, 3.8)], GOLD, MP)
+    join('in_payload_pi_ups', since(g))
+
+    g = mark()
+    GREEN = mat('pcb_green', srgb('#23934f'), 0.45)
+    BLUEP = mat('usb_blue', srgb('#2a4fc9'), 0.45)
+    cir = lambda x, y, r, n=3: rrect(x, y, 2 * r, 2 * r, n=n)
+    plate('pi_board', rrect(xb, 45.5, 56, 85, 3.0), [cir(hx, hy, 1.35) for hx, hy in HOLES], 1.6, GREEN, MP, z=bt - 1.6)
+    for hx, hy in HOLES:
+        plate('pi_ring', cir(hx, hy, 3.0), [cir(hx, hy, 1.36)], 0.04, GOLD, MP, z=bt)
+    PBX = lambda u, v: (xb + v, 3 + u)             # 기판 좌표 (u: 앞끝에서 뒤로, v: +X) → 케이스 좌표
+    st, dk, ch, gd, wh, tn_, al, occ = [], [], [], [], [], [], [], []
+    def part(lst, sx, sy, sz, x, y, z0=0.0):
+        lst.append(((sx, sy, sz), (x, y, bt + z0 + sz / 2)))
+        occ.append((x - sx / 2, y - sy / 2, x + sx / 2, y + sy / 2))
+    def usb_stack(xc, used):
+        """2단 USB-A — 철 껍데기 안이 실제로 비어 있고 혀가 들어 있다. used: 플러그가 꽂힌 칸(혀를 뺀다)."""
+        for size, loc in (((13.1, 17.5, 0.4), (xc, 9.25, 15.4)), ((13.1, 17.5, 0.4), (xc, 9.25, 0.2)), ((0.4, 17.5, 15.6), (xc - 6.35, 9.25, 7.8)),
+                          ((0.4, 17.5, 15.6), (xc + 6.35, 9.25, 7.8)), ((13.1, 17.5, 2.2), (xc, 9.25, 7.8))):
+            st.append((size, (loc[0], loc[1], bt + loc[2])))
+        dk.append(((12.3, 9, 14.8), (xc, 13.5, bt + 7.8)))
+        occ.append((xc - 6.6, 0, xc + 6.6, 18))
+        return [((11, 7.5, 1.8), (xc, 5.2, bt + z)) for k, z in enumerate((5.2, 13.7)) if k not in used]
+    boxes('pi_usb2_tongue', usb_stack(U2_X, (1,)), CHIP, MP)
+    boxes('pi_usb3_tongue', usb_stack(U3_X, (0,)), BLUEP, MP)
+    for size, loc in (((15.9, 21, 0.5), (ETH_X, 11.5, 13.25)), ((15.9, 21, 0.5), (ETH_X, 11.5, 0.25)), ((0.5, 21, 13.5), (ETH_X - 7.7, 11.5, 6.75)),
+                      ((0.5, 21, 13.5), (ETH_X + 7.7, 11.5, 6.75))):
+        st.append((size, (loc[0], loc[1], bt + loc[2])))
+    dk.append(((14.9, 13, 12.5), (ETH_X, 15.5, bt + 6.75)))
+    dk.append(((14.9, 8, 2.6), (ETH_X, 5.0, bt + 1.8)))
+    occ.append((ETH_X - 8, 0, ETH_X + 8, 22))
+    boxes('pi_eth_pins', [((0.5, 6, 0.35), (ETH_X - 3.5 + k, 6, bt + 11.6)) for k in range(8)], GOLD, MP)
+    boxes('pi_eth_led_g', [((2.4, 0.5, 1.6), (ETH_X - 5.6, 0.95, bt + 1.8))], LED, MP)
+    boxes('pi_eth_led_y', [((2.4, 0.5, 1.6), (ETH_X + 5.6, 0.95, bt + 1.8))], mat('led_yellow', srgb('#e0b62a'), 0.3), MP)
+    # 40핀 헤더
+    part(ch, 5.0, 50.8, 2.5, *PBX(52.5, 24.5))
+    boxes('pi_gpio_pins', [((0.64, 0.64, 6.0), (xb + 24.5 + dx, 3 + 52.5 + (k - 9.5) * 2.54, bt + 5.5)) for dx in (-1.27, 1.27) for k in range(20)], GOLD, MP)
+    # 칩 — BCM2712(은색 뚜껑) · RAM · RP1 · 무선 모듈 · PMIC
+    part(al, 17, 17, 1.0, *PBX(53.5, -4), z0=0.6)
+    boxes('pi_soc_sub', [((21, 21, 0.6), (*PBX(53.5, -4), bt + 0.3))], PCB, MP)
+    part(ch, 11, 14, 1.0, *PBX(54, 12))
+    part(ch, 12, 12, 1.0, *PBX(29, 7))
+    part(al, 12, 10, 1.6, *PBX(73.5, 15.5))
+    part(ch, 7, 7, 0.9, *PBX(74, -11))
+    part(ch, 5, 5, 0.8, *PBX(20.5, -5))
+    for k in range(4):
+        part(ch, 3.0, 3.0, 1.4, *PBX(64.5 + 3.6 * k, -2))
+    # micro-HDMI 둘 · USB-C — 옆 벽까지 나간다
+    for u in (59.2, 45.8):
+        st.append(((13, 6.5, 3.0), (-38.5, 3 + u, bt + 1.5)))
+        dk.append(((0.3, 5.6, 2.0), (-45.05, 3 + u, bt + 1.5)))
+        occ.append((-45, 3 + u - 3.5, -32, 3 + u + 3.5))
+    plate('pi_usbc', rrect(0, 0, 8.9, 3.2), [rrect(0, 0, 8.2, 2.5)], 12, STEEL, MP @ basis((-45.2, 76.8, bt + 1.6), (0, 1, 0), (0, 0, 1)))
+    dk.append(((7, 6.5, 0.7), (-41.2, 76.8, bt + 1.6)))
+    dk.append(((5, 8.4, 2.6), (-35.7, 76.8, bt + 1.6)))
+    occ.append((-45, 71.8, -33, 81.8))
+    # FPC 단자 (CAM/DISP × 2 · PCIe) · 흰 JST (팬 · UART · RTC) · PoE 핀
+    for u in (36.0, 29.5):
+        part(tn_, 15, 3, 4.5, *PBX(u, -17.5))
+        dk.append(((15, 0.8, 0.7), (xb - 17.5, 3 + u + 1.1, bt + 4.85)))
+    part(tn_, 13, 3, 4.0, *PBX(82.5, 1.5))
+    dk.append(((13, 0.8, 0.7), (xb + 1.5, 3 + 82.5 - 1.1, bt + 4.35)))
+    part(wh, 5, 2.5, 4.0, *PBX(20.5, 24))
+    part(wh, 3, 4.5, 3.2, *PBX(66, -25.5))
+    part(wh, 3, 4.5, 3.2, *PBX(52.5, -25.5))
+    part(ch, 5, 5, 2.5, *PBX(24.5, -18.5))
+    boxes('pi_poe_pins', [((0.64, 0.64, 5.5), (xb - 18.5 + dx, 3 + 24.5 + dy, bt + 5.2)) for dx in (-1.27, 1.27) for dy in (-1.27, 1.27)], GOLD, MP)
+    # 방열판 자리는 비워 두고 작은 부품을 흩뿌린다
+    import random
+    rnd = random.Random(5)
+    occ.append((xb - 9.5, 38, xb + 21.5, 82))
+    occ.append((xb + 18.2, 28, xb + 21, 48))
+    smd_t, smd_k = [], []
+    while len(smd_t) + len(smd_k) < 90:
+        x, y = rnd.uniform(xb - 26.5, xb + 26.5), rnd.uniform(5, 86.5)
+        if any(a - 0.9 < x < c + 0.9 and b - 0.9 < y < d + 0.9 for a, b, c, d in occ) or any(abs(x - hx) < 4 and abs(y - hy) < 4 for hx, hy in HOLES):
+            continue
+        s_ = (1.0, 0.5, 0.5) if rnd.random() < 0.5 else (0.5, 1.0, 0.5)
+        (smd_t if rnd.random() < 0.6 else smd_k).append((s_, (x, y, bt + 0.25)))
+        occ.append((x - 0.6, y - 0.6, x + 0.6, y + 0.6))
+    for nm, lst, m_ in (('steel', st, STEEL), ('dark', dk, DARK), ('chip', ch, CHIP), ('white', wh, WHITE), ('tan', tn_, TAN), ('alu', al, ALU),
+                        ('smd_t', smd_t, MLCC), ('smd_k', smd_k, CHIP)):
+        boxes(f'pi_b_{nm}', lst, m_, MP)
+    lettering('pi_silk', 'Raspberry Pi 5', 0.017, lambda tx, ty, half: MP @ Vector((xb + 19.6 + ty / mm, 3 + 35 - tx / mm, bt + 0.03)), m=WHITE)
+    join('in_payload_pi_board', since(g))
+
+    # 방열판(구리) + 팬 — SoC 위. 뚜껑 타공으로 구리 핀과 검정 날개가 보인다
+    g = mark()
+    COP = mat('copper_hs', srgb('#c98a5c'), 0.32, 1.0)
+    HSX, HSY = -4.0, 58.0
+    boxes('pi_hs', [((30, 44, 2.5), (HSX, HSY, bt + 2.95))] + [((30, 0.9, 13), (HSX, 37 + 3.0 * k, bt + 10.7)) for k in range(15)], COP, MP)
+    plate('pi_fan_frame', rrect(HSX, HSY, 30, 30, 3), [rrect(HSX, HSY, 27, 27, n=6)], 8, CHIP, MP, z=bt + 17.3)
+    lathe('pi_fan_hub', [(bt + 18, 6.5), (bt + 24.6, 6.5), (bt + 25.0, 5.9)], CHIP, (HSX, HSY, 0), 'Z', 20, MP)
+    for k in range(7):
+        a = 2 * math.pi * k / 7
+        mbox('pi_fan_blade', (7.2, 5.2, 0.5), (HSX + 9.8 * math.cos(a), HSY + 9.8 * math.sin(a), bt + 21.3), CHIP, O=OP, rot=(0.55, 0, a))
+    boxes('pi_fan_strut', [((30, 1.6, 1.0), (HSX, HSY, bt + 17.8)), ((1.6, 30, 1.0), (HSX, HSY, bt + 17.8))], CHIP, MP)
+    join('in_payload_pi_cooler', since(g))
+
+    # FC 선 — 검정 천 피복선이 USB2 위 긴 틈으로 들어가 40핀 헤더로 (UART). 안에서는 네 가닥으로 풀린다
+    g = mark()
+    wire('pi_fcline', [WP(20, -3, 50.5), WP(27, -11, 50), (0.051, py0 - 0.006, cbot + 0.046), (0.053, py0 + 0.03, cbot + 0.04),
+                       (0.052, py0 + PCY + 0.006, cbot + 0.037), (0.03, FY - 0.047, 0.016), (0.002, FY - 0.036, 0.0145), (0.0, FY - 0.0305, 0.014)], 0.002, WK)
+    for k, h in enumerate(('#e07b1a', '#c0392b', '#7a4a1e', '#151517')):
+        wire(f'pi_fcw{k}', [WP(20 + 0.6 * (k - 1.5), -4, 50.5), WP(19, 6, 50.3), WP(16.5, 24, 46 + 0.4 * k), WP(xb + 24.5 + (1.27 if k % 2 else -1.27), 31.4 + 2.54 * (k // 2) * 2, bt + 8.6)],
+             0.00055, mat(f'wire_fc{k}', srgb(h), 0.45), n=5, seg=4)
+    join('in_payload_fcline', since(g))
+
+    # LTE 동글 — miniduct LDW931-K (88 × 28 × 12.3, 흰색). 위 USB2 칸에 직결돼 기수 쪽으로 나온다.
+    # 둥근 끝 · 덮개 이음선 · 회색 「4G LTE」 표 · LED 창 · 금속 USB-A 플러그
+    g = mark()
+    DONGLE = mat('dongle', srgb('#eef0f2'), 0.42)
+    DGREY = mat('dongle_badge', srgb('#3a3c40'), 0.5)
+    dx_, dz_ = U2_X, bt + 11.6                    # 플러그 중심
+    plate('lte_plug', rrect(0, 0, 12, 4.5, 0.3, n=1), [rrect(0, 0, 11.2, 3.7, 0.2, n=1)], 12.5, STEEL, MP @ basis((dx_, 8, dz_), (1, 0, 0), (0, 0, 1)))
+    boxes('lte_tongue', [((10.6, 11, 1.7), (dx_, 2.2, dz_ - 0.95))], WHITE, MP)
+    bx, y0_, y1_ = dx_ + 2.3, -4.5, -80.5          # 몸통 (플러그보다 2 mm 옆으로 — 옆 칸 USB3 플러그와 나란히)
+    arc_ = lambda cx, cy, r, a0, n: [(cx + r * math.cos(math.radians(a0 + 90 * k / n)), cy + r * math.sin(math.radians(a0 + 90 * k / n))) for k in range(n + 1)]
+    body = arc_(bx + 12, y0_ - 2, 2, 0, 2) + arc_(bx - 12, y0_ - 2, 2, 90, 2) + arc_(bx - 4, y1_ + 10, 10, 180, 6) + arc_(bx + 4, y1_ + 10, 10, 270, 6)
+    o = plate('lte_body', body, [], 12.3, DONGLE, MP, z=dz_ - 6.15)
+    modifier_apply(o, 'BEVEL', width=0.0016, segments=3, limit_method='ANGLE', angle_limit=math.radians(50))
+    autosmooth(o)
+    zt = dz_ + 6.15
+    boxes('lte_seam', [((28.08, 0.25, 9.0), (bx, y0_ - 13, dz_))], mat('dongle_seam', srgb('#b9bdc2'), 0.5), MP)
+    plate('lte_badge', rrect(bx, y0_ - 40.5, 10.5, 10.5, 1.6), [], 0.03, DGREY, MP, z=zt)
+    plate('lte_led', rrect(bx, y0_ - 55, 7, 1.2), [], 0.03, DARK, MP, z=zt)
+    for r in (1.6, 3.0, 4.4):
+        plate('lte_wifi', stroke([(bx + r * math.sin(math.radians(a)), y0_ - 39 - r * math.cos(math.radians(a))) for a in (-42, -21, 0, 21, 42)], 0.7), [], 0.02, WHITE, MP, z=zt + 0.03)
+    plate('lte_wifi', rrect(bx, y0_ - 39, 1.1, 1.1), [], 0.02, WHITE, MP, z=zt + 0.03)
+    dtext = lambda nm, s_, ln, yy, m_, dz=0.03: lettering(nm, s_, ln, lambda tx, ty, half: MP @ Vector((bx - tx / mm, yy - ty / mm, zt + dz)), m=m_)
+    dtext('lte_t1', '4G LTE', 0.007, y0_ - 36.8, WHITE, 0.06)
+    dtext('lte_t2', 'LDW931-K', 0.013, y0_ - 66, DGREY)
+    dtext('lte_t3', 'miniduct', 0.015, y0_ - 7.5, DGREY)
+    join('in_payload_lte', since(g))
+
+    # 파란 USB3 선 — 아래 USB3 칸에서 바닥 밑으로 돌아 bladeRF 뒤쪽 USB-B 로
+    g = mark()
+    ux_, uz_ = U3_X, bt + 4.2
+    plate('usb3_plug', rrect(0, 0, 12, 4.5, 0.3, n=1), [rrect(0, 0, 11.2, 3.7, 0.2, n=1)], 11.5, STEEL, MP @ basis((ux_, 8, uz_), (1, 0, 0), (0, 0, 1)))
+    boxes('usb3_tongue', [((10.6, 10, 1.7), (ux_, 2.6, uz_ - 0.95))], BLUEP, MP)
+    mbox('usb3_mold', (12, 24, 6), (ux_, -15.5, uz_), BLUEP, bevel=1.2, O=OP)
+    lathe('usb3_relief', [(-27.5, 3.0), (-33, 2.7), (-38, 2.3)], BLUEP, (ux_, 0, uz_), 'Y', 12, MP)
+    UBX, UBZ = 0.0105, SZ0 + 0.0088 + 0.00545                      # bladeRF USB-B 중심
+    UBY = SY0 + 0.1105
+    mbox('usb3_bmold', (11.5, 16, 10), (UBX / mm, (UBY + 0.008 - py0) / mm, (UBZ - cbot) / mm), BLUEP, bevel=1.2, O=OP)
+    wire('usb3_cable', [WP(ux_, -38, uz_), WP(ux_, -47, 26), WP(ux_, -44, 10), WP(ux_, -24, 0), WP(ux_, -13, -12), WP(2, -6, -21), WP(16, 12, -21),
+                        WP(24, 40, -20), (0.031, 0.064, -0.038), (0.0335, 0.095, SZ0 - 0.004), (0.0335, 0.15, SZ0 - 0.0028), (0.027, 0.168, SZ0 - 0.0026),
+                        (0.018, 0.176, SZ0 - 0.0026), (0.0125, 0.19, SZ0 - 0.0026), (UBX, 0.207, SZ0 - 0.0023), (UBX, 0.2172, SZ0 + 0.0015),
+                        (UBX, 0.2178, UBZ - 0.005), (UBX, UBY + 0.021, UBZ), (UBX, UBY + 0.015, UBZ)], 0.0022, BLUEP)
+    boxes('usb3_bplug', [((8, 4.5, 7), (10.5, 108.6, 14.25))], STEEL, mscale((0, SY0, SZ0)))
+    join('in_payload_usb3', since(g))
+
+    # Pi 카메라 — 25 × 24 mm 기판, 케이스 밑 바닥 아래에서 배 구멍으로 아래를 본다. 흰 FFC 는 CAM 단자에서
+    # 뚜껑 긴 틈으로 나와 뒷면을 타고 내려가 바닥 틈을 지난다
+    g = mark()
+    FFC = mat('ffc', srgb('#e4e6e8'), 0.6)
+    CAMX, CAMY = -0.012, py0 + 0.050
+    cz_ = belly_z(CAMY, CAMX) + 0.009
+    cl = (cz_ - cbot) / mm
+    pbox('cam_pcb', (0.025, 0.024, 0.0016), (CAMX, CAMY, cz_), PCB, bevel=0.0004)
+    pbox('cam_holder', (0.0088, 0.0088, 0.0034), (CAMX, CAMY, cz_ - 0.0025), CHIP, bevel=0.0004)
+    pcyl('cam_lens', 0.0036, 0.0024, (CAMX, CAMY, cz_ - 0.0054), CHIP, verts=20, bevel=0.0003)
+    pcyl('cam_glass', 0.0019, 0.0003, (CAMX, CAMY, cz_ - 0.0066), mat('lens_glass', srgb('#1a2238'), 0.08, 0.3), verts=16)
+    pbox('cam_conn', (0.0175, 0.0032, 0.0026), (CAMX, CAMY + 0.0098, cz_ + 0.0021), TAN)
+    FX = -27.5
+    ribbon('cam_ffc', [WP(FX, 39, bt + 4.4), WP(FX, 39.5, 44), WP(FX, 46, 56), WP(FX, 62, 59.3), WP(FX, 80, 59.5), WP(FX, 86.6, 60.4), WP(FX, 87.1, 63.4),
+                       WP(FX, 90, 64.5), WP(FX, 97, 64.4), WP(FX, 101.4, 61), WP(FX, 101.6, 40), WP(FX, 101.6, 5), WP(FX, 101.5, -9),
+                       WP(-25, 96, -21), WP(-17, 82, cl + 4.5), WP(-12, 66, cl + 3.6), WP(-12, 61, cl + 3.5)], (1, 0, 0), 0.016, 0.0002, FFC)
+    join('in_payload_cam', since(g))
+
+    # 배 탑재칸 — Nuand bladeRF 2.0 micro xA9 (기판 63 × 102, SMA 포함 117) 투명 케이스(약 110 × 74 × 24).
+    # FC 받침판 밑에 벨크로로 붙어 부품 면이 위(받침판), 기판 밑면이 아래(덮개)를 본다. SMA 4개는 기수 쪽 — 왼쪽(+X)부터
+    # TX1·RX1·RX2·TX2, RX1 직각 어댑터에서 분홍 동축선이 오른쪽 OmniLOG 로 간다 (실기 사진 2026-11-21).
+    # 치수는 mm — 원점은 케이스 기수 쪽 끝·밑면·가운데.
+    SCY = SY0 + 0.055                             # 케이스 가운데
+    SDRZ = SZ0 + 0.012
+    OS = (0, SY0, SZ0)
+    MS_ = mscale(OS)
+    sdr_root = bpy.data.objects.new('in_sdr', None); scn.collection.objects.link(sdr_root); sdr_root.parent = root
+    CLEAR = mat('sdr_case', srgb('#9aa5ac'), 0.1)
+    bs = CLEAR.node_tree.nodes['Principled BSDF']
+    bs.inputs['Alpha'].default_value = 0.12
+    CLEAR.blend_method = 'BLEND'
+    SH = [(sx, p) for sx in (-26, 26) for p in (16, 99)]         # 고정 구멍 넷
+    g = mark()
+    for z in (0, 22):
+        plate('sdr_case_p', rrect(0, 55, 74, 110, 5), [cir(x, p, 1.7) for x, p in SH], 2, CLEAR, MS_, z=z)
+    for sx in (-1, 1):
+        plate('sdr_case_r', rrect(sx * 35.5, 55, 3, 100, 0.8, n=1), [], 20, CLEAR, MS_, z=2)
+    join('in_sdr_case', since(g))
+    g = mark()
+    for x, p in SH:
+        lathe('sdr_screw', [(-1.5, 1.7), (-1.2, 2.7), (0, 2.7)], STEEL, (x, p, 0), 'Z', 12, MS_)
+        lathe('sdr_screw_s', [(0, 1.3), (24, 1.3)], STEEL, (x, p, 0), 'Z', 8, MS_)
+        lathe('sdr_nut', [(24, 2.8), (25.2, 2.8)], STEEL, (x, p, 0), 'Z', 6, MS_)
+        for z0, z1 in ((2, 7.2), (8.8, 22)):
+            lathe('sdr_spacer', [(z0, 2.6), (z1, 2.6)], WHITE, (x, p, 0), 'Z', 10, MS_)
+    join('in_sdr_screws', since(g))
+
+    g = mark()
+    SPCB = mat('sdr_pcb', srgb('#131518'), 0.42)
+    SHIELD = mat('shield_tin', srgb('#b9bcc0'), 0.42, 0.9)
+    TANT = mat('tantalum', srgb('#d99a1b'), 0.5)
+    zt_, zb_ = 8.8, 7.2                           # 기판 윗면 · 밑면
+    plate('sdr_pcb', rrect(0, 55, 63, 102, 1.0, n=1), [cir(x, p, 1.6) for x, p in SH], 1.6, SPCB, MS_, z=zb_)
+    for x, p in SH:
+        for z in (zt_, zb_ - 0.04):
+            plate('sdr_ring', cir(x, p, 3.0), [cir(x, p, 1.61)], 0.04, GOLD, MS_, z=z)
+    mbox('sdr_shield', (35, 26, 2.6), (-2, 31, zt_ + 1.3), SHIELD, bevel=0.4, O=OS)
+    mbox('sdr_fpga', (21, 21, 1.1), (-6, 57, zt_ + 1.05), CHIP, bevel=0.3, O=OS)
+    mbox('sdr_usb', (12, 16, 10.9), (10.5, 99, zt_ + 5.45), STEEL, bevel=0.5, O=OS)
+    mbox('sdr_dc', (9, 14, 11), (-10.5, 100, zt_ + 5.5), CHIP, bevel=0.5, O=OS)
+    lathe('sdr_dc_hole', [(107.0, 3.1), (107.12, 3.1)], DARK, (-10.5, 0, zt_ + 6.5), 'Y', 16, MS_)
+    lathe('sdr_dc_pin', [(104, 1.0), (107.4, 1.0)], STEEL, (-10.5, 0, zt_ + 6.5), 'Y', 8, MS_)
+    for x, p in ((19, 88), (8, 82.5)):
+        lathe('sdr_ind', [(zt_, 3.3), (zt_ + 2.7, 3.3), (zt_ + 3.0, 2.9)], CHIP, (x, p, 0), 'Z', 16, MS_)
+    occ = [(-19.5, 18, 15.5, 44), (-17.5, 45.5, 5.5, 68.5), (4.5, 91, 16.5, 107), (-15, 93, -6, 107), (15.7, 84.7, 22.3, 91.3), (4.7, 79.2, 11.3, 85.8)]
+    ch, gd, tn_ = [], [], []
+    def spart(lst, sx, sy, sz, x, p, up=True):
+        lst.append(((sx, sy, sz), (x, p, zt_ + sz / 2 if up else zb_ - sz / 2)))
+        if up:
+            occ.append((x - sx / 2, p - sy / 2, x + sx / 2, p + sy / 2))
+    boxes('sdr_fpga_sub', [((23, 23, 0.5), (-6, 57, zt_ + 0.25))], PCB, MS_)
+    spart(ch, 5.5, 22, 3.5, 17, 59)                              # 확장 단자
+    gd.append(((1.2, 19, 0.2), (17, 59, zt_ + 3.55)))
+    spart(ch, 10, 10, 1.2, -8, 84)                               # FX3
+    spart(ch, 5, 5, 0.9, 22, 76)
+    spart(ch, 4, 6, 1.0, -22, 72)
+    spart(ch, 3, 3, 0.8, 24, 22)
+    spart(ch, 5.1, 12.7, 2.5, -24, 52)                           # JTAG 2×5
+    gd += [((0.64, 0.64, 8.6), (-24 + dx, 52 + (k - 2) * 2.54, 10.5)) for dx in (-1.27, 1.27) for k in range(5)]
+    for k in range(3):                                           # U.FL (CLKIN·CLKOUT·REFIN)
+        spart(gd, 2.6, 2.6, 1.25, 28, 29 + 10 * k)
+    tt = []
+    spart(tt, 3.5, 6, 2.8, 25, 98)
+    spart(tt, 6, 3.5, 2.8, 16, 73)
+    # SMA 4개 — 네모 턱 + 다리 넷 (나사산 몸통은 아래 in_sdr_sma)
+    SMAX = (-24, -8, 8, 24)
+    for x in SMAX:
+        gd.append(((6.35, 1.7, 6.35), (x, 3.15, 8)))
+        for dx in (-2.6, 2.6):
+            gd += [((1.0, 5, 0.8), (x + dx, 6.5, zt_ + 0.4)), ((1.0, 5, 0.8), (x + dx, 6.5, zb_ - 0.4))]
+        gd.append(((0.9, 3.5, 0.3), (x, 5.7, zt_ + 0.15)))
+        occ.append((x - 3.6, 4, x + 3.6, 9.5))
+        occ.append((x * 0.8 - 2.8, 11.6, x * 0.8 + 2.8, 14.8))
+    occ.append((26.8, 65, 30.6, 91))
+    # 밑면 — FPGA 비아 밭 · 칩 · 스티커 · 납땜 자국
+    spart(ch, 6, 6, 0.9, 15, 40, up=False)
+    spart(ch, 5, 5, 0.9, -14, 84, up=False)
+    spart(ch, 4, 4, 0.8, 18, 70, up=False)
+    dots('sdr_vias', [(-6 + (i - 7.5) * 1.0, 57 + (j - 7.5) * 1.0) for i in range(16) for j in range(16) if (i * 7 + j * 3) % 5], 0.42, zb_ - 0.02, GOLD, MS_, down=True)
+    boxes('sdr_blob', [((1.7, 1.7, 0.9), (x, p, zb_ - 0.45)) for x, p in ((5.5, 94), (15.5, 94), (5.5, 104), (15.5, 104), (8.5, 97), (10.5, 97), (12.5, 97),
+                                                                         (-10.5, 95), (-10.5, 105), (-14.5, 100))], STEEL, MS_)
+    boxes('sdr_label', [((6, 15, 0.08), (15, 84, zb_ - 0.04)), ((14, 5, 0.08), (-2, 30, zb_ - 0.04))], WHITE, MS_)
+    lettering('sdr_label_t', 'bladeRF micro A9', 0.0125, lambda tx, ty, half: MS_ @ Vector((15 + ty / mm, 84 + tx / mm, zb_ - 0.1)), m=INK)
+    rnd = random.Random(11)
+    smd_t, smd_k, smd_b = [], [], []
+    while len(smd_t) + len(smd_k) < 110:
+        x, p = rnd.uniform(-29.5, 29.5), rnd.uniform(10, 104)
+        if any(a - 0.8 < x < c + 0.8 and b - 0.8 < p < d + 0.8 for a, b, c, d in occ) or any(abs(x - hx) < 3.8 and abs(p - hp) < 3.8 for hx, hp in SH):
+            continue
+        s_ = (1.0, 0.5, 0.5) if rnd.random() < 0.5 else (0.5, 1.0, 0.5)
+        (smd_t if rnd.random() < 0.65 else smd_k).append((s_, (x, p, zt_ + 0.25)))
+        occ.append((x - 0.6, p - 0.6, x + 0.6, p + 0.6))
+    while len(smd_b) < 90:
+        x, p = rnd.uniform(-29.5, 29.5), rnd.uniform(10, 104)
+        if any(abs(x - hx) < 3.8 and abs(p - hp) < 3.8 for hx, hp in SH) or (abs(x + 6) < 9 and abs(p - 57) < 9) or (x > 10 and 75 < p < 93) or (x > 3 and p > 91) \
+                or (-17 < x < -5 and p > 91) or (-10 < x < 6 and 26 < p < 34) or (4 < x < 26 and 30 < p < 44) \
+                or (abs(x - 18) < 3.5 and abs(p - 70) < 3.5) or (abs(x + 14) < 4 and abs(p - 84) < 4):
+            continue
+        smd_b.append(((1.0, 0.5, 0.45) if rnd.random() < 0.5 else (0.5, 1.0, 0.45), (x, p, zb_ - 0.22)))
+    for nm, lst, m_ in (('chip', ch, CHIP), ('gold', gd, GOLD), ('tant', tt, TANT), ('smd_t', smd_t, MLCC), ('smd_k', smd_k, CHIP), ('smd_b', smd_b, MLCC)):
+        boxes(f'sdr_b_{nm}', lst, m_, MS_)
+    SILK = mat('silk', srgb('#d9dcdc'), 0.6)
+    lettering('sdr_silk0', 'Cyclone V', 0.012, lambda tx, ty, half: MS_ @ Vector((-6 + ty / mm, 57 - tx / mm, zt_ + 1.63)), m=mat('chip_mark', srgb('#8a8d91'), 0.5))
+    lettering('sdr_silk1', 'bladeRF 2.0 micro', 0.024, lambda tx, ty, half: MS_ @ Vector((28.6 + ty / mm, 78 - tx / mm, zt_ + 0.03)), m=SILK)
+    for x, s_ in zip(SMAX, ('TX2', 'RX2', 'RX1', 'TX1')):
+        lettering('sdr_silk2', s_, 0.0048, lambda tx, ty, half, x=x: MS_ @ Vector((x * 0.8 + tx / mm, 13.2 + ty / mm, zt_ + 0.03)), m=SILK)
+    join('in_sdr_pcb', since(g))
+
+    # SMA 몸통(나사산) · 마개(빨강·노랑·빨강) · RX1 의 직각 어댑터와 동축선 플러그
+    g = mark()
+    CAPR, CAPY = mat('cap_red', srgb('#d23a2c'), 0.5), mat('cap_yellow', srgb('#e8c21c'), 0.5)
+    cap = [(2.0, 4.7), (1.2, 4.7), (1.2, 4.25), (-7.0, 4.25), (-8.2, 3.7), (-8.6, 2.2)]
+    for x, cm in zip(SMAX, (CAPR, CAPY, None, CAPR)):
+        lathe('sdr_sma', [(2.3, 3.17)] + thread(1.6, -6.8, 3.17) + [(-7.2, 2.8)], GOLD, (x, 0, 8), 'Y', 14, MS_)
+        if cm:
+            lathe('sdr_cap', cap, cm, (x, 0, 8), 'Y', 16, MS_)
+    xr = SMAX[2]
+    lathe('sdr_ra_nut', [(2.0, 4.3), (1.6, 4.6), (-6.2, 4.6), (-6.6, 4.3)], GOLD, (xr, 0, 8), 'Y', 6, MS_)
+    mbox('sdr_ra', (7, 11.5, 7), (xr, -12.25, 8), GOLD, bevel=0.6, O=OS)
+    lathe('sdr_ra_arm', [(xr - 3.5, 3.17)] + thread(xr - 4.0, xr - 12, 3.17) + [(xr - 12.3, 2.8)], GOLD, (0, -14, 8), 'X', 14, MS_)
+    lathe('sdr_ra_plug', [(xr - 9.5, 4.3), (xr - 9.9, 4.6), (xr - 17.6, 4.6), (xr - 18, 4.3)], GOLD, (0, -14, 8), 'X', 6, MS_)
+    lathe('sdr_ra_ferrule', [(xr - 18, 2.9), (xr - 25, 2.9)], GOLD, (0, -14, 8), 'X', 12, MS_)
+    lathe('sdr_ra_shrink', [(xr - 25, 2.2), (xr - 36.5, 2.2), (xr - 37, 1.5)], RUBBER, (0, -14, 8), 'X', 12, MS_)
+    join('in_sdr_sma', since(g))
+    mbox('in_sdr_velcro', (40, 80, 1.5), (0, 55, 24.75), RUBBER, bevel=0.3, O=OS)
+    for o in list(scn.objects):
+        if o.name.startswith('in_sdr_') and o.parent is root:
+            o.parent = sdr_root
+            o.location -= Vector((0, SCY, SDRZ))
+    sdr_root.location = (0, SCY, SDRZ)
+    bpy.context.view_layer.update()
+    ra_w = Vector(((xr - 37) * mm, SY0 - 0.014, SZ0 + 0.008))
+    wire('in_sdr_coax', [tuple(ra_w), (-0.040, 0.0625, -0.0262), (-0.05, 0.05, -0.031), (-0.06, 0.0, -0.032),
+                         (-0.072, -0.08, -0.025), (-0.082, -0.15, -0.012), tuple(OMNI_SMA)], 0.0013, mat('coax_pink', srgb('#d9a08f'), 0.5))
+
     # FC — Pixhawk 6C Mini (54×39×18) · 커넥터 · RP4TD-M 수신기 · 배전판에서 오는 CAN 선
     # 실기 사진(2026-11-19): 검정 몸체·흰 글씨·앞을 가리키는 흰 삼각형, 폼 받침 위 검정 벨크로 패드.
     # 앞쪽 끝에 GPS1·POWER·TELEM·CAN 흰 단자, 뒤쪽 끝에 서보 핀 헤더와 서보선 다발.
     FY = 0.15
     WY = mat('wire_yellow', srgb('#e2b520'), 0.45)
     FABRIC = mat('velcro_white', srgb('#e6e7e8'), 0.95)
-    pbox('in_fc_shelf', (0.064, 0.082, 0.022), (0, FY, -0.034), FOAM, bevel=0.002)
-    pbox('in_fc_pad', (0.06, 0.078, 0.002), (0, FY, -0.022), RUBBER, bevel=0.0005)
+    pbox('in_fc_pad', (0.06, 0.078, 0.003), (0, FY, -0.0215), RUBBER, bevel=0.0005)
     pbox('in_fc_fmu', (0.039, 0.054, 0.016), (0, FY, -0.012), ANOD, bevel=0.003)
     pbox('in_fc_cap', (0.037, 0.050, 0.0012), (0, FY, -0.0037), BLACK, bevel=0.0005)
     lettering('in_fc_print', 'pixhawk 6C mini', 0.026, lambda tx, ty, half: Vector((-ty, FY + 0.004 + tx, -0.0029)), m=WHITE)
@@ -1136,8 +1819,8 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     for sgn in (-1, 1):
         cyl(f'in_fc_rx_ant{sgn}', 0.0015, 0.05, (0.03 + sgn * 0.006, FY + 0.03, -0.008), BLACK, rot=(math.pi / 2 - 0.3, 0, 0), verts=8)
     for nm, dx, m_ in (('r', 0.0, WR), ('k', 0.003, WK)):
-        wire(f'in_fc_can{nm}', [(0.02 + dx, -0.072, -0.03), (0.046 + dx, -0.02, -0.05), (0.05 + dx, 0.08, -0.048),
-                                (0.008 + dx, FY - 0.04, -0.012), (0.004 + dx, FY - 0.031, -0.012)], 0.0011, m_)
+        wire(f'in_fc_can{nm}', [(0.02 + dx, -0.072, -0.03), (0.05 + dx, -0.035, -0.028), (0.057 + dx, 0.03, -0.016), (0.05 + dx, 0.075, 0.004),
+                                (0.02 + dx, FY - 0.045, -0.012 + FZ), (0.004 + dx, FY - 0.031, -0.012 + FZ)], 0.0011, m_)
     # 서보선 — 헤더에서 뒤로 (검정·빨강·노랑 세 가닥씩), 흰 이름표 AILE 2 · ELEV
     for k in range(6):
         xx = -0.0125 + k * 0.005
@@ -1152,12 +1835,18 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     RAINBOW = ['#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad']
     for k, h in enumerate(RAINBOW):
         dz = k * 0.0013
-        wire(f'in_fc_ribbon{k}', [(0.019, FY + 0.012, -0.010 + dz), (0.04, FY - 0.01, -0.004 + dz), (0.06, 0.06, 0.004 + dz),
-                                  (0.062, 0.0, 0.004 + dz), (0.055, -0.05, -0.012 + dz)], 0.0007, mat(f'wire_rb{k}', srgb(h), 0.45), n=6)
+        wire(f'in_fc_ribbon{k}', [(0.019, FY + 0.012, -0.010 + dz + FZ), (0.04, FY - 0.01, -0.004 + dz + FZ), (0.06, 0.06, 0.02 + dz),
+                                  (0.062, 0.0, 0.014 + dz), (0.055, -0.05, -0.012 + dz)], 0.0007, mat(f'wire_rb{k}', srgb(h), 0.45), n=6)
     # TELEM1 — 검정 피복선과 흰 이름표 (ELRS 수신기로)
-    wire('in_fc_telem1', [(-0.01, FY - 0.03, -0.012), (-0.02, FY - 0.045, -0.006), (-0.04, 0.08, -0.016), (-0.05, 0.0, -0.035)], 0.0018, WK)
+    wire('in_fc_telem1', [(-0.01, FY - 0.03, -0.012 + FZ), (-0.02, FY - 0.045, -0.006 + FZ), (-0.05, 0.072, 0.004), (-0.06, 0.0, -0.012)], 0.0018, WK)
     pbox('in_fc_tag_telem1', (0.0008, 0.024, 0.011), (-0.03, FY - 0.055, -0.006), WHITE, bevel=0.0003)
     lettering('in_fc_tag_telem1_t', 'TELEM 1', 0.02, lambda tx, ty, half: Vector((-0.0305, FY - 0.055 - tx, -0.006 + ty)), m=INK)
+    # FC 묶음을 받침판 위로 올린다 — 다른 칸으로 가는 선(CAN·리본·TELEM1)은 위에서 FC 쪽 끝만 올려 놓았다
+    for o in scn.objects:
+        if o.name.startswith('in_fc_') and not o.name.startswith(('in_fc_can', 'in_fc_ribbon', 'in_fc_telem1')):
+            o.location.z += FZ
+    # FC 받침판 — 한 장. 위에 FC, 밑에 bladeRF (벨크로)
+    pbox('in_fc_shelf', (0.096, 0.132, 0.003), (0, 0.132, PBZ + 0.0015), FOAM, bevel=0.0008)
 
     # 탑재칸 골조 — 카본 가로봉 두 개, 구멍 뚫린 검정 옆레일, 앞 검정 판 「STRIVER MINI」, 흰 벨크로 띠
     def inner_x(y, z, wall=0.007):
@@ -1360,6 +2049,7 @@ if DETAIL:
         ('prop', r'^prop_nose$'),
         ('hatch_F', r'^hatch_F.*$'),
         ('hatch_R', r'^hatch_R.*$'),
+        ('hatch_B', r'^hatch_B.*$'),
         ('gps', r'^(gps|gps_bracket|top_stub|top_stub_t|bay_gps)$'),
     ]
     PART = {}
