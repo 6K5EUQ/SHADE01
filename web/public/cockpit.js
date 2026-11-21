@@ -31,6 +31,15 @@ const APP = new URLSearchParams(location.search).get('app') === '1';
 // ku·gram 의 원격 앱 — 화면은 rim3 앱과 같고, 데이터는 rim3 에서 받는다. rim3 업링크를 아끼려고
 // 실시간 상태는 초당 2번만 묻고, 창이 가려져 있으면(최소화·다른 데스크톱) 아예 묻지 않는다.
 const REMOTE = APP && new URLSearchParams(location.search).get('remote') === '1';
+// 앱 — 큰 속도 숫자를 누르면 m/s ↔ km/h. 고른 단위는 이 PC 에 남긴다
+let SPD_KMH = false;
+if (APP) {
+  try { SPD_KMH = localStorage.getItem('spdUnit') === 'kmh'; } catch {}
+  const u = () => { document.getElementById('spdU').textContent = SPD_KMH ? 'km/h' : 'm/s'; };
+  u();
+  const box = document.getElementById('spdBox'); box.style.cursor = 'pointer';
+  box.addEventListener('click', () => { SPD_KMH = !SPD_KMH; try { localStorage.setItem('spdUnit', SPD_KMH ? 'kmh' : 'ms'); } catch {} u(); });
+}
 const idle = () => REMOTE && document.hidden;
 let appOn = false;   // appInit 이 끝났나 — 첫 render() 는 앱 상태(LINK 등)가 만들어지기 전에 돈다
 
@@ -1888,7 +1897,7 @@ function render() {
   updatePred();
   renderHud(d);
   renderStrip(d);
-  txt('spd', d.groundspeed != null ? d.groundspeed.toFixed(0) : '0');
+  txt('spd', d.groundspeed != null ? (d.groundspeed * (SPD_KMH ? 3.6 : 1)).toFixed(0) : '0');
   $('spd').classList.toggle('off', d.groundspeed == null);
   const killed = d.system_status === 8;   // KILL — FC 가 비행 종료 상태를 알린다 (스위치·페일세이프)
   const md = killed ? 'KILL' : d.mode ? MODE_NAME[d.mode] || d.mode.replace(/^AUTO\./, '') : '—';
