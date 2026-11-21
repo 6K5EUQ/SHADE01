@@ -556,6 +556,18 @@ def auto_tags(nav, msgs=None):
     return tags
 
 
+def reached_fw(ulog):
+    """고정익까지 천이를 마쳤는가 — vehicle_status 가 고정익(2)이고 천이 중이 아닌 샘플이 하나라도 있다.
+    천이를 시작만 하고 되돌린 비행은 아니다. 목록의 「순항」 태그."""
+    for d in ulog.data_list:
+        if d.name == "vehicle_status" and "vehicle_type" in d.data:
+            tr = d.data.get("in_transition_mode")
+            fw = d.data["vehicle_type"] == 2
+            if (fw & (tr == 0) if tr is not None else fw).any():
+                return True
+    return False
+
+
 def classify(row):
     """목록 배지. 임계값은 skills/shade01-log/SKILL.md 의 휴리스틱 그대로.
 
@@ -652,6 +664,8 @@ def main():
 
     ulog, _ = qgclog._load(path)
     t0, t1, armed = armed_window(ulog)
+    if reached_fw(ulog):
+        row["auto"].append("fw")
     row["flight"] = flight_key(ulog, t0, t1)
     row["points"] = decoded_points(ulog)
 

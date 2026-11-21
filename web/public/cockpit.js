@@ -1541,10 +1541,10 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 const fmtWhen = (kst) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(kst || '');
   return m ? `${m[1]}.${m[2]}.${m[3]} ${m[4]}:${m[5]}` : ''; };
 const PB_BADGE = { flight: '비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
-const PB_AUTO = { misn: '미션', rtl: 'RTL' };
+const PB_AUTO = { misn: '미션', rtl: 'RTL', fw: '순항' };
 
 const rec = { rows: null, at: 0, err: false, f: null };
-const REC_F = [['flight', '비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만
+const REC_F = [['flight', '비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL'], ['fw', '순항']];   // 누르면 그 종류만 — 안 누르면 호버는 뺀다
 async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
   try {
@@ -1561,7 +1561,7 @@ async function recLoad(force) {
 }
 function recDraw() {
   if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : ''); return; }
-  const rows = rec.f ? rec.rows.filter((x) => x.badge === rec.f || (x.auto || []).includes(rec.f)) : rec.rows;
+  const rows = rec.f ? rec.rows.filter((x) => x.badge === rec.f || (x.auto || []).includes(rec.f)) : rec.rows.filter((x) => x.badge !== 'hover');
   html('recF', REC_F.map(([k, n]) => `<button data-f="${k}"${rec.f === k ? ' class="on"' : ''}>${n}</button>`).join(''));
   txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
