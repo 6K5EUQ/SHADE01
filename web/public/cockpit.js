@@ -1201,6 +1201,24 @@ async function makeMap() {
   acMarker = L.marker([0, 0], { icon: L.divIcon({ className: 'ac', html: AC_SVG, iconSize: [34, 34], iconAnchor: [17, 17] }), interactive: false });
   homeMarker = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#171a20', fillOpacity: 1 });
   lmap.on('dragstart', () => { followAt = Date.now(); });
+  if (APP) measInit();
+}
+// 거리 재기 (앱) — 우클릭 두 번으로 두 점 사이 m. 세 번째 우클릭은 새로 시작, Esc·좌클릭은 지운다. 미션 탭에선 우클릭이 경유점이라 쉰다
+function measInit() {
+  const L = window.L, g = L.layerGroup().addTo(lmap);
+  let a = null;
+  const clear = () => { g.clearLayers(); a = null; };
+  const dot = (ll) => L.circleMarker(ll, { radius: 5, color: '#fff', weight: 2, fillColor: '#171a20', fillOpacity: 1, interactive: false }).addTo(g);
+  lmap.on('contextmenu', (e) => {
+    if (misOnMap()) return;
+    if (!a || g.getLayers().length > 1) { clear(); a = e.latlng; dot(a); return; }
+    const b = e.latlng, m = lmap.distance(a, b);
+    L.polyline([a, b], { color: '#fff', weight: 2, dashArray: '6 6', interactive: false }).addTo(g);
+    dot(b);
+    L.marker(b, { interactive: false, icon: L.divIcon({ className: 'meas', html: `<i>${Math.round(m)} m</i>`, iconSize: [0, 0] }) }).addTo(g);
+  });
+  lmap.on('click', clear);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') clear(); });
 }
 // 경로를 고도로 칠한다 — 꼬리선과 같은 색표로, 이 경로 안의 최저(파랑) ~ 최고(빨강).
 // 같은 색 칸이 이어지는 구간을 한 선으로 묶는다. 다시 칠하기는 초당 한 번(되감기는 바로)
