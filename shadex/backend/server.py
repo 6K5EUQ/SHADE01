@@ -272,7 +272,7 @@ def vw_fetch(url, timeout=VW_TIMEOUT):
         return None if 'xml' in ct or 'html' in ct else r.read()
 
 
-_VW_PART = re.compile(r'^[A-Za-z0-9._-]+$')
+_VW_PART = re.compile(r'^[A-Za-z0-9._~$%+=,@-]+$')   # 3D 건물 하위 묶음은 `$S_1_4_from_tileset.json` 처럼 $ 로 시작한다
 
 
 def get_vworld(cache, path, fetch=vw_fetch, clock=time.monotonic):

@@ -224,6 +224,9 @@ def test_vworld_kept_on_disk(env):
     assert (env.tmp / 'vworld/cdn/TDServer/a/b.b3dm').read_bytes() == b'B3DM'
     env.ctx.vw_fetch = lambda url: (_ for _ in ()).throw(OSError('offline'))
     assert get(env.base + '/vw/cdn/TDServer/a/b.b3dm') == (200, b'B3DM')   # 오프라인에도
+    env.ctx.vw_fetch = fetch
+    assert get(env.base + '/vw/cdn/T/$S_1_4_from_tileset.json') == (200, b'B3DM')
+    env.ctx.vw_fetch = lambda url: (_ for _ in ()).throw(OSError('offline'))
     assert get(env.base + '/vw/api/req/x.jpeg')[0] == 404
     assert get(env.base + '/vw/cdn/../x')[0] == 404
     assert get(env.base + '/vw/evil/x')[0] == 404
