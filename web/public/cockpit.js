@@ -1306,8 +1306,8 @@ function groundAt(lat, lon) {
 function ensureGlobe() {
   if (globe || globeLoading) return;
   demLoad();   // 지형 고도(홈·항적·미션 해발)를 쓰려면 DEM 이 필요하다
-  globeLoading = import('/cockpit-globe.js?v=11')
-    .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt: groundAt, key: VWORLD_KEY }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
+  globeLoading = import('/cockpit-globe.js?v=12')
+    .then((m) => { globe = m.createGlobe({ parent: world, camera, renderer, G, FLOOR, demAt: groundAt, key: VWORLD_KEY, keep: APP }); globe.setActive(viewMode === 'geo3d'); gForce = true; globeFeed(); })
     .catch((e) => { console.error('[globe] 로드 실패:', e); globeLoading = null; });
 }
 // [globe] 항적·미션 — 바뀔 때만 보낸다. gForce 면 한 번 전부 다시 보낸다(뷰 재진입·모듈 준비 직후).

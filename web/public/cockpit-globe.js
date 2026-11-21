@@ -9,8 +9,9 @@
 import * as THREE from 'three';
 import { TilesRenderer, GLTFExtensionsPlugin, UpdateOnChangePlugin, LRUCache, DRACOLoader, KTX2Loader } from '/vendor/3d-tiles/tiles.module.js?v=2';   // 번들이 바뀌면 올린다 — vendor 는 7일 캐시
 
-const VW_SAT = (key, z, x, y) => `https://api.vworld.kr/req/wmts/1.0.0/${key}/Satellite/${z}/${y}/${x}.jpeg`;
-const VW_BUILDINGS = 'https://cdn.vworld.kr/TDServer/services/map4/TG9ENA.json';
+// keep — 앱: 백엔드(/vw/)를 거쳐 받은 것을 그 PC 에 계속 둔다 (오프라인). 웹: 브이월드에서 바로
+const VW_API = (keep) => keep ? '/vw/api' : 'https://api.vworld.kr';
+const VW_CDN = (keep) => keep ? '/vw/cdn' : 'https://cdn.vworld.kr';
 // 🔧 땅 두 겹 — 넓고 거친 판 위에 기체 둘레만 선명한 판
 const LAYERS = [
   { zoom: 16, half: 2000, seg: 128 },   // 4 km, ≈ 2 m/px
@@ -18,7 +19,7 @@ const LAYERS = [
 ];
 const REBUILD_M = 100;   // 홈이 이만큼 옮겨지면 땅을 새로 깐다
 
-export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) {
+export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key, keep = false }) {
   const root = new THREE.Group(); root.visible = false; parent.add(root);
   let base = null;   // { lat, lon, h, kE, kN } — 땅을 깐 기준점
   const layers = [];
@@ -51,7 +52,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
       const img = new Image(); img.crossOrigin = 'anonymous';
       img.onload = () => { g.drawImage(img, i * T, j * T); done(); };
       img.onerror = done;
-      img.src = VW_SAT(key, zoom, x0 + i, y0 + j);
+      img.src = `${VW_API(keep)}/req/wmts/1.0.0/${key}/Satellite/${zoom}/${y0 + j}/${x0 + i}.jpeg`;
       imgs.push(img);
     }
     tex.userData.stop = () => clearTimeout(upT);
@@ -83,7 +84,7 @@ export function createGlobe({ parent, camera, renderer, G, FLOOR, demAt, key }) 
   }
 
   // 건물 — 브이월드 3D Tiles. 지구 중심 좌표(ECEF)를 base 의 동·북·위로 돌려 world 축척에 맞춘다
-  const tiles = new TilesRenderer(VW_BUILDINGS);
+  const tiles = new TilesRenderer(`${VW_CDN(keep)}/TDServer/services/map4/TG9ENA.json`);
   tiles.registerPlugin(new GLTFExtensionsPlugin({
     dracoLoader: new DRACOLoader().setDecoderPath('/vendor/three/addons/libs/draco/gltf/'),
     ktxLoader: new KTX2Loader().setTranscoderPath('/vendor/three/addons/libs/basis/').detectSupport(renderer),

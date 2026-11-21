@@ -25,6 +25,9 @@ from pathlib import Path
 ROOT = Path(os.environ.get('SHADE01_ROOT') or Path(__file__).resolve().parents[2]).expanduser()   # SHADE01 저장소
 DEFAULT_STATIC = ROOT / 'web' / 'public'   # 웹과 같은 콕핏 — ?app=1 이면 앱 기능이 켜진다
 DEFAULT_CACHE = Path.home() / '.cache' / 'shadex' / 'tiles'
+# 공간 탭 — 브이월드 위성(api)·3D 건물(cdn). 받은 것은 Path(cache).parent / 'vworld' 에 두고 계속 쓴다 (오프라인)
+VW_HOSTS = {'api': 'https://api.vworld.kr', 'cdn': 'https://cdn.vworld.kr'}
+VW_TIMEOUT = 15.0           # 3D 건물 조각은 지도 타일보다 크다
 PREFLIGHT = ROOT / 'tools' / 'preflight' / 'preflight.py'
 TILE_URL = ('https://services.arcgisonline.com/ArcGIS/rest/services/'
             'World_Imagery/MapServer/tile/{z}/{y}/{x}')
@@ -232,16 +235,15 @@ def http_fetch(url, timeout=TILE_TIMEOUT):
 _tile_miss = {}             # 파일 경로 → 못 받은 시각 (monotonic)
 
 
-def get_tile(cache, z, x, y, fetch=http_fetch, clock=time.monotonic):
-    """캐시 → 없으면 받아 저장. 못 받으면 None — 그 타일은 TILE_MISS_S 동안 다시 안 묻는다."""
-    f = Path(cache) / str(z) / str(x) / f'{y}.jpg'
+def cache_fetch(f, url, fetch=http_fetch, clock=time.monotonic):
+    """파일 f 가 있으면 그것 → 없으면 url 을 받아 f 에 저장. 못 받으면 None — TILE_MISS_S 동안 다시 안 묻는다."""
     if f.is_file():
         return f.read_bytes()
     miss = _tile_miss.get(f)
     if miss is not None and clock() - miss < TILE_MISS_S:
         return None
     try:
-        data = fetch(TILE_URL.format(z=z, x=x, y=y))
+        data = fetch(url)
     except Exception:
         data = None
     if not data:
@@ -255,6 +257,30 @@ def get_tile(cache, z, x, y, fetch=http_fetch, clock=time.monotonic):
     tmp.write_bytes(data)
     os.replace(tmp, f)
     return data
+
+
+def get_tile(cache, z, x, y, fetch=http_fetch, clock=time.monotonic):
+    """캐시 → 없으면 받아 저장. 못 받으면 None — 그 타일은 TILE_MISS_S 동안 다시 안 묻는다."""
+    return cache_fetch(Path(cache) / str(z) / str(x) / f'{y}.jpg', TILE_URL.format(z=z, x=x, y=y), fetch, clock)
+
+
+def vw_fetch(url, timeout=VW_TIMEOUT):
+    """브이월드는 서비스 밖·키 오류도 200 + XML 로 준다 — 그런 답은 저장하지 않게 None."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'SHADEX/1'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        ct = r.headers.get('Content-Type', '')
+        return None if 'xml' in ct or 'html' in ct else r.read()
+
+
+_VW_PART = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
+def get_vworld(cache, path, fetch=vw_fetch, clock=time.monotonic):
+    """/vw/{api|cdn}/<경로> → 브이월드 같은 경로. 받은 것은 cache/{api|cdn}/<경로> 에 계속 둔다."""
+    parts = path.split('/')
+    if len(parts) < 2 or parts[0] not in VW_HOSTS or not all(_VW_PART.match(x) and x not in ('.', '..') for x in parts[1:]):
+        return None
+    return cache_fetch(Path(cache).joinpath(*parts), VW_HOSTS[parts[0]] + '/' + '/'.join(parts[1:]), fetch, clock)
 
 
 # ---------- 로그 목록 ----------
@@ -740,7 +766,7 @@ class RecCache:
 class Ctx:
     def __init__(self, static=DEFAULT_STATIC, tracker='http://127.0.0.1:4400',
                  hb_send=None, rtl_send=None, clock=time.monotonic, cache=DEFAULT_CACHE,
-                 fetch=http_fetch, run=_run, preflight_cmd=None, mission=None,
+                 fetch=http_fetch, vw_fetch=vw_fetch, run=_run, preflight_cmd=None, mission=None,
                  linkctl='http://127.0.0.1:4590', logsync=None, role='master',
                  master=DEFAULT_MASTER, peers=DEFAULT_PEERS, web=DEFAULT_WEB, lte=None, fc_control=True,
                  reccache=None, static_snapshot=False):
@@ -770,6 +796,8 @@ class Ctx:
         self.pad = None
         self.cache = Path(cache)
         self.fetch = fetch
+        self.vw_cache = self.cache.parent / 'vworld'
+        self.vw_fetch = vw_fetch
         self.run = run
         self.preflight_cmd = preflight_cmd or (
             lambda t: [sys.executable, str(PREFLIGHT), '--stream', '--no-color', '-t', str(t)])
@@ -972,6 +1000,12 @@ def make_handler(ctx, peer=False):
             if data is None:
                 return self._send(404, {'error': 'tile unavailable'})
             self._send(200, data, 'image/jpeg', {'Cache-Control': 'max-age=86400'})
+
+        def _vworld(self, path):
+            data = get_vworld(ctx.vw_cache, path[len('/vw/'):], ctx.vw_fetch)
+            if data is None:
+                return self._send(404, {'error': 'unavailable'})
+            self._send(200, data, MIME.get(Path(path).suffix.lower(), 'application/octet-stream'))
 
         def _preflight(self, query):
             try:
@@ -1321,6 +1355,8 @@ def make_handler(ctx, peer=False):
                 return self._proxy(self.path)
             if p.startswith('/tiles/'):
                 return self._tile(p)
+            if p.startswith('/vw/'):
+                return self._vworld(p)
             if p.startswith('/api/'):
                 return self._send(404, {'error': 'not found'})
             self._static(p)

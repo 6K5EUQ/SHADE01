@@ -211,6 +211,24 @@ def test_tiles_cache_hit_and_offline(env):
     assert get(env.base + '/tiles/x/1/1')[0] == 404
 
 
+def test_vworld_kept_on_disk(env):
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return b'B3DM'
+
+    env.ctx.vw_fetch = fetch
+    assert get(env.base + '/vw/cdn/TDServer/a/b.b3dm') == (200, b'B3DM')
+    assert calls == ['https://cdn.vworld.kr/TDServer/a/b.b3dm']
+    assert (env.tmp / 'vworld/cdn/TDServer/a/b.b3dm').read_bytes() == b'B3DM'
+    env.ctx.vw_fetch = lambda url: (_ for _ in ()).throw(OSError('offline'))
+    assert get(env.base + '/vw/cdn/TDServer/a/b.b3dm') == (200, b'B3DM')   # 오프라인에도
+    assert get(env.base + '/vw/api/req/x.jpeg')[0] == 404
+    assert get(env.base + '/vw/cdn/../x')[0] == 404
+    assert get(env.base + '/vw/evil/x')[0] == 404
+
+
 def test_share_with_fake_subprocess(env):
     assert json.loads(get(env.base + '/api/share')[1]) == {'on': False}
     assert json.loads(post(env.base + '/api/share', b'{"on":true}')[1]) == {'on': True}
