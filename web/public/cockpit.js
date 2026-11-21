@@ -99,7 +99,7 @@ const BAYS = {
 };
 // 부품 탭 분해도 — part_* 노드를 이만큼 벌린다 (m, glTF: +x 좌익, +y 위, +z 기수). 앞 순서부터 빠진다.
 const EXPLODE = [
-  ['hatch_F', [0, 0.15, 0]], ['hatch_R', [0, 0.15, 0]], ['gps', [0, 0.1, 0]],
+  ['hatch_F', [0, 0.15, 0]], ['hatch_R', [0, 0.15, 0]], ['hatch_B', [0, -0.12, 0]], ['gps', [0, 0.1, 0]],
   ['prop', [0, 0, 0.27]], ['nose', [0, 0, 0.14]],
   ['wing_L', [0.3, 0.05, 0]], ['wing_R', [-0.3, 0.05, 0]],
   ['arm_L', [0.3, -0.16, 0]], ['arm_R', [-0.3, -0.16, 0]],
@@ -405,7 +405,7 @@ const look = new THREE.Vector3(0, 0.02, 0);
 const ptrs = new Map();
 let pinch0 = 0, dist0 = 0, down = null;
 const clampTilt = (t) => Math.max(-Math.PI / 2, Math.min(Math.PI / 2, t));   // ±90° — 음수면 바닥 밑에서 올려다본다
-const clampDist = (d) => Math.max(1.4, Math.min(250, d));   // 250 = 1 km 밖까지 물러나 비행 경로 전체를 본다
+const clampDist = (d) => Math.max(0.45, Math.min(250, d));   // 250 = 1 km 밖까지 물러나 비행 경로 전체를 본다
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function hitCraft(e) {
   const r = canvas.getBoundingClientRect();
@@ -989,8 +989,8 @@ function frame(now = performance.now()) {
   if (!intro && innerWidth > 900 && ib.offsetParent) {
     const L = ib.getBoundingClientRect().right - canvas.getBoundingClientRect().left + 16;
     const K = tab === 'pf' ? 3.3 : 1.8;   // 기체 반폭 ≈ K·높이/거리 — 분해도는 부품이 퍼져 더 넓다
-    far = Math.max(base, 2 * K * chh / Math.max(1, cw - L - 16));
-    want = Math.max(0, L - (cw / 2 - K * chh / far));
+    far = Math.max(base, 2 * K * chh / Math.max(1, cw - L - 16) * Math.min(1, cam.dist / goal.dist));   // 휠로 당기면 그만큼 같이 줄어든다
+    want = Math.max(0, L - (cw / 2 - K * chh / far)) * Math.min(1, cam.dist / goal.dist);   // 당겨 보면 가운데로
   }
   shiftX += (want - shiftX) * ease(5);
   distK += (far / cam.dist - distK) * ease(5);
