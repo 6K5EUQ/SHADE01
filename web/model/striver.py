@@ -948,7 +948,6 @@ def vtol_arm_detail(sgn):
         PADM = mat('esc_pad', srgb('#3d7fd1'), 0.7)
         pbox(f'armd_{S}{F}_esc', (0.026, 0.058, 0.009), (x, yy - d * 0.004, az - 0.001), ESCM, bevel=0.0015)
         pbox(f'armd_{S}{F}_escpad', (0.024, 0.05, 0.0015), (x, yy - d * 0.004, az + 0.0045), PADM, bevel=0.0004)
-        lettering(f'armd_{S}{F}_esclabel', 'MFE 650', 0.016, lambda tx, ty, half, x=x, yy=yy, d=d: Vector((x - ty, yy - d * 0.004 + tx, az - 0.0057)), m=WHITE)
         for k in range(3):
             wire(f'armd_{S}{F}_escmw{k}', [(x - 0.008 + k * 0.008, yy - d * 0.033, az - 0.001), (x - 0.008 + k * 0.008, yy - d * 0.04, az + 0.002)], 0.0016, BLACK)
         for k, m_ in enumerate((mat('esc_red', srgb('#b3261e'), 0.45), BLACK)):
@@ -1353,8 +1352,6 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
     # 배터리 — Fullymax 6S 16000mAh (196.5×89×59), 인쇄, XT90, 밸런스 리드
     pbox('in_battery', (0.089, 0.1965, 0.059), (0, -0.285, -0.012), BATT, bevel=0.005)
     pbox('in_battery_label', (0.0905, 0.03, 0.0605), (0, -0.25, -0.012), LABEL, bevel=0.005)
-    lettering('in_battery_print', 'FULLYMAX', 0.095, lambda tx, ty, half: Vector((-0.012 - ty, -0.318 + tx, 0.0176)), m=WHITE)
-    lettering('in_battery_spec', '6S 16000mAh 25C', 0.075, lambda tx, ty, half: Vector((0.016 - ty, -0.325 + tx, 0.0176)), m=WHITE)
     pbox('in_battery_xt90', (0.021, 0.02, 0.011), (0.015, -0.392, -0.004), XT, bevel=0.0015)
     wire('in_battery_lr', [(0.019, -0.383, -0.004), (0.02, -0.387, -0.004)], 0.004, WR)
     wire('in_battery_bal', [(-0.025, -0.383, 0.010), (-0.03, -0.392, 0.016), (-0.032, -0.402, 0.012)], 0.0022, WG)
@@ -1894,7 +1891,6 @@ if DETAIL:   # 안쪽 부품은 부품 탭 모델에만 — 평소 화면은 겉
         for sy in (-1, 1):
             screw(f'in_frame_plate_s{sx}{sy}', (sx * (pw / 2 - 0.007), (PY0 + PY1) / 2 + sy * 0.015, pz + 0.001), down=False, r=0.0016, washer=False)
     lettering('in_frame_plate_t', 'STRIVER', 0.034, lambda tx, ty, half: Vector((-0.032 - ty, (PY0 + PY1) / 2 + tx, pz + 0.0012)), m=WHITE)
-    lettering('in_frame_plate_t2', 'MakeFlyEasy', 0.03, lambda tx, ty, half: Vector((0.036 - ty, (PY0 + PY1) / 2 + tx, pz + 0.0012)), m=WG)
     rz0 = surf_z(ROD_Y[0]) - 0.022
     pbox('in_frame_strap', (0.06, 0.0015, 0.05), (0, ROD_Y[0] + 0.0075, rz0 - 0.024), FABRIC, bevel=0.0005)
     pbox('in_frame_strap_top', (0.06, 0.016, 0.0015), (0, ROD_Y[0], rz0 + 0.0072), FABRIC, bevel=0.0005)
