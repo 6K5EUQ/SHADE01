@@ -557,15 +557,20 @@ def auto_tags(nav, msgs=None):
 
 
 def reached_fw(ulog):
-    """고정익까지 천이를 마쳤는가 — vehicle_status 가 고정익(2)이고 천이 중이 아닌 샘플이 하나라도 있다.
-    천이를 시작만 하고 되돌린 비행은 아니다. 목록의 「순항」 태그."""
-    for d in ulog.data_list:
-        if d.name == "vehicle_status" and "vehicle_type" in d.data:
-            tr = d.data.get("in_transition_mode")
-            fw = d.data["vehicle_type"] == 2
-            if (fw & (tr == 0) if tr is not None else fw).any():
-                return True
-    return False
+    """고정익까지 천이를 마치고 날았는가 — 목록의 「순항」 태그.
+    vehicle_status 가 고정익(2)·천이 아님인 동안 대지속도가 10 m/s 를 넘은 적이 있다.
+    속도 조건이 없으면 8월 지상 시험(고정익 모드만 켜고 제자리, 속도 0 — log_64·66·77·87)까지 잡혔다."""
+    ds = {d.name: d.data for d in ulog.data_list if d.name in ("vehicle_status", "vehicle_local_position")}
+    vs, lp = ds.get("vehicle_status"), ds.get("vehicle_local_position")
+    if vs is None or lp is None or "vehicle_type" not in vs:
+        return False
+    fw = vs["vehicle_type"] == 2
+    if "in_transition_mode" in vs:
+        fw &= vs["in_transition_mode"] == 0
+    if not fw.any():
+        return False
+    i = np.clip(np.searchsorted(vs["timestamp"], lp["timestamp"], "right") - 1, 0, None)
+    return bool((fw[i] & (np.hypot(lp["vx"], lp["vy"]) > 10)).any())
 
 
 def classify(row):
