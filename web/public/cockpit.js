@@ -419,6 +419,9 @@ if (intro && !renderer) { intro = false; document.body.classList.remove('intro')
 const cam = { ...VIEWS[intro ? 'intro' : 'sum'], vYaw: 0, vTilt: 0 };
 const goal = { ...cam, on: false };
 const look = new THREE.Vector3(0, 0.02, 0);
+// 조종사 시점(연습 탭 눈 버튼) — 아래 pilotCam. frame() 이 처음 돌기 전에 있어야 한다
+const PILOT = { on: false, back: '3d' }, PILOT_EYE = 1.7, PILOT_BACK = 10, PILOT_FOV = 50;   // 눈높이 1.7 m, 홈에서 남쪽으로 10 m (이륙 자리 바로 위가 아니게)
+const pEye = new THREE.Vector3(), pAt = new THREE.Vector3();
 const ptrs = new Map();
 let pinch0 = 0, dist0 = 0, down = null;
 const clampTilt = (t) => Math.max(-Math.PI / 2, Math.min(Math.PI / 2, t));   // ±90° — 음수면 바닥 밑에서 올려다본다
@@ -1016,6 +1019,7 @@ function frame(now = performance.now()) {
   camera.position.set(look.x, look.y + Math.sin(cam.tilt) * dist, look.z + Math.cos(cam.tilt) * dist);
   camera.up.set(0, Math.cos(cam.tilt), -Math.sin(cam.tilt));   // 궤도 접선 — 90° 에서도 안 뒤집힌다
   camera.lookAt(look);
+  pilotCam();
   if (sat.g3 && globe) globe.update();   // [globe] 건물 타일
 
   // 실시간 자세 — 기체가 붙어 있을 때만, 없으면 수평으로 돌아온다.
@@ -1324,6 +1328,7 @@ async function setMode(m) {
 const VIEW_ORDER = ['3d', 'geo3d', 'map'];
 let viewMode = '3d';
 function pickView(v) {
+  if (v !== 'geo3d' && PILOT.on) { PILOT.on = false; $('pilotBtn').classList.remove('on'); }   // 기체·지도로 가면 조종사 시점도 끈다
   viewMode = v;
   sat.g3 = v === 'geo3d';   // [globe]
   document.querySelector('.main').classList.toggle('geo3dmode', v === 'geo3d');   // [globe]
@@ -1998,6 +2003,30 @@ async function pollLive(now) {
   // 연결 중에는 응답이 오는 대로 바로 다시 묻는다 — rim3 앱 0.1초(10 Hz), 웹 0.2초, 원격 앱 0.5초
   pollTimer = setTimeout(pollLive, S.live ? (REMOTE ? 500 : APP ? 100 : 200) : 4000);
 }
+// ── 조종사 시점 — 연습 탭의 눈 버튼. 공간 뷰에서 카메라를 홈(이륙 자리) 지면 위 사람 눈높이에 세우고 기체를 따라 본다.
+// 기체는 평소 화면에서 보기 좋게 크게(1 m = 무대 1) 그리지만 땅은 1 m = 무대 G 다 — 이 시점에서는 기체도 땅 축척으로 줄인다
+function pilotSet(on) {
+  if (on === PILOT.on) return;
+  PILOT.on = on;
+  $('pilotBtn').classList.toggle('on', on);
+  if (on) { PILOT.back = viewMode; if (viewMode !== 'geo3d') pickView('geo3d'); }
+  else if (PILOT.back !== 'geo3d' && viewMode === 'geo3d') pickView(PILOT.back);
+}
+function pilotCam() {
+  const act = PILOT.on && viewMode === 'geo3d' && homeG.visible;
+  const k = act ? G : 1, fov = act ? PILOT_FOV : 26;
+  if (attitude.scale.x !== k) { attitude.scale.setScalar(k); attitude.position.y = act ? FLOOR * (1 - G) : 0; }   // 바퀴가 땅에 닿게 — 줄인 만큼 내린다
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const main = document.querySelector('.main');
+  if (main.classList.contains('pilotmode') !== act) main.classList.toggle('pilotmode', act);   // 모터·크루즈 표지와 홈 거리표는 이 시점에선 뺀다
+  if (!act) return;
+  camera.clearViewOffset();
+  homeG.localToWorld(pEye.set(0, FLOOR + PILOT_EYE * G, -PILOT_BACK * G));   // world +z 북 — 남쪽은 -z
+  attitude.getWorldPosition(pAt);
+  camera.position.copy(pEye); camera.up.set(0, 1, 0); camera.lookAt(pAt);
+}
+$('pilotBtn').addEventListener('click', () => pilotSet(!PILOT.on));
+
 // ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
 // 조종 입력은 USB 조이스틱(조종기를 이 PC 에 유선으로)만 쓴다 — FC·링크와 무관. 없으면 조종기 끊김(가상 RTL).
 const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, pad: null, gen: 0 };
@@ -2036,6 +2065,7 @@ async function simStart() {
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
   SIM.sim = mod.createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
+  $('pilotBtn').hidden = false;
   simPadLoop(++SIM.gen); simRealLoop(SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
   const h = SIM.sim.home;
@@ -2051,6 +2081,7 @@ async function simStart() {
 }
 function simStop() {
   clearInterval(SIM.timer); SIM.on = false; SIM.sim = null; SIM.gen++;
+  pilotSet(false); $('pilotBtn').hidden = true;
   S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
   render(); pollLive(true);
 }

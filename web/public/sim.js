@@ -5,7 +5,13 @@
 // (params/px4_params_20261116-200454-post-mfe.params) 과 실비행 로그 48편(2026-08-24~10-13)에서 왔다:
 //   홈 35.18109, 128.55382 (해발 39 m) — 이륙 지점 중앙값
 //   자세 지연 0.20 s · 속도 지연 0.3 s · 호버 전류 46 A (12.8 mAh/s) · 시작 전압 ~25 V
-// 고정익·천이는 실비행 로그가 거의 없어 제원과 파라미터로 근사한다.
+// 고정익·천이의 세로축(피치·고도·속도)은 고정익 6편 — 11/20(692·693·694, TRIM_PITCH 0)·11/23(697·698·701, 0.4, 학교) — 에서
+// 식별·보정한 양력·항력·추력·피치 모멘트로 돌린다. 같은 조건으로 되풀이하면
+//   천이: 11/20 8.8~9.7 s(실측 7.7~8.5) · 직후 고도 손실 15 m(실측 17) / 11/23 11.7~13.2 s(실측 12.8~15.1) · 직후 손실 2 m(실측 0~3)
+//   역천이(11/23): 11.3 s · 155 m · 피치 −2.8~+8.5°(실측 10.5~11.2 s · 142~158 m · −2.6~+11.7°)
+// 제어는 PX4 1.17 의 FW 레이트 제어(속도 배율² · TRIM_PITCH)·TECS·천이 그대로.
+// 실측과 남는 차이: 11/23 천이 끝무렵 피치 +7~9°·고도 +2~5 m 는 덜 나온다 — 그날 뒷바람에 피토가 실속도 6~10 m/s 에서
+// 덜 읽어(대기속도 2 m/s 로 머물다 8초째 13.7 로 뛰었다) 쿼드 비중이 늦게 빠졌다. 그 피토 오차는 넣지 않았다.
 
 export const SIM_HOME = { lat: 35.18109, lon: 128.55382, amsl: 39.3 };
 
@@ -18,26 +24,29 @@ const P = {
   RC_LOSS_T: 1.0,                         // COM_RC_LOSS_T → NAV_RCL_ACT=2 (RTL)
   DISARM_LAND: 2, DISARM_PRFLT: 10,
   // 멀티콥터
-  THR_HOVER: 0.65, MAN_TILT: 35, TILT_AIR: 30, MAN_Y: 90, VEL_MAN: 5, ACC_HOR: 2, XY_CRUISE: 8,
+  THR_HOVER: 0.65, MAN_TILT: 35, TILT_AIR: 20, MAN_Y: 90, VEL_MAN: 5, ACC_HOR: 2, XY_CRUISE: 6,
   Z_UP: 3, Z_DN: 1.5, LAND_SPEED: 0.6, LAND_ALT2: 5, TKO_ALT: 20, NAV_ACC_RAD: 3,
   // 자동 비행 (미션·RTL) — FlightTaskAuto
   Z_AUTO_UP: 3, Z_AUTO_DN: 1.5, LAND_ALT1: 10, TKO_SPEED: 1, TKO_RAMP_T: 3, SPOOLUP: 1, YAWR_AUTO: 60, YAWA_AUTO: 20, YAW_ERR: 12, JERK_AUTO: 2, MC_ALT_RAD: 0.8,
   ATT_TAU: 0.12, VEL_TAU: 0.3, Z_TAU: 0.4,
   // 고정익
-  STALL: 10, ASPD_MIN: 15, TRIM: 20, ASPD_MAX: 25, R_LIM: 27, P_MAX: 20, CLMB: 2, SINK: 5, THR_TRIM: 0.45,
+  STALL: 10, ASPD_MIN: 15, TRIM: 20, ASPD_MAX: 25, R_LIM: 27, P_MAX: 20, CLMB: 2, SINK: 5, THR_TRIM: 0.55,
+  TRIM_PITCH: 0.4, PR_P: 0.08, PR_I: 0.1, PR_IMAX: 0.4, PR_FF: 0.5, P_TC: 0.4, P_RMAX: 60, P_MIN: -25, THR_MAX: 1, THR_MIN: 0,
+  SINK_MIN: 2, ALT_TC: 5, TAS_TC: 5, SPDW: 0.8, T_PDAMP: 0.1, T_IPIT: 0.1, T_TDAMP: 0.05, T_TI: 0.02,
+  // 쿼드 자세·수직속도 — 천이 중 쿼드 몫 (MC_PITCH_P · MC_PITCHRATE_* · MPC_Z_VEL_*_ACC · MPC_THR_MIN)
+  MC_P: 4, MC_RP: 0.15, MC_RI: 0.2, MC_RD: 0.003, ZV_P: 4, ZV_I: 2, THR_MIN_MC: 0.12,
   LOITER_R: 120,
   // VTOL
-  ARSP_TRANS: 15, ARSP_BLEND: 8, F_TR_OL_TM: 6, QC_T_ALT_LOSS: 20, F_TRANS_THR: 0.6, PSHER_SLEW: 0.15, TRANS_MIN_TM: 2, TRANS_TIMEOUT: 15,
-  B_DEC: 0.8, B_DEC_I: 0.1, B_TRANS_DUR: 20, B_TRANS_RAMP: 3, PSP_OFF: 0, FW_MIN_ALT: 15, QC_P: 50, QC_R: 70, QC_ALT_LOSS: 15,
+  ARSP_TRANS: 17, ARSP_BLEND: 8, F_TR_OL_TM: 10, QC_T_ALT_LOSS: 20, F_TRANS_THR: 0.6, PSHER_SLEW: 0.15, TRANS_MIN_TM: 2, TRANS_TIMEOUT: 15,
+  B_DEC: 1.5, B_DEC_I: 0.1, B_TRANS_DUR: 20, B_TRANS_RAMP: 3, PSP_OFF: 0, FW_MIN_ALT: 15, QC_P: 35, QC_R: 45, QC_ALT_LOSS: 15,
   RTL_ALT: 50, RTL_DESCEND: 50, RTL_LOITER_R: 120,
   // 배터리 6S 16000 mAh
   CAP: 16000, CELLS: 6,
 };
 const G = 9.81, D2R = Math.PI / 180, R2D = 180 / Math.PI;
-const PUSH_A = 4.0;                       // 크루즈 모터 100% 의 가속 (m/s²) — FW_THR_TRIM 에서 순항 FW_AIRSPD_TRIM 이 되게
-let DRAG = 0, MC_DRAG = 0;
+let MC_DRAG = 0;
 // 쿼드 전진 항력 — 9/15 실비행(2026-09-15_08_42_40): 대지속도 p95 12.4 m/s 에서 기울기 p99 13°
-const derive = () => { DRAG = PUSH_A * P.THR_TRIM / (P.TRIM * P.TRIM); MC_DRAG = G * Math.tan(13 * D2R) / 12.4; };
+const derive = () => { MC_DRAG = G * Math.tan(13 * D2R) / 12.4; };
 derive();
 // FC 파라미터 이름 → P. 앱 백엔드 /api/sim/params 가 저장소의 최신 스냅샷(params/px4_params_*.params)을 준다
 const PMAP = {
@@ -54,6 +63,11 @@ const PMAP = {
   VT_ARSP_TRANS: 'ARSP_TRANS', VT_ARSP_BLEND: 'ARSP_BLEND', VT_F_TR_OL_TM: 'F_TR_OL_TM', VT_QC_T_ALT_LOSS: 'QC_T_ALT_LOSS', VT_F_TRANS_THR: 'F_TRANS_THR', VT_PSHER_SLEW: 'PSHER_SLEW', VT_TRANS_MIN_TM: 'TRANS_MIN_TM',
   VT_TRANS_TIMEOUT: 'TRANS_TIMEOUT', VT_B_DEC_MSS: 'B_DEC', VT_B_DEC_I: 'B_DEC_I', VT_B_TRANS_DUR: 'B_TRANS_DUR',
   VT_B_TRANS_RAMP: 'B_TRANS_RAMP', VT_FW_MIN_ALT: 'FW_MIN_ALT', VT_FW_QC_P: 'QC_P', VT_FW_QC_R: 'QC_R', VT_QC_ALT_LOSS: 'QC_ALT_LOSS',
+  TRIM_PITCH: 'TRIM_PITCH', FW_PR_P: 'PR_P', FW_PR_I: 'PR_I', FW_PR_IMAX: 'PR_IMAX', FW_PR_FF: 'PR_FF', FW_P_TC: 'P_TC',
+  FW_P_RMAX_POS: 'P_RMAX', FW_P_LIM_MIN: 'P_MIN', FW_THR_MAX: 'THR_MAX', FW_THR_MIN: 'THR_MIN', FW_T_SINK_MIN: 'SINK_MIN',
+  FW_T_ALT_TC: 'ALT_TC', FW_T_TAS_TC: 'TAS_TC', FW_T_SPDWEIGHT: 'SPDW', FW_T_PTCH_DAMP: 'T_PDAMP', FW_T_I_GAIN_PIT: 'T_IPIT',
+  FW_T_THR_DAMPING: 'T_TDAMP', FW_T_THR_INTEG: 'T_TI', MC_PITCH_P: 'MC_P', MC_PITCHRATE_P: 'MC_RP', MC_PITCHRATE_I: 'MC_RI',
+  MC_PITCHRATE_D: 'MC_RD', MPC_Z_VEL_P_ACC: 'ZV_P', MPC_Z_VEL_I_ACC: 'ZV_I', MPC_THR_MIN: 'THR_MIN_MC',
   RTL_RETURN_ALT: 'RTL_ALT', RTL_DESCEND_ALT: 'RTL_DESCEND', RTL_LOITER_RAD: 'RTL_LOITER_R', BAT1_CAPACITY: 'CAP', BAT1_N_CELLS: 'CELLS',
 };
 export function applyParams(fc) {
@@ -66,11 +80,12 @@ export function applyParams(fc) {
   derive();
   return n;
 }
-// 기체 고유값 — 파라미터에 없는 것. 8/25 log_98(KST 18:11 천이 추락): 크루즈가 돌자 기수가 들렸고 고도 제어가 쿼드 출력을
-// 12% 까지 내리자 앞 모터 두 개가 0 에 붙어 기수를 못 눌렀다. 크루즈 100% 의 기수 들림 = 쿼드 앞뒤 출력차 0.2 로 본다.
-const PUSH_M = 0.2;        // 크루즈 추력선이 무게중심 위 — 기수 들림 모멘트 (쿼드 앞뒤 출력차 단위)
-const ELEV_M = 0.3;        // 엘리베이터가 낼 수 있는 모멘트 — FW_AIRSPD_MIN 에서, 속도² 비례
-const UNMET_K = 120;       // 못 누른 모멘트 → 기수 들림 속도 (°/s per 단위)
+// 기체 고유값 — 파라미터에 없는 것. 11/20 고정익 로그에서 회귀로 뽑고, 11/20·11/23 천이 6편과 11/23 역천이 3편 궤적에 맞춰 보정했다 (단위 질량당).
+//   양력 CL = CLA·(받음각 + IW), 상한 CLMAX(날개 59 dm² · 6.5 kg) · 항력 CD0 + K_IND·CL² · 쿼드 로터 항력 C_ROT·쿼드출력·전진속도(역천이 C_ROT_BT)
+//   크루즈 가속 (TP_A + TP_B·속도)·출력² · 피치 각가속 = KMC·쿼드토크 + 동압·(KE·엘리베이터 + CM0 + CMA·받음각) − CQ·피치율·속도 + KP·크루즈
+//   수평 비행 균형 엘리베이터 −CM0/KE = 0.45 — 11/20 실측 피치 토크 중앙값 0.44~0.49, 11/23(트림 0.4) 순항 0.39~0.52
+const AERO = { S_M: 0.59 / 6.5, CLA: 3.155, IW: 5.96 * D2R, CLMAX: 1.4, CD0: 0.073, K_IND: 0.057, C_ROT: 0.046, C_ROT_BT: 0.046,
+  TP_A: 7.81, TP_B: -0.037, KMC: 24.4, KE: 0.05365, CM0: -0.02427, CMA: -0.0111, CQ: 0.17, KP: 0.37, RHO: 1.225 };
 export const WIND = { mean: 2.0, dir: 300, gust: 0.8, tau: 3 };   // 평균 2 m/s 북서풍 + 돌풍(표준편차 0.8 m/s, 3초 상관)
 const randn = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-9)) * Math.cos(2 * Math.PI * Math.random());
 // STABILIZED 스로틀 — MPC_THR_CURVE=0(기본): 스틱 가운데가 호버 출력(MPC_THR_HOVER), 위·아래로 선형
@@ -102,7 +117,7 @@ export function createSim() {
     mah: 0, cur: 0, armT: 0, landT: 0, rcLost: false, rcLostT: 0, failsafe: false, prevSlot: null, prevArm: null,
     prevTrans: false, holdN: 0, holdE: 0, holdH: 0, hdgHold: null, altHold: 0, spdSp: P.TRIM,
     rtl: null, mis: null, wp: 0, wpT: 0, loiter: null, qcRef: null, msgs: [], track: [], trackT: 0, ch: null, chT: 0,
-    windN: 0, windE: 0, gN: 0, gE: 0, wDir: WIND.dir, turbR: 0, turbP: 0, pdev: 0, mot: null, unmet: 0, btT: null, trH0: 0, items: [],
+    windN: 0, windE: 0, gN: 0, gE: 0, wDir: WIND.dir, turbR: 0, turbP: 0, q: 0, qd: 0, mcI: 0, vzI: 0, fwI: 0, tmc: 0, thz: 0, tfw: 0, pushA: 0, ias: 0, accAlong: 0, dec: 0, tecs: null, mot: null, btT: null, trH0: 0, items: [],
   };
   const say = (text, sev = 6) => { s.msgs.push({ t: Date.now() / 1000, sev, text }); if (s.msgs.length > 40) s.msgs.shift(); };
   const air = () => !s.landed;
@@ -123,7 +138,7 @@ export function createSim() {
   };
   const disarm = (why) => { s.armed = false; s.push = 0; s.thr = 0; s.vtol = 'MC'; say(why || 'Disarmed'); };
   const quadchute = (why) => {
-    s.vtol = 'MC'; s.push = 0; s.qcRef = null; s.pdev = 0; s.btT = null; s.altHold = s.h; say(`Quadchute: ${why}`, 2);
+    s.vtol = 'MC'; s.push = 0; s.qcRef = null; s.tecs = null; s.btT = null; s.altHold = s.h; say(`Quadchute: ${why}`, 2);
     setMode('AUTO.RTL', 'Failsafe activated: Return');
   };
   const reset = () => {
@@ -204,26 +219,104 @@ export function createSim() {
     autoZ(th, dt);
     return dist;
   }
-  // 고정익 — 경사각·상승률·속도 목표
+  // 고정익 — 경사각·상승률·속도 목표. 피치·크루즈는 TECS(PX4 1.17 TECS.cpp)가 정하고 세로축은 lonStep 이 돌린다
   function fwFly(bank, climb, spd, dt) {
-    const tas = Math.hypot(s.vn - s.windN, s.ve - s.windE) || P.TRIM;
+    const tas = Math.max(Math.hypot(s.vn - s.windN, s.ve - s.windE), 5);
     s.roll = lag(s.roll, clamp(bank, -P.R_LIM, P.R_LIM), 0.4, dt);
-    s.yawRate = G * Math.tan(s.roll * D2R) / Math.max(tas, 5) * R2D;
+    s.yawRate = G * Math.tan(s.roll * D2R) / tas * R2D;
     s.yaw = (s.yaw + s.yawRate * dt + 360) % 360;
-    mcZ(clamp(climb, -P.SINK, P.CLMB), dt);
-    const g = Math.atan2(s.vu, tas);
-    s.pitch = lag(s.pitch, clamp(g * R2D + 3, -25, P.P_MAX), 0.4, dt);
-    // 속도 — 크루즈 모터가 항력·상승을 감당한다
-    const thrWant = clamp((DRAG * spd * spd + G * Math.sin(g) + (spd - tas) * 0.5) / PUSH_A, 0, 1);
-    s.push = toward(s.push, thrWant, 0.6 * dt);
-    fwSpeed(tas, dt);
+    const t = tecs(clamp(climb, -P.SINK, P.CLMB), clamp(spd, P.ASPD_MIN, P.ASPD_MAX), dt);
+    lonStep(dt, { w: 0, fw: true, sp: t.pitch, push: t.thr });
   }
-  function fwSpeed(tas, dt) {
-    const g = Math.atan2(s.vu, Math.max(tas, 1));
-    const a = PUSH_A * s.push - DRAG * tas * tas - G * Math.sin(g);
-    const v = Math.max(0, tas + a * dt), c = Math.cos(s.yaw * D2R), si = Math.sin(s.yaw * D2R);
-    s.vn = s.windN + v * c; s.ve = s.windE + v * si;
-    if (v < P.STALL) s.vu -= (P.STALL - v) * 0.8 * dt;   // 실속 — 고도를 잃는다
+  // TECS — 높이 변화율·속도 목표 → 피치 목표·크루즈 출력 (FW_T_* 그대로). 천이 직후 1초는 크루즈를 천이 값에서 넘겨받는다
+  function tecs(hdotSp, tasSp, dt) {
+    const T = s.tecs || (s.tecs = { pi: s.pitch * D2R, ti: 0, ste: 0, t: 1, push0: s.push });
+    const tas = Math.max(s.ias, 1), tmin = P.ASPD_MIN;
+    const spe = hdotSp * G, ske = tas * clamp((tasSp - tas) / P.TAS_TC, -2, 2);
+    const speE = s.vu * G, skeE = tas * s.accAlong;
+    let wspe = clamp(2 - P.SPDW, 0, 2), wske = clamp(P.SPDW, 0, 2);
+    const und = tas < 0.9 * tmin ? clamp((0.9 * tmin - tas) / (0.15 * tmin), 0, 1) : 0;   // 저속 — 속도 우선·최대 출력
+    if (und > 0) { wske = 2 * und + wske * (1 - und); wspe *= 1 - und; }
+    const sebSp = spe * wspe - ske * wske, sebE = speE * wspe - skeE * wske;
+    const pitch = clamp(((sebSp - sebE) * P.T_PDAMP + sebSp) / (tas * G) + T.pi, P.P_MIN * D2R, P.P_MAX * D2R);
+    let pin = (sebSp - sebE) * P.T_IPIT / (Math.max(tas, tmin) * G);
+    if (pitch >= P.P_MAX * D2R) pin = Math.min(pin, 0);
+    if (pitch <= P.P_MIN * D2R) pin = Math.max(pin, 0);
+    T.pi += pin * dt;
+    const steMax = G * P.CLMB, steMin = -G * P.SINK_MIN, steSp = clamp(spe + ske, steMin, steMax);
+    T.ste += (speE + skeE - T.ste) * Math.min(1, dt / 0.2);
+    const tp = steSp >= 0 ? P.THR_TRIM + steSp * (P.THR_MAX - P.THR_TRIM) / steMax : P.THR_TRIM - steSp * (P.THR_TRIM - P.THR_MIN) / steMin;
+    const k2t = 1 / (steMax - steMin);
+    let thr = clamp(und * P.THR_MAX + (1 - und) * ((steSp - T.ste) * P.T_TDAMP * k2t + tp + T.ti), P.THR_MIN, P.THR_MAX);
+    let ti = (steSp - T.ste) * P.T_TI * dt * k2t * (1 - und);
+    if (thr >= P.THR_MAX) ti = Math.min(ti, 0);
+    if (thr <= P.THR_MIN) ti = Math.max(ti, 0);
+    T.ti += ti;
+    T.t = Math.min(1, T.t + dt);
+    return { pitch: pitch * R2D, thr: T.t * thr + (1 - T.t) * T.push0 };
+  }
+  // 세로축 — 앞으로 속도(공기 기준)·상승률·피치·피치율. 쿼드(비중 w)·엘리베이터·크루즈가 함께 낸다. 5 ms 로 쪼개 돈다.
+  //   o.sp 피치 목표(°, 쿼드·고정익 공통), o.push 크루즈 명령, o.coll 쿼드 출력(없으면 수직속도 o.vz 를 잡는다), o.fw 엘리베이터, o.bt 역천이
+  function lonStep(dt, o) {
+    const A = AERO, c = Math.cos(s.yaw * D2R), si = Math.sin(s.yaw * D2R), lc = Math.cos(s.roll * D2R);
+    let fwd = (s.vn - s.windN) * c + (s.ve - s.windE) * si;
+    const side0 = -(s.vn - s.windN) * si + (s.ve - s.windE) * c;
+    const n = Math.max(1, Math.ceil(dt / 0.005)), h = dt / n;
+    let mot = null;
+    for (let i = 0; i < n; i++) {
+      const th = s.pitch * D2R, V = Math.hypot(fwd, s.vu);
+      const alpha = V > 0.3 ? th - Math.atan2(s.vu, fwd) : 0;
+      const qb = 0.5 * A.RHO * V * V, ub = fwd * Math.cos(th) + s.vu * Math.sin(th);
+      s.ias = ub > 0 ? ub * Math.cos(Math.min(Math.abs(alpha), 1.2)) : 0;
+      // 쿼드 — 자세(MC_PITCH_P → MC_PITCHRATE_*)·수직속도(MPC_Z_VEL_*_ACC). 실제로는 비중 w 만큼만 나간다 (airmode 믹서)
+      let tau = 0, coll = 0;
+      if (o.w > 0) {
+        const e = P.MC_P * (o.sp * D2R - th) - s.q;
+        s.mcI = clamp(s.mcI + P.MC_RI * e * h, -0.3, 0.3);
+        const tv = clamp(P.MC_RP * e + s.mcI - P.MC_RD * s.qd, -1, 1);
+        let cv = o.coll;
+        if (cv == null) {
+          const ve = (o.vz || 0) - s.vu, raw = P.THR_HOVER * (1 + (P.ZV_P * ve + s.vzI) / G) / Math.max(Math.cos(th) * lc, 0.5);
+          cv = clamp(raw, P.THR_MIN_MC, 1);
+          if (!((raw > 1 && ve > 0) || (raw < P.THR_MIN_MC && ve < 0))) s.vzI += P.ZV_I * ve * h;
+        }
+        const r = mix(cv * o.w, 0, 0.5 * tv * o.w);
+        tau = tv * o.w * r.k; coll = r.c; mot = r.m;
+      }
+      // 엘리베이터 — FW 레이트 제어: (P·오차 + 적분 + FF·목표율) × (트림속도/대기속도)² + TRIM_PITCH × 같은 배율. 대기속도는 실속속도 아래로 안 본다
+      let el = 0;
+      if (o.fw) {
+        const rsp = clamp((o.sp * D2R - th) / P.P_TC, -P.P_RMAX * D2R, P.P_RMAX * D2R);
+        const sc = P.TRIM / Math.max(s.ias, 0.5, P.STALL), e = rsp - s.q;
+        const raw = (P.PR_P * e + s.fwI + P.PR_FF / sc * rsp) * sc * sc + P.TRIM_PITCH * sc * sc;
+        el = clamp(raw, -1, 1);
+        let inc = P.PR_I * e * h;
+        if ((raw > 1 && inc > 0) || (raw < -1 && inc < 0)) inc = 0;
+        s.fwI = clamp(s.fwI + inc, -P.PR_IMAX, P.PR_IMAX);
+      } else s.fwI = 0;
+      // 구동기 지연 — 쿼드 0.07 s · 서보 0.08 s · 크루즈 0.15 s (로그 지연 회귀 100 ms)
+      s.tmc += (tau - s.tmc) * Math.min(1, h / 0.07);
+      s.thz += (coll - s.thz) * Math.min(1, h / 0.07);
+      s.tfw += (el - s.tfw) * Math.min(1, h / 0.08);
+      s.pushA += (o.push - s.pushA) * Math.min(1, h / 0.15);
+      // 힘 (단위 질량) — 날개는 받음각이 실속각을 넘으면 양력이 꺾인다
+      const aw = alpha + A.IW, aws = A.CLMAX / A.CLA;
+      const CL = aw > aws ? A.CLMAX * Math.max(0.6, 1 - (aw - aws) * 3) : aw < -aws ? -0.6 * A.CLMAX : A.CLA * aw;
+      const CD = A.CD0 + A.K_IND * CL * CL + (Math.abs(aw) > aws ? 1.2 * Math.sin(aw) ** 2 : 0);
+      const L = qb * A.S_M * CL * lc, D = qb * A.S_M * CD;
+      const Tp = Math.max(0, (A.TP_A + A.TP_B * Math.max(ub, 0)) * s.pushA * s.pushA);
+      const Tm = G * s.thz / P.THR_HOVER, Dr = (o.bt ? A.C_ROT_BT : A.C_ROT) * s.thz * ub;
+      const ct = Math.cos(th), st = Math.sin(th), Vs = Math.max(V, 0.3);
+      const ax = Tp * ct - Tm * st * lc - Dr * ct + (L * -s.vu - D * fwd) / Vs;
+      const az = Tp * st + Tm * ct * lc - Dr * st + (L * fwd - D * s.vu) / Vs - G;
+      const qd = A.KMC * s.tmc + qb * (A.KE * s.tfw + A.CM0 + A.CMA * alpha) - A.CQ * s.q * V + A.KP * s.pushA;
+      s.accAlong = (ax * fwd + az * s.vu) / Vs; s.dec = -ax; s.qd = qd;
+      fwd += ax * h; s.vu += az * h; s.q += qd * h; s.pitch += s.q * h * R2D;
+    }
+    s.push = s.pushA; s.mot = mot;
+    if (o.w > 0) s.thr = s.thz;
+    const side = lag(side0, 0, 0.5, dt);
+    s.vn = s.windN + fwd * c - side * si; s.ve = s.windE + fwd * si + side * c;
   }
   const fwGoto = (tn, te, th, spd, dt) => {
     const dn = tn - s.n, de = te - s.e, dist = Math.hypot(dn, de);
@@ -239,9 +332,6 @@ export function createSim() {
     const ff = Math.atan(tas * tas / (G * r)) * R2D;
     fwFly(ff + wrap180(want - s.yaw) * 1.0, (th - s.h) / 5, spd, dt);
   };
-
-  // 날개 양력 / 무게 — 순항(FW_AIRSPD_TRIM, 받음각 2°)에서 1. 속도² 비례, 받음각 1° 당 10%, 실속(FW_AIRSPD_STALL)이 상한
-  const wingLift = (tas, aoa = 0) => clamp(Math.min((tas / P.TRIM) ** 2 * (1 + 0.1 * (clamp(aoa, -8, 15) - 2)), (tas / P.STALL) ** 2), 0, 2);
 
   // 쿼드 믹서 — 출력 0~1. MC_AIRMODE=1(롤·피치): 모터가 0·1 에 붙으면 전체 출력을 올리거나 내려서라도 자세를 지킨다.
   // 그래도 안 되면 자세 명령을 줄인다(= 못 누른 모멘트). tp + 는 기수 들기(앞 ↑ 뒤 ↓), tr + 는 오른쪽 롤(왼 ↑ 오 ↓).
@@ -264,73 +354,52 @@ export function createSim() {
   //   뒤로:  크루즈 즉시 0. 목표 감속 VT_B_DEC_MSS(자동 비행은 내릴 점까지 거리로, 최대 2배)에 모자란 만큼만 기수를 든다
   //          (적분 VT_B_DEC_I, 상한 0.3 rad). 쿼드 비중은 VT_B_TRANS_RAMP 초에 0→1. 대지속도 < MPC_XY_CRUISE 또는 VT_B_TRANS_DUR 이면 끝.
   //   STABILIZED 면 고도를 안 잡는다 — 스로틀 스틱이 쿼드 출력.
-  //   크루즈 추력이 기수를 든다(PUSH_M) — 쿼드 앞뒤 출력차와 엘리베이터가 누른다. 못 누르면 기수가 들린다.
+  //   세로축은 lonStep — 엘리베이터(FW 레이트 제어)는 천이 내내 돈다. 쿼드 비중이 빠지는 끝무렵 기수가 숙는 것이 11/20 실측과 같다.
   function transStep(rs, ps, th, dt) {
-    const tas = Math.hypot(s.vn - s.windN, s.ve - s.windE);
-    const c = Math.cos(s.yaw * D2R), si = Math.sin(s.yaw * D2R);
-    const fwd = (s.vn - s.windN) * c + (s.ve - s.windE) * si, side0 = -(s.vn - s.windN) * si + (s.ve - s.windE) * c;
-    const pitch = s.pitch + s.pdev, gamma = Math.atan2(s.vu, Math.max(tas, 1)) * R2D;
-    const lift = wingLift(tas, pitch - gamma);
     s.trT += dt;
     s.yaw = (s.yaw + stickYaw * 30 * dt + 360) % 360;
     s.roll = lag(s.roll, rs * 15, P.ATT_TAU, dt);
-    let a, mcW;
+    const coll = s.mode === 'STABILIZED' ? stabThr(th) : null;
     if (s.vtol === 'TRANSITION_TO_FW') {
-      s.push = toward(s.push, P.F_TRANS_THR, P.PSHER_SLEW * dt);
-      s.pitch = lag(s.pitch, P.PSP_OFF, P.ATT_TAU, dt);
-      a = PUSH_A * s.push * Math.cos(pitch * D2R) - DRAG * fwd * Math.abs(fwd) * (1 + 0.03 * Math.abs(pitch));
+      s.pushCmd = toward(s.pushCmd || 0, P.F_TRANS_THR, P.PSHER_SLEW * dt);
       const m = P.ARSP_TRANS - P.ARSP_BLEND;
-      mcW = m > 0 && tas >= P.ARSP_BLEND && s.trT > P.TRANS_MIN_TM ? clamp(1 - (tas - P.ARSP_BLEND) / m, 0, 1) : 1;
+      const mcW = m > 0 && s.ias >= P.ARSP_BLEND && s.trT > P.TRANS_MIN_TM ? clamp(1 - (s.ias - P.ARSP_BLEND) / m, 0, 1) : 1;
+      lonStep(dt, { w: mcW, fw: true, sp: P.PSP_OFF * (1 - mcW), push: s.pushCmd, coll, vz: 0 });
     } else {
-      s.push = 0;
-      const drag = DRAG * fwd * Math.abs(fwd) * (1 + 0.03 * Math.abs(pitch));
+      const c = Math.cos(s.yaw * D2R), si = Math.sin(s.yaw * D2R), fwd = s.vn * c + s.ve * si;
       let decSp = P.B_DEC;
       if (s.btT && fwd > 0.5) {   // 자동 비행 — 내릴 점까지 남은 거리로 감속을 정한다
         const along = (s.btT.n - s.n) * c + (s.btT.e - s.e) * si;
         decSp = along > 0 ? Math.min(fwd * fwd / (2 * along), 2 * P.B_DEC) : 2 * P.B_DEC;
       }
       s.bInt = clamp((s.bInt || 0) + P.B_DEC_I * (decSp - s.dec) * dt, 0, 0.3);
-      s.pitch = lag(s.pitch, s.bInt * R2D, P.ATT_TAU, dt);
-      mcW = P.B_TRANS_RAMP > 0 ? clamp(s.trT / P.B_TRANS_RAMP, 0, 1) : 1;
-      a = -drag - G * Math.tan(Math.max(0, pitch) * D2R) * mcW;
+      const mcW = P.B_TRANS_RAMP > 0 ? clamp(s.trT / P.B_TRANS_RAMP, 0, 1) : 1;
+      lonStep(dt, { w: mcW, fw: true, sp: s.bInt * R2D, push: 0, coll, vz: 0, bt: true });
     }
-    s.dec = -a;
-    const v = Math.max(0, fwd + a * dt), side = lag(side0, 0, 0.5, dt);
-    s.vn = s.windN + v * c - side * si; s.ve = s.windE + v * si + side * c;
-    // 쿼드 출력 — 고도 유지면 날개가 못 받치는 만큼 + 상승률 오차, STABILIZED 면 스로틀 스틱. 둘 다 쿼드 비중만큼만 나간다
-    const want = clamp((s.altHold - s.h) / 2, -P.Z_DN, P.Z_UP);
-    const cDem = s.mode === 'STABILIZED' ? stabThr(th) : clamp(P.THR_HOVER * (1 - lift + 2.5 * (want - s.vu) / G), 0, 1);
-    // 기수 모멘트 — 크루즈가 들고, 엘리베이터(속도² · 쿼드 비중이 빠진 만큼 더 쓴다)와 쿼드 앞뒤 차가 누른다
-    const elev = ELEV_M * clamp((tas / P.ASPD_MIN) ** 2, 0, 2);
-    const need = Math.max(0, PUSH_M * s.push - elev);
-    const r = mix(cDem * mcW, 0, -need * mcW);
-    const got = mcW > 0 ? r.k * need * mcW : 0;
-    s.unmet = Math.max(0, need - got);
-    s.pdev = s.unmet > 0.005 ? s.pdev + s.unmet * UNMET_K * dt : lag(s.pdev, 0, 0.8, dt);
-    s.thr = r.c; s.mot = r.m;
-    s.vu += (G * (lift + r.c / P.THR_HOVER - 1) - 0.15 * s.vu) * dt;
+    const tas = s.ias;
     // 끝 · 퀵슈트(천이 중에도 — vtol_type.cpp check_quadchute_condition)
     if (s.vtol === 'TRANSITION_TO_FW') {
-      if (tas >= P.ARSP_TRANS && s.trT >= P.TRANS_MIN_TM) { s.vtol = 'FW'; s.altHold = s.h; s.hdgHold = s.yaw; s.qcRef = s.h; s.spdSp = P.TRIM; s.pdev = 0; s.mot = null; say('Transition complete'); }
+      if (tas >= P.ARSP_TRANS && s.trT >= P.TRANS_MIN_TM) { s.vtol = 'FW'; s.altHold = s.h; s.hdgHold = s.yaw; s.qcRef = s.h; s.spdSp = P.TRIM; s.tecs = null; s.mot = null; say('Transition complete'); }
       else if (s.trT > P.F_TR_OL_TM && tas < P.ARSP_BLEND) quadchute('transition timeout');
       else if (s.trT > P.TRANS_TIMEOUT) quadchute('transition timeout');
       else if (s.mode !== 'STABILIZED' && s.trH0 - s.h > P.QC_T_ALT_LOSS) quadchute('transition altitude loss');
     } else {
       const gs = Math.hypot(s.vn, s.ve);
-      if (gs < P.XY_CRUISE || s.trT > P.B_TRANS_DUR) { s.vtol = 'MC'; s.holdN = s.n; s.holdE = s.e; s.holdH = s.h; s.altHold = s.h; s.bInt = 0; s.pdev = 0; s.btT = null; say('Back transition complete'); }
+      if (gs < P.XY_CRUISE || s.trT > P.B_TRANS_DUR) { s.vtol = 'MC'; s.holdN = s.n; s.holdE = s.e; s.holdH = s.h; s.altHold = s.h; s.bInt = 0; s.btT = null; say('Back transition complete'); }
     }
     if (/TRANSITION/.test(s.vtol)) {
       if (s.h < P.FW_MIN_ALT) quadchute('minimum altitude breached');
-      else if (Math.abs(s.pitch + s.pdev) > P.QC_P) quadchute('maximum pitch exceeded');
+      else if (Math.abs(s.pitch) > P.QC_P) quadchute('maximum pitch exceeded');
       else if (Math.abs(s.roll) > P.QC_R) quadchute('maximum roll exceeded');
     }
   }
   const abortToMc = () => {
-    s.vtol = 'MC'; s.push = 0; s.pdev = 0; s.mot = null;
+    s.vtol = 'MC'; s.push = 0; s.pushCmd = 0; s.mot = null;
     s.holdN = s.n; s.holdE = s.e; s.holdH = s.h; s.altHold = s.h;
   };
   const startTrans = (to, target = null) => {
     s.trT = 0; s.altHold = s.h; s.bInt = 0; s.dec = 0; s.trH0 = s.h; s.btT = to === 'MC' ? target : null;
+    if (to === 'FW') { s.pushCmd = 0; s.pushA = s.push = 0; s.q = 0; s.qd = 0; s.mcI = 0; s.vzI = 0; s.fwI = 0; s.tmc = 0; s.thz = s.thr; s.tfw = 0; }
     s.vtol = to === 'FW' ? 'TRANSITION_TO_FW' : 'TRANSITION_TO_MC';
     if (to === 'FW') say('Transition to fixed-wing'); else say('Transition to multicopter');
   };
@@ -475,12 +544,9 @@ export function createSim() {
     if (m === 'STABILIZED') {
       const tas = Math.hypot(s.vn - s.windN, s.ve - s.windE);
       s.roll = lag(s.roll, rs * P.R_LIM, 0.4, dt);
-      s.pitch = lag(s.pitch, -ps * P.P_MAX + 2, 0.4, dt);
       s.yaw = (s.yaw + G * Math.tan(s.roll * D2R) / Math.max(tas, 5) * R2D * dt + 360) % 360;
-      s.vu = lag(s.vu, tas * Math.sin((s.pitch - 2) * D2R), 0.8, dt);
-      s.push = toward(s.push, th, 1.5 * dt);
-      s.qcRef = s.h; s.altHold = s.h;
-      fwSpeed(tas, dt);
+      s.qcRef = s.h; s.altHold = s.h; s.tecs = null;
+      lonStep(dt, { w: 0, fw: true, sp: -ps * P.P_MAX + P.PSP_OFF, push: th });   // FW_MAN_P_MAX 만큼 피치 목표, 스로틀 스틱 = 크루즈
       return;
     }
     if (m === 'ALTCTL' || m === 'POSCTL') {
@@ -581,7 +647,7 @@ export function createSim() {
     const mot = (i) => (mc && s.mot ? Math.round(s.mot[i] * 1000) / 10 : idle);
     const sv = !on || s.vtol === 'MC' ? { AR: 0, AL: 0, E1: 0, E2: 0, R: 0 } : (() => {
       const r = ch ? stick(ch, P.ROLL) : 0, p = ch ? stick(ch, P.PITCH) : 0, y = ch ? stick(ch, P.YAW) : 0;
-      return { AR: r * 0.8, AL: r * 0.8, E1: -p * 0.8, E2: -p * 0.8, R: y * 0.8 };
+      return { AR: r * 0.8, AL: r * 0.8, E1: s.tfw * 0.8, E2: s.tfw * 0.8, R: y * 0.8 };   // 엘리베이터는 FW 레이트 제어 출력(트림 포함)
     })();
     const tas = s.vtol === 'MC' || !on ? Math.hypot(s.vn - s.windN, s.ve - s.windE) * (s.landed ? 0 : 1) : Math.hypot(s.vn - s.windN, s.ve - s.windE);
     const mis = s.items.length;
@@ -590,7 +656,7 @@ export function createSim() {
     if (x && x.lat != null) { const [a, b] = ne(x.lat, x.lon); wpDist = Math.hypot(a - s.n, b - s.e); }
     const yaw = (s.yaw + 360) % 360;
     return {
-      roll: s.roll + s.turbR, pitch: s.pitch + s.pdev + s.turbP, yaw, hdg: yaw, lat, lon, lat_src: 'gps_raw',
+      roll: s.roll + s.turbR, pitch: s.pitch + s.turbP, yaw, hdg: yaw, lat, lon, lat_src: 'gps_raw',
       alt: s.h, alt_msl: SIM_HOME.amsl + s.h, alt_src: 'baro', climb: s.vu,
       vx: s.vn, vy: s.ve, vz: -s.vu, groundspeed: Math.hypot(s.vn, s.ve), airspeed: s.landed ? 0.3 : tas,
       armed: s.armed, landed: s.landed ? 1 : 2, mode: s.kill ? 'TERMINATION' : s.mode, vtol: s.vtol,
