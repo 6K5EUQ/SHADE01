@@ -48,7 +48,7 @@ BASE_PARAMS = {
     'BAT_CRIT_THR': (0.20, 9), 'BAT_EMERGEN_THR': (0.05, 9), 'BAT1_CAPACITY': (16000.0, 9),
     'BAT1_V_CHARGED': (4.2, 9), 'BAT1_V_EMPTY': (3.5, 9), 'CBRK_SUPPLY_CHK': (0, 6),
     'COM_DISARM_LAND': (2.0, 9), 'COM_ARM_MAG_ANG': (60, 6), 'SENS_BOARD_ROT': (0, 6),
-    'MPC_XY_VEL_MAX': (8.0, 9), 'MPC_Z_VEL_MAX_UP': (3.0, 9), 'MPC_TILTMAX_AIR': (30.0, 9),
+    'MPC_XY_VEL_MAX': (8.0, 9), 'MPC_Z_VEL_MAX_UP': (3.0, 9), 'MPC_TILTMAX_AIR': (20.0, 9),
     'COM_DISARM_PRFLT': (10.0, 9), 'SDLOG_MODE': (0, 6), 'SDLOG_PROFILE': (1, 6),
     'RTL_TYPE': (0, 6), 'NAV_MC_ALT_RAD': (0.8, 9), 'MC_AIRMODE': (1, 6),
     'EKF2_HGT_REF': (1, 6), 'FD_FAIL_P': (60, 6), 'FD_FAIL_R': (60, 6),
