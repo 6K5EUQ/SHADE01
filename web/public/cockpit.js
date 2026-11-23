@@ -1613,7 +1613,8 @@ function recDraw() {
   txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
   html('recList', rows.map((x) => {
-    const row = `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
+    const cls = [x.name === pb.name && !$('pbBar').hidden ? 'on' : '', x.seen ? 'seen' : ''].filter(Boolean).join(' ');   // seen — 이 PC 에 재생 데이터가 있다 (앱 백엔드)
+    const row = `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${cls ? ` class="${cls}"` : ''}>
       <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t">${x.badge === 'flight' ? '' : `<span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>`}${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
       <span class="n">${recCam(x) ? '<svg class="cm" aria-label="영상"><use href="#i-cam"/></svg>' : ''}${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`;
     return REC_DEL ? `<div class="sw"><span class="del" data-del="${esc(x.name)}" data-fl="${esc(x.flight || '')}" aria-label="삭제">${TRASH}</span>${row}</div>` : row;
@@ -1744,6 +1745,7 @@ async function pbStart(name, utc) {
     const fr = await fetch('/api/playback/frames' + q, { cache: 'no-store' });
     if (!fr.ok) { fr.body?.cancel(); throw new Error(); }
     fl = await fr.json();
+    if (APP) { const x = (rec.rows || []).find((y) => y.name === name); if (x && !x.seen) { x.seen = true; recDraw(); } }   // 앱은 열면서 이 PC 에 남겼다
   } catch {
     if (my !== pb.req) return;
     txt('pbTime', '열기 실패');

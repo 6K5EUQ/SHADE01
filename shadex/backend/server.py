@@ -682,6 +682,48 @@ def move_old_recs(old=OLD_RECCACHE, new=DEFAULT_RECCACHE):
     return n
 
 
+# ---------- 본 로그 — 재생 데이터를 이 PC 에 둔다 (2026-11-23) ----------
+# 로그를 한 번 재생하면 그 비행 전체(/api/playback/frames)를 여기에 남긴다. 다음부터는 웹·트래커에 안 묻고 바로 연다.
+# 로그 목록은 여기 있는 것에 seen 을 붙인다 — 콕핏이 그 줄을 파란 글씨로 보인다. 지우지 않는다.
+PB_CACHE = Path(os.environ.get('SHADEX_PBCACHE') or Path.home() / '.local' / 'share' / 'shadex' / 'playback').expanduser()
+
+
+class PbCache:
+    def __init__(self, d=PB_CACHE):
+        self.d = Path(d)
+
+    def _f(self, name):
+        return self.d / (re.sub(r'[^A-Za-z0-9._-]', '_', name)[:200] + '.json')
+
+    def has(self, name):
+        return bool(name) and self._f(name).is_file()
+
+    def get(self, name):
+        """(frames 바이트, info) — 없거나 깨졌으면 None."""
+        try:
+            data = self._f(name).read_bytes()
+            j = json.loads(data)
+        except (OSError, ValueError):
+            return None
+        info = {'state': 'ready', 'name': j.get('name', name), 'dur': j.get('dur'), 't0_utc': j.get('t0_utc'),
+                'hz': j.get('hz'), 'home': j.get('home'), 'cached': True}
+        return data, info
+
+    def put(self, name, data):
+        try:
+            if not isinstance(json.loads(data), dict):
+                return
+            self.d.mkdir(parents=True, exist_ok=True)
+            tmp = self._f(name).with_suffix('.part')
+            tmp.write_bytes(data)
+            tmp.replace(self._f(name))
+        except (OSError, ValueError) as e:
+            print('pbcache: %s 저장 실패 (%s)' % (name, e), file=sys.stderr, flush=True)
+
+    def mark(self, rows):
+        return [dict(x, seen=True) if isinstance(x, dict) and self.has(x.get('name')) else x for x in rows]
+
+
 class RecCache:
     """Pi5 녹화를 이 PC 에 받아 둔다. 이름마다 한 번에 하나만 받고(.part → 이름 바꾸기), 받는 동안은 진행을 알려 준다."""
 
@@ -777,6 +819,7 @@ class Ctx:
         self.lte = lte                 # LteProbe — 링크 막대의 LTE 품질
         self.share_via = None          # 웹 중계(공유)를 켜고 끄는 곳 — rim3 는 Pi5 백엔드
         self.cam = os.environ.get('SHADEX_CAM', DEFAULT_CAM).rstrip('/')   # 캠 실시간 — share_via 가 있으면 그쪽으로 넘긴다
+        self.pbcache = PbCache()
         self.reccache = RecCache(Path(reccache) if reccache else Path(cache).parent / 'camrec')   # main 은 DEFAULT_RECCACHE
         self.logsync_via = None        # 로그 올리기를 넘길 곳 — rim3 에 FC USB 가 없을 때 Pi5 백엔드
         self.logsync_force = False     # True 면 USB 유무와 상관없이 늘 넘긴다
@@ -969,7 +1012,24 @@ def make_handler(ctx, peer=False):
             info = web_log_info(ctx, [x.get('name') for x in d if isinstance(x, dict) and x.get('name')])
             if info:
                 d = [{**info.get(x.get('name'), {}), **x} for x in d if isinstance(x, dict)]
-            self._send(200, normalize_logs(d))
+            self._send(200, ctx.pbcache.mark(normalize_logs(d)))
+
+        def _playback(self, u):
+            """재생 열기·상태·프레임 — 이 PC 에 남긴 것이 있으면 그것으로, 없으면 원래 길(원격: 웹, 마스터: 트래커)로 받고 프레임을 남긴다."""
+            p = u.path
+            name = (urllib.parse.parse_qs(u.query).get('name') or [''])[0]
+            hit = ctx.pbcache.get(name) if name else None
+            if hit:
+                return self._send(200, hit[0], 'application/json; charset=utf-8') if p == '/api/playback/frames' else self._send(200, hit[1])
+            if ctx.role == 'remote':
+                r = self._upstream(ctx.web, self.path, extra={'User-Agent': 'Mozilla/5.0 (SHADEX)'}, timeout=120)
+            else:
+                r = self._tracker(self.path)
+            if r is None:
+                return self._send(503, {'error': 'tracker unavailable'})
+            if r[0] == 200 and name and p == '/api/playback/frames':
+                ctx.pbcache.put(name, r[1])
+            return self._send(r[0], r[1], r[2])
 
         # --- 정적 ---
         def _static(self, path):
@@ -1183,7 +1243,7 @@ def make_handler(ctx, peer=False):
                     code, data, ct = self._upstream(ctx.web, pathq, extra={'User-Agent': 'Mozilla/5.0 (SHADEX)'}, timeout=120)
                     if p == '/api/logs' and code == 200:
                         d = json.loads(data)
-                        return self._send(200, normalize_logs(d if isinstance(d, list) else d.get('logs', [])))
+                        return self._send(200, ctx.pbcache.mark(normalize_logs(d if isinstance(d, list) else d.get('logs', []))))
                     return self._send(code, data, ct)
                 if p == '/api/preflight/stream':
                     return self._remote_stream(pathq, body)
@@ -1285,6 +1345,11 @@ def make_handler(ctx, peer=False):
                     from pad import Pad
                     ctx.pad = Pad()
                 return self._send(200, ctx.pad.state())
+            if p in ('/api/playback/open', '/api/playback/info', '/api/playback/frames'):
+                try:
+                    return self._playback(u)
+                except Exception as e:
+                    return self._send(502, {'error': str(e)})
             if ctx.role == 'remote' and p.startswith('/api/'):
                 return self._remote(u)
             if p == '/api/role':

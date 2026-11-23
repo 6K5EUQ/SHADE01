@@ -215,7 +215,7 @@ body.launch #logoPlay { animation: lpIn .5s ease-out .15s both, lpOut .5s ease-i
 .pbmsg { color: var(--dim); font-size: 13px; padding: 8px 0; }
 .pbl button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 10px; align-items: center; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 2px; font-size: 13px; cursor: pointer; text-align: left; }
 .pbl button:hover, .pbl button.on { background: #fff; }
-.pbl button.on .w { color: var(--acc); }
+.pbl button.on .w, .pbl button.seen .w { color: var(--acc); }   /* seen — 한 번 본(이 PC 에 남은) 로그 */
 .pbl .w { grid-column: 1 / -1; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 좌측 패널 폭에 맞춰 두 줄 — 이름 / 배지·시간·고도 */
 .pbl .b { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--card); color: var(--dim); white-space: nowrap; }
 .pbl .b.flight { background: #e3eafc; color: var(--acc); }
