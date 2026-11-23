@@ -1570,10 +1570,25 @@ const fmtWhen = (kst) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.
 const PB_BADGE = { flight: '비행', hover: '호버', ground: '지상', abort: '즉시 해제', noarm: '시동 없음', unknown: '판정 불가' };
 const PB_AUTO = { misn: '미션', rtl: 'RTL', fw: '순항' };
 
-const rec = { rows: null, at: 0, err: false, f: null };
-const REC_F = [['flight', '비행'], ['hover', '호버'], ['misn', '미션'], ['rtl', 'RTL'], ['fw', '순항']];   // 누르면 그 종류만 — 안 누르면 호버는 뺀다
+const rec = { rows: null, at: 0, err: false, f: null, cams: null };
+const REC_F = [['fw', '순항'], ['misn', '미션'], ['rtl', 'RTL']];   // 누르면 그 종류만, 다시 누르면 풀린다. 호버는 목록에 안 낸다
+// 기내 녹화가 있는 비행 — Pi5 녹화 목록(앱만)의 [t0, t1] 이 로그 [시작, 시작+길이] 와 겹치면. utc 는 한국시간이다
+const recCam = (x) => {
+  const s = Date.parse((x.utc || '') + '+09:00') / 1000;
+  return !!rec.cams && Number.isFinite(s) && rec.cams.some((r) => r.t0 <= s + (x.duration || 0) && r.t1 >= s);
+};
+async function recCams() {
+  if (!APP) return;
+  try {
+    const r = await fetch('/api/cam/recs', { cache: 'no-store' });
+    if (!r.ok) { r.body?.cancel(); return; }
+    const j = await r.json();
+    if (Array.isArray(j)) { rec.cams = j; recDraw(); }
+  } catch { /* 녹화 목록 없음 — 아이콘만 안 뜬다 */ }
+}
 async function recLoad(force) {
   if (!force && rec.rows && Date.now() - rec.at < 60000) { recDraw(); return; }
+  recCams();
   try {
     const r = await fetch('/api/logs' + (force ? '?refresh=1' : ''), { cache: 'no-store' });
     if (!r.ok) { r.body?.cancel(); throw new Error(); }   // 안 읽은 본문은 /dev/shm 을 붙잡는다 (preload.js)
@@ -1588,14 +1603,14 @@ async function recLoad(force) {
 }
 function recDraw() {
   if (!rec.rows) { txt('recMsg', rec.err ? '목록 오류' : ''); return; }
-  const rows = rec.f ? rec.rows.filter((x) => x.badge === rec.f || (x.auto || []).includes(rec.f)) : rec.rows.filter((x) => x.badge !== 'hover');
+  const rows = rec.rows.filter((x) => x.badge !== 'hover' && (!rec.f || (x.auto || []).includes(rec.f)));
   html('recF', REC_F.map(([k, n]) => `<button data-f="${k}"${rec.f === k ? ' class="on"' : ''}>${n}</button>`).join(''));
   txt('recMsg', rec.err ? '목록 오류' : rows.length ? '' : '로그 없음');
   $('recMsg').hidden = !$('recMsg').textContent;
   html('recList', rows.map((x) => {
     const row = `<button data-log="${esc(x.name)}" data-utc="${esc(x.utc || '')}"${x.name === pb.name && !$('pbBar').hidden ? ' class="on"' : ''}>
-      <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t"><span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
-      <span class="n">${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`;
+      <span class="w">${esc(x.title || fmtWhen(x.utc) || x.name)}</span><span class="t">${x.badge === 'flight' ? '' : `<span class="b ${esc(x.badge || '')}">${PB_BADGE[x.badge] || '—'}</span>`}${(x.auto || []).map((a) => `<span class="b ${esc(a)}">${esc(PB_AUTO[a] || a)}</span>`).join('')}</span>
+      <span class="n">${recCam(x) ? '<svg class="cm" aria-label="영상"><use href="#i-cam"/></svg>' : ''}${esc(mins(x.duration))}</span><span class="n">${x.alt_max != null ? x.alt_max.toFixed(0) + ' m' : '—'}</span></button>`;
     return REC_DEL ? `<div class="sw"><span class="del" data-del="${esc(x.name)}" data-fl="${esc(x.flight || '')}" aria-label="삭제">${TRASH}</span>${row}</div>` : row;
   }).join(''));
 }
