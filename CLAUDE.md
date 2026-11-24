@@ -61,6 +61,7 @@ rim3 링크 서비스·트래커는 셋을 다 받고 **USB → LTE → ELRS** �
 | [`docs/firmware/`](docs/firmware/BUILD.md) | **펌웨어 빌드·플래시** — `.px4` 는 git 에 없다, 절차가 정본 |
 | [`skills/shade01-test/`](skills/shade01-test/SKILL.md) | **비행 전 점검** — `./shade01 test` (읽기 전용, 3~6초) |
 | [`tools/preflight/`](tools/preflight/README.md) | 점검의 **정본**(임계값·판정). 콕핏 점검 탭은 SHADEX 앱에만 있다 |
+| [`tools/simcheck/`](tools/simcheck/README.md) | **미션 사전 검토**(`mission.mjs`)·연습 탭 시뮬을 실비행 로그로 맞춰 보는 도구 |
 | [`missions/`](missions/README.md) | **미션 `.plan` 정본** — 번호로 관리. 올리는 법·금지 명령 |
 | [`config/SETTINGS.md`](config/SETTINGS.md) | 9/2 스냅샷의 출력 배치·RC 매핑 구조 — 값 인용 금지 |
 | [`gcs/ACCESS.md`](gcs/ACCESS.md) | PC 별 Tailscale 주소·계정·제약 |
