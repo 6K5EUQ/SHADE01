@@ -122,6 +122,19 @@ const slot = (ch) => {   // rc_update.cpp — 6 칸
   return Math.min(n, Math.floor(((((v - lo) * n) + h) / (hi - lo)) + h) + 1);
 };
 
+// 연습 탭 미션 재생 — 스틱 가운데, 스로틀 아래, 모드 스위치 = MISSION 칸, 천이·킬 꺼짐. MISSION 칸이 없으면 null
+export function missionCh(armUp) {
+  const i = P.FLTMODES.indexOf(3);
+  if (i < 0) return null;
+  const c = Array(16).fill(1500);
+  c[P.THR - 1] = P.RC[P.THR][0];
+  c[P.ARM - 1] = armUp ? 2011 : 988;
+  c[P.FLTMODE - 1] = Math.round(1500 + (i / 5 * 2 - 1) * 500);   // rc_update.cpp 6칸의 가운데
+  c[P.TRANS - 1] = 988;
+  if (P.KILL) c[P.KILL - 1] = 988;
+  return c;
+}
+
 // 로그 재생 검증용 (tools/simcheck) — 가상 기체를 기록된 한 순간의 상태에 놓고 제어기 기억을 그 상태에서 새로 시작한다
 export function syncTo(sim, x) {
   const s = sim.s;

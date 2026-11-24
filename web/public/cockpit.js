@@ -2031,7 +2031,7 @@ $('pilotBtn').addEventListener('click', () => pilotSet(!PILOT.on));
 
 // ── 연습 — 조종기(USB 조이스틱) 입력으로 가상 기체를 50 Hz 로 돌린다. FC 에는 아무것도 보내지 않는다.
 // 조종 입력은 USB 조이스틱(조종기를 이 PC 에 유선으로)만 쓴다 — FC·링크와 무관. 없으면 조종기 끊김(가상 RTL).
-const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, pad: null, gen: 0 };
+const SIM = { on: false, sim: null, timer: 0, last: 0, n: 0, pad: null, gen: 0, mod: null, home0: null, mis: null };   // mis 미션 재생 { rate, armed }
 // 앱 백엔드가 /dev/input/js* 를 읽는다 (shadex/backend/pad.py) — 켜자마자 스위치 위치까지 안다. 0.5초 넘게 못 받으면 끊김
 // 연습 중에도 실기 시동만은 본다(트래커 읽기, 1초) — 시동이 걸리면 연습을 끝내고 실기 화면으로 돌아간다
 async function simRealLoop(g) {
@@ -2066,24 +2066,45 @@ async function simStart() {
   misApi('/api/sim/params').then((r) => { if (SIM.on && r.status === 200) mod.applyParams(r.j.params); }).catch(() => {});   // FC 파라미터 스냅샷 — 못 받으면 sim.js 기본값
   if (pb.on) pbStop();
   clearTimeout(pollTimer);
+  SIM.mod = mod; SIM.home0 = SIM.home0 || { ...mod.SIM_HOME };
   SIM.sim = mod.createSim(); SIM.last = performance.now(); SIM.n = 0; SIM.pad = null;
-  $('pilotBtn').hidden = false;
+  $('pilotBtn').hidden = false; $('simMisBtn').hidden = false;
   simPadLoop(++SIM.gen); simRealLoop(SIM.gen);
   track = []; trkHave = 0; gTrkReset = true;
-  const h = SIM.sim.home;
   SIM.timer = setInterval(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - SIM.last) / 1000); SIM.last = now;
-    const items = (MIS.items || []).map((it) => ({ ...it, alt: it.alt ?? MIS.defAlt }));
-    SIM.sim.step(dt, simInput(), items);
+    const items = (MIS.items || []).map((it) => ({ ...it, alt: it.alt ?? MIS.defAlt })), h = SIM.sim.home;
+    if (SIM.mis) {   // 미션 재생 — 배속만큼 0.02 s 씩 나눠 돌리고, 착륙해 시동이 꺼지면 멈춘다
+      for (let left = dt * SIM.mis.rate; left > 1e-6 && !(SIM.mis.armed && !SIM.sim.s.armed); left -= 0.02) {
+        SIM.sim.step(Math.min(0.02, left), SIM.mod.missionCh(true), items);
+        if (SIM.sim.s.armed) SIM.mis.armed = true;
+      }
+    } else SIM.sim.step(dt, simInput(), items);
     S = { live: true, sim: true, home: [h.lat, h.lon], mission: [], messages: SIM.sim.s.msgs, d: SIM.sim.state() };
     track = SIM.sim.s.track;
     liveArmed = false;
     if (++SIM.n % 5 === 0) { try { render(); } catch (e) { if (!renderErr) { renderErr = true; console.error(e); } } }
   }, 20);
 }
+// 미션 재생 (연습 탭 M) — 미션 탭의 미션을 그 이륙 지점에서 조종기 없이 날린다. 다시 누르면 평소 연습으로
+function simMisSet(on) {
+  if (!SIM.on || !SIM.mod) return;
+  const items = (MIS.items || []).filter(misPos), t = items.find((it) => it.cmd === 22 || it.cmd === 84) || items[0];
+  if (on && (!t || !SIM.mod.missionCh(true))) return;
+  Object.assign(SIM.mod.SIM_HOME, on ? { lat: t.lat, lon: t.lon, amsl: demAt(t.lat, t.lon) ?? 0 } : SIM.home0);
+  SIM.sim = SIM.mod.createSim(); SIM.last = performance.now();
+  SIM.mis = on ? { rate: SIM.mis?.rate || 1, armed: false } : null;
+  if (on) for (let i = 0; i < 50; i++) SIM.sim.step(0.02, SIM.mod.missionCh(false), []);   // 시동 스위치가 내려간 상태에서 시작해야 올림을 시동으로 본다
+  track = []; trkHave = 0; gTrkReset = true;
+  $('simMisBtn').classList.toggle('on', on);
+  $('simMisRate').hidden = !on; $('simMisRate').textContent = (SIM.mis?.rate || 1) + '×';
+}
+$('simMisBtn').addEventListener('click', () => simMisSet(!SIM.mis));
+$('simMisRate').addEventListener('click', () => { if (!SIM.mis) return; SIM.mis.rate = RATES[(RATES.indexOf(SIM.mis.rate) + 1) % RATES.length]; $('simMisRate').textContent = SIM.mis.rate + '×'; });
 function simStop() {
+  if (SIM.mis) simMisSet(false);
   clearInterval(SIM.timer); SIM.on = false; SIM.sim = null; SIM.gen++;
-  pilotSet(false); $('pilotBtn').hidden = true;
+  pilotSet(false); $('pilotBtn').hidden = true; $('simMisBtn').hidden = true;
   S = { live: false, d: {} }; track = []; trkHave = 0; gTrkReset = true;
   render(); pollLive(true);
 }
