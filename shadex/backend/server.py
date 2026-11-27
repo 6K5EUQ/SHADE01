@@ -688,6 +688,25 @@ def move_old_recs(old=OLD_RECCACHE, new=DEFAULT_RECCACHE):
 PB_CACHE = Path(os.environ.get('SHADEX_PBCACHE') or Path.home() / '.local' / 'share' / 'shadex' / 'playback').expanduser()
 
 
+# ---------- 전파 (ESM 방탐) — 같은 Pi5 의 ESM 에서 방탐 결과를 받아, 지도에 필요한 것만 (2026-11-27 목업) ----------
+# 앱이 전파 버튼을 켰을 때만 불린다 (기본 꺼짐). ESM 응답의 항적·기록 수는 버리고 추정 범위(중심·95 % 타원)만.
+ESM_URL = os.environ.get('SHADEX_ESM', 'http://127.0.0.1:8765')
+
+
+def esm_df():
+    try:
+        with urllib.request.urlopen(ESM_URL + '/api/df', timeout=2) as r:
+            d = json.load(r)
+    except Exception:
+        return 503, {'error': 'ESM unavailable'}
+    out = []
+    for row in d.get('rows') or []:
+        for f in (row.get('fixes') or []) if row.get('on') else []:   # 한 행(채널)에 송신기마다 fix 하나씩
+            out.append({'name': row.get('name'), 'f': row.get('f'), 'lat': f['lat'], 'lon': f['lon'],
+                        'a95': f['a95'], 'b95': f['b95'], 'ang': f['ang']})
+    return 200, {'fixes': out}
+
+
 class PbCache:
     def __init__(self, d=PB_CACHE):
         self.d = Path(d)
@@ -1378,6 +1397,10 @@ def make_handler(ctx, peer=False):
                 if ctx.share_via:              # rim3: Pi5 에서 받아 이 PC 에 둔다
                     return self._camrec(ctx.share_via, name)
                 return self._camfile(ctx.cam + '/rec/' + name)   # Pi5: 캠 서비스 것을 그대로
+            if p == '/api/esm/df':           # 전파 버튼 — 켠 앱이 3초마다 묻는다. rim3: Pi5 로, Pi5: ESM(같은 Pi) 의 방탐 결과를 줄여서
+                if ctx.share_via:
+                    return self._via(ctx.share_via, '/api/esm/df')
+                return self._send(*esm_df())
             if p == '/api/wifi':
                 if ctx.share_via:
                     return self._via(ctx.share_via, '/api/wifi')

@@ -1242,6 +1242,7 @@ function measInit() {
   const dot = (ll) => L.circleMarker(ll, { radius: 5, color: '#fff', weight: 2, fillColor: '#171a20', fillOpacity: 1, interactive: false }).addTo(g);
   lmap.on('contextmenu', (e) => {
     if (misOnMap()) return;
+    if (e.originalEvent && e.originalEvent.ctrlKey) { ZONE.pts.push([e.latlng.lat, e.latlng.lng]); zoneDraw(); return; }   // 감시 구역 점 추가
     if (!a || g.getLayers().length > 1) { clear(); a = e.latlng; dot(a); return; }
     const b = e.latlng, m = lmap.distance(a, b);
     L.polyline([a, b], { color: '#fff', weight: 2, dashArray: '6 6', interactive: false }).addTo(g);
@@ -1249,7 +1250,7 @@ function measInit() {
     L.marker(b, { interactive: false, icon: L.divIcon({ className: 'meas', html: `<i>${Math.round(m)} m</i>`, iconSize: [0, 0] }) }).addTo(g);
   });
   lmap.on('click', clear);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') clear(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') { clear(); if (ZONE.pts.length) { ZONE.pts = []; zoneDraw(); } } });
 }
 // 경로를 고도로 칠한다 — 꼬리선과 같은 색표로, 이 경로 안의 최저(파랑) ~ 최고(빨강).
 // 같은 색 칸이 이어지는 구간을 한 선으로 묶는다. 다시 칠하기는 초당 한 번(되감기는 바로)
@@ -1286,10 +1287,94 @@ function drawTrack() {
     }
   }
 }
+// ---- 전파 (ESM 방탐) — 전파 버튼을 켜면 SHADEX 가 기체 Pi5 의 ESM 에 방탐 결과를 요청해, 지도 위 지상에 추정 범위(노란 타원)를 그린다.
+// 기본 꺼짐(앱을 켤 때마다). 실시간: 3초마다 /api/esm/df (늦거나 실패해도 화면은 기다리지 않는다). 재생: 로그에 함께 남은 것(frames.esm.df)을 그 시각대로
+const ESM = { on: false, live: [], t: null, key: '', layer: null, lbl: null };
+const esmName = (n) => /^LTE UL/.test(n || '') ? '휴대폰' : (n || '미상 신호');
+// 감시 구역 (지오펜스) — 지도에서 Ctrl+우클릭한 점들을 이은 다각형. 있으면 그 안의 결과만. Esc 로 지운다
+const ZONE = { pts: [], layer: null };
+function inZone(f) {
+  const P = ZONE.pts; if (P.length < 3) return true;
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [yi, xi] = P[i], [yj, xj] = P[j];
+    if ((yi > f.lat) !== (yj > f.lat) && f.lon < (xj - xi) * (f.lat - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function esmFixes() { return esmAll().filter(inZone); }
+function esmAll() {
+  if (!ESM.on) return [];
+  if (!pb.on) return ESM.live;
+  const a = pb.fl && pb.fl.esm && pb.fl.esm.df;
+  if (!a || !a.length) return [];
+  let lo = 0, hi = a.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (a[m][0] <= pb.t) { k = m; lo = m + 1; } else hi = m - 1; }
+  return k < 0 ? [] : a[k][1];
+}
+function esmRing(f) {   // 95 % 타원 — 긴 반경 a95 가 동쪽에서 반시계 ang 도 (ESM 과 같은 약속)
+  const r = f.ang * Math.PI / 180, ca = Math.cos(r), sa = Math.sin(r), k = 111320, kl = k * Math.cos(f.lat * Math.PI / 180), out = [];
+  for (let i = 0; i < 48; i++) {
+    const t = i / 48 * 2 * Math.PI, x = f.a95 * Math.cos(t), y = f.b95 * Math.sin(t);
+    out.push([f.lat + (x * sa + y * ca) / k, f.lon + (x * ca - y * sa) / kl]);
+  }
+  return out;
+}
+function esmDraw() {
+  if (!lmap) return;
+  const fx = esmFixes(), key = ZONE.pts.length + '|' + fx.map((f) => `${f.lat},${f.lon},${f.a95},${f.b95},${f.ang}`).join(';');
+  if (key === ESM.key) return;
+  ESM.key = key;
+  const L = window.L;
+  if (!ESM.layer) { ESM.layer = L.layerGroup().addTo(lmap); ESM.lbl = L.layerGroup().addTo(lmap); }
+  ESM.layer.clearLayers(); ESM.lbl.clearLayers();
+  for (const f of fx) {
+    L.polygon(esmRing(f), { color: '#ffd600', weight: 2, fillColor: '#ffd600', fillOpacity: 0.22, interactive: false }).addTo(ESM.layer);
+    L.circleMarker([f.lat, f.lon], { radius: 4, color: '#171a20', weight: 1.5, fillColor: '#ffd600', fillOpacity: 1, interactive: false }).addTo(ESM.layer);
+  }
+  // 이름표는 30 m 안에 모인 것끼리 하나 (한 건물 안의 휴대폰들은 한 덩어리로 보이는 게 맞다) — "휴대폰 3"
+  const used = new Set();
+  fx.forEach((f, i) => {
+    if (used.has(i)) return;
+    const grp = fx.map((g, k) => [g, k]).filter(([g, k]) => !used.has(k) && esmName(g.name) === esmName(f.name) && lmap.distance([f.lat, f.lon], [g.lat, g.lon]) < 30);
+    grp.forEach(([, k]) => used.add(k));
+    const la = grp.reduce((a, [g]) => a + g.lat, 0) / grp.length, lo = grp.reduce((a, [g]) => a + g.lon, 0) / grp.length;
+    L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'esmT', html: `<i>${esmName(f.name)}${grp.length > 1 ? ' ' + grp.length : ''}</i>`, iconSize: [0, 0] }) }).addTo(ESM.lbl);
+  });
+}
+function zoneDraw() {
+  const L = window.L;
+  if (!ZONE.layer) ZONE.layer = L.layerGroup().addTo(lmap);
+  ZONE.layer.clearLayers();
+  const P = ZONE.pts;
+  if (P.length >= 3) L.polygon(P, { color: '#fff', weight: 2, dashArray: '6 6', fillColor: '#fff', fillOpacity: 0.08, interactive: false }).addTo(ZONE.layer);
+  else if (P.length === 2) L.polyline(P, { color: '#fff', weight: 2, dashArray: '6 6', interactive: false }).addTo(ZONE.layer);
+  for (const p of P) L.circleMarker(p, { radius: 5, color: '#fff', weight: 2, fillColor: '#171a20', fillOpacity: 1, interactive: false }).addTo(ZONE.layer);
+  ESM.key = '-'; esmDraw();
+}
+async function esmPoll() {
+  clearTimeout(ESM.t);
+  if (!ESM.on) return;
+  if (!pb.on) {
+    try {
+      const r = await fetch('/api/esm/df', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+      const j = r.ok ? await r.json() : null;
+      ESM.live = (j && j.fixes) || [];
+      $('esmSt')?.classList.toggle('warn', !r.ok);
+    } catch { $('esmSt')?.classList.add('warn'); }
+  }
+  if (ESM.on) ESM.t = setTimeout(esmPoll, 3000);
+}
+function esmSet(on) {
+  ESM.on = on; ESM.live = []; ESM.key = '-';
+  const b = $('esmSt'); if (b) { b.classList.toggle('on', on); b.classList.remove('warn'); }
+  esmDraw(); esmPoll();
+}
 function renderMap() {
   if (!lmap) return;
   const d = D();
   drawTrack();
+  esmDraw();
   const dd = D(), pts = [];
   if (pred.show && dd.lat != null) {
     let la = dd.lat, lo = dd.lon, chi = pred.chi;
@@ -2880,7 +2965,7 @@ function appInit() {
 #pitot .g { display: flex; gap: 8px; margin-top: 10px; } #pitot .g .sub { color: var(--dim); }
 #pitot .kv { display: flex; justify-content: space-between; padding: 4px 0; } #pitot .kv b { font-weight: 700; font-variant-numeric: tabular-nums; }
 #pitot .pb { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; } #pitot .pb i { display: block; height: 100%; background: var(--acc); }
-#shareSt, #camSt { cursor: pointer; }
+#shareSt, #camSt, #esmSt { cursor: pointer; }
 ${CAM_CSS}
 #askM { position: fixed; inset: 0; z-index: 40; background: rgba(23,26,32,.35); display: grid; place-items: center; }
 #askM[hidden] { display: none; }
@@ -2891,6 +2976,8 @@ ${CAM_CSS}
 #askM .r button { border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; cursor: pointer; background: var(--card); }
 #askM .r button.p { background: #fff; color: var(--ink2); border: 1px solid var(--line); }
 #shareSt:not(.on) svg.i { opacity: .35; } #shareSt.on { color: var(--acc); }
+#esmSt:not(.on) svg.i { opacity: .35; } #esmSt.on { color: var(--acc); }
+.esmT i { display: inline-block; transform: translate(10px, -50%); white-space: nowrap; font-style: normal; font-size: 12px; font-weight: 700; color: #171a20; background: #ffd600; border-radius: 6px; padding: 2px 7px; box-shadow: 0 1px 3px #0003; }
 #lost { position: fixed; left: 15vw; top: 15vh; width: 70vw; height: 70vh; z-index: 30; display: grid; place-items: center; pointer-events: none;
  }
 #lost[hidden] { display: none; }
@@ -2954,7 +3041,8 @@ ${CAM_CSS}
   $('linkSt').insertAdjacentHTML('beforebegin',
     '<span class="st" id="pushSt" hidden>푸시 대기 <span class="num" id="pushN"></span></span>' +
     '<span class="st" id="camSt" title="캠"><svg class="i"><use href="#i-cam"/></svg></span>' +
-    '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>');
+    '<span class="st" id="shareSt" title="공유"><svg class="i"><use href="#i-share"/></svg></span>' +
+    '<span class="st" id="esmSt" title="전파"><svg class="i"><use href="#i-rf"/></svg></span>');
   document.body.insertAdjacentHTML('beforeend', '<div id="lost" hidden><div><b id="lostT">LINK LOST</b><button id="rtlBtn">RTL</button></div></div>');
   $('linkSt').insertAdjacentHTML('beforeend',
     '<div id="linkMenu" hidden><a data-m="auto">자동<span></span></a><a data-m="USB">USB<span></span></a><a data-m="LTE">LTE<span></span></a><a data-m="ELRS">ELRS<span></span></a></div>');
@@ -2969,6 +3057,7 @@ ${CAM_CSS}
     appRender();
   });
   addEventListener('click', (e) => { if (!e.target.closest('#linkSt')) $('linkMenu').hidden = true; });
+  $('esmSt').addEventListener('click', () => esmSet(!ESM.on));
   $('shareSt').addEventListener('click', async () => {
     const r = await misApi('/api/share', { on: !APP_ST.share });
     if (r.status === 200 && typeof r.j.on === 'boolean') APP_ST.share = r.j.on; else btnFail('shareSt');
