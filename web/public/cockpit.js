@@ -1290,7 +1290,7 @@ function drawTrack() {
 // ---- 전파 (ESM 방탐) — 전파 버튼을 켜면 SHADEX 가 기체 Pi5 의 ESM 에 방탐 결과를 요청해, 지도 위 지상에 추정 범위(노란 타원)를 그린다.
 // 기본 꺼짐(앱을 켤 때마다). 실시간: 3초마다 /api/esm/df (늦거나 실패해도 화면은 기다리지 않는다). 재생: 로그에 함께 남은 것(frames.esm.df)을 그 시각대로
 const ESM = { on: false, live: [], t: null, key: '', layer: null, lbl: null };
-const esmName = (n) => /^LTE UL/.test(n || '') ? '휴대폰' : (n || '미상 신호');
+const esmName = (n) => /^LTE/.test(n || '') ? 'LTE' : (n || '미상 신호');
 // 감시 구역 (지오펜스) — 지도에서 Ctrl+우클릭한 점들을 이은 다각형. 있으면 그 안의 결과만. Esc 로 지운다
 const ZONE = { pts: [], layer: null };
 function inZone(f) {
@@ -1332,14 +1332,14 @@ function esmDraw() {
     L.polygon(esmRing(f), { color: '#ffd600', weight: 2, fillColor: '#ffd600', fillOpacity: 0.22, interactive: false }).addTo(ESM.layer);
     L.circleMarker([f.lat, f.lon], { radius: 4, color: '#171a20', weight: 1.5, fillColor: '#ffd600', fillOpacity: 1, interactive: false }).addTo(ESM.layer);
   }
-  // 이름표는 30 m 안에 모인 것끼리 하나 (한 건물 안의 휴대폰들은 한 덩어리로 보이는 게 맞다) — "휴대폰 3"
+  // 이름표는 30 m 안에 모인 것끼리 하나 (한 건물 안의 것들은 한 덩어리로 보이는 게 맞다) — 「LTE」 (개수·통신사 없이)
   const used = new Set();
   fx.forEach((f, i) => {
     if (used.has(i)) return;
     const grp = fx.map((g, k) => [g, k]).filter(([g, k]) => !used.has(k) && esmName(g.name) === esmName(f.name) && lmap.distance([f.lat, f.lon], [g.lat, g.lon]) < 30);
     grp.forEach(([, k]) => used.add(k));
     const la = grp.reduce((a, [g]) => a + g.lat, 0) / grp.length, lo = grp.reduce((a, [g]) => a + g.lon, 0) / grp.length;
-    L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'esmT', html: `<i>${esmName(f.name)}${grp.length > 1 ? ' ' + grp.length : ''}</i>`, iconSize: [0, 0] }) }).addTo(ESM.lbl);
+    L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'esmT', html: `<i>${esmName(f.name)}</i>`, iconSize: [0, 0] }) }).addTo(ESM.lbl);
   });
 }
 function zoneDraw() {
