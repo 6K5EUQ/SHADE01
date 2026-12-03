@@ -407,18 +407,13 @@ class LteProbe:
 UPS_LOG = os.environ.get('SHADEX_UPS_LOG', '/var/log/shade-ups')
 
 
-# Pi5 UPS 잔량은 전압으로 계산한다 (2026-11-18). UPS 칩(MAX17040 계열) 추정은 만충 4.21 V 를 92~95% 로 읽어
-# 늘 덜 찬 것처럼 보였다(리눅스 드라이버도 95 를 「가득」으로 본다). 0% 는 3.50 V — 11/17 에 이 전압에서 저전압이 나며
-# LTE 동글이 빠졌다(그때 칩은 1.6%). 부하에 따라 전압이 출렁이므로 마지막 30초 평균을 쓴다.
-UPS_V_FULL, UPS_V_EMPTY, UPS_AVG_N = 4.20, 3.50, 30
-
-
-def ups_pct(volt):
-    return max(0, min(100, round((volt - UPS_V_EMPTY) / (UPS_V_FULL - UPS_V_EMPTY) * 100)))
+# Pi5 UPS 잔량은 ups-log CSV 의 칩(MAX17040) 잔량 pct 를 쓴다 (2026-11-30). 11-18~11-30 은 전압으로 계산했지만
+# 충전 중엔 충전기가 셀을 4.20 V 에 붙잡아 늘 100% 로 보였다 — 그 동안 칩은 23→87% 로 고르게 올랐다. 마지막 30초 평균.
+UPS_AVG_N = 30
 
 
 def pi_battery(d=UPS_LOG, fresh=10.0):
-    """Pi5 UPS {'pct', 'chg', 'volt'} — pi/ups-log.py 가 1초마다 쓰는 오늘 CSV 의 마지막 30줄 전압 평균. 없거나 낡으면 None."""
+    """Pi5 UPS {'pct', 'chg', 'volt'} — pi/ups-log.py 가 1초마다 쓰는 오늘 CSV 의 마지막 30줄 잔량·전압 평균. 없거나 낡으면 None."""
     try:
         f = max(Path(d).glob('*.csv'), key=lambda x: x.stat().st_mtime)
         if time.time() - f.stat().st_mtime > fresh:
@@ -427,9 +422,10 @@ def pi_battery(d=UPS_LOG, fresh=10.0):
             fh.seek(max(0, f.stat().st_size - 120 * UPS_AVG_N))
             lines = fh.read().decode(errors='replace').strip().splitlines()[1:]
         rows = [ln.split(',') for ln in lines[-UPS_AVG_N:]]
-        volts = [float(r[1]) for r in rows if len(r) > 4 and r[1]]
-        v = sum(volts) / len(volts)
-        return {'pct': ups_pct(v), 'chg': rows[-1][4] == 'chg', 'volt': round(v, 2)}
+        rows = [r for r in rows if len(r) > 4 and r[1] and r[2]]
+        v = sum(float(r[1]) for r in rows) / len(rows)
+        p = sum(float(r[2]) for r in rows) / len(rows)
+        return {'pct': max(0, min(100, round(p))), 'chg': rows[-1][4] == 'chg', 'volt': round(v, 2)}
     except Exception:
         return None
 
