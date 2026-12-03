@@ -12,6 +12,7 @@
   lab_ms    랩서버까지 ping 왕복 ms (Tailscale)
   rim3_path · lab_path  Tailscale 경로: direct / relay:<이름> / idle — PATH_S 마다
   tx_bps · rx_bps  LTE 인터페이스(기본 경로) 초당 바이트
+  sinr · rsrq  LTE SINR dB · RSRQ dB — 숨은 명령 GOFORM_GET_CRRRSP_INFO (2026-11-28 추가, 비행 중 멈춤이 간섭인지 보려고). 맨 뒤 두 열
 
 FC 로는 아무것도 안 보낸다. root 가 필요 없다 (pi/net-log.service — user 서비스).
 """
@@ -39,7 +40,7 @@ PATH_S = 10.0
 TARGETS = {'rim3': os.environ.get('NET_RIM3', '100.117.47.105'),
            'lab': os.environ.get('NET_LAB', '100.86.239.31')}
 COLS = ['time', 'armed', 'rsrp', 'rssi', 'bars', 'net', 'cell', 'ppp', 'rim3_ms', 'lab_ms',
-        'rim3_path', 'lab_path', 'tx_bps', 'rx_bps']
+        'rim3_path', 'lab_path', 'tx_bps', 'rx_bps', 'sinr', 'rsrq']
 
 _RTT = re.compile(r'time=([\d.]+) ms')
 
@@ -82,6 +83,8 @@ class Dongle:
     """LTE 동글 신호 — 뒤에서 DONGLE_S 마다 읽어 마지막 값을 둔다. 세션이 풀렸으면 한 번 로그인."""
 
     FIELDS = 'loginfo,lte_rsrp,rssi,signalbar,network_type,cell_id,ppp_status'
+    # SINR·RSRQ 는 이 숨은 명령에서만 나온다 (다른 필드와 묶으면 빈값, 단독·비로그인으로 읽힌다).
+    CRRRSP = 'GOFORM_GET_CRRRSP_INFO'
 
     def __init__(self):
         # opener 는 하나만 만들어 쓴다 — 버린 opener 는 SSL 컨텍스트(~0.5 MB)를 품은 순환참조로 남아
@@ -103,13 +106,25 @@ class Dongle:
                 data=('isTest=false&goformId=LOGIN&password=' + base64.b64encode(DONGLE_PW.encode()).decode()).encode()),
                 timeout=15).read()
 
+    def _crrrsp(self):
+        hdr = {'Referer': DONGLE + '/index.html'}
+        q = DONGLE + '/goform/goform_get_cmd_process?isTest=false&cmd=' + self.CRRRSP
+        with self.op.open(urllib.request.Request(q, headers=hdr), timeout=10) as r:
+            return json.loads(r.read()) or {}
+
     def _run(self):
         while True:
             t0 = time.monotonic()
             try:
                 d = self._read()
+                c = {}
+                try:
+                    c = self._crrrsp()
+                except Exception:
+                    pass
                 self.v = {'rsrp': d.get('lte_rsrp'), 'rssi': d.get('rssi'), 'bars': d.get('signalbar'),
-                          'net': d.get('network_type'), 'cell': d.get('cell_id'), 'ppp': d.get('ppp_status')}
+                          'net': d.get('network_type'), 'cell': d.get('cell_id'), 'ppp': d.get('ppp_status'),
+                          'sinr': c.get('sinr'), 'rsrq': c.get('rsrq')}
             except Exception:
                 self.jar.clear()
                 self.v = {}                          # 못 읽었으면 빈칸 — 낡은 값을 남기지 않는다
@@ -174,8 +189,10 @@ def housekeep(today):
         p = os.path.join(LOG_DIR, n)
         if day < cut:
             os.remove(p)
-        elif n.endswith('.csv') and day != today:
-            with open(p, 'rb') as src, gzip.open(p + '.gz', 'wb') as dst:
+        elif n.endswith('.csv') and day < today:   # 과거 날짜만 (시계가 과거로 틀어진 부팅에 오늘·미래 파일을 건드리지 않게)
+            gz = p + '.gz'
+            # 같은 날 .gz 를 덮어쓰지 않는다 — 이어붙인다(멀티 멤버 gzip, zcat 이 이어 읽는다). 하루 두 번 부팅해도 안 지워진다.
+            with open(p, 'rb') as src, gzip.open(gz, 'ab' if os.path.exists(gz) else 'wb') as dst:
                 shutil.copyfileobj(src, dst)
             os.remove(p)
 
@@ -215,7 +232,7 @@ def main():
         row = [now.strftime('%H:%M:%S'), armed(), d.get('rsrp'), d.get('rssi'), d.get('bars'), d.get('net'),
                d.get('cell'), d.get('ppp'),
                ms['rim3'], ms['lab'],
-               p.get('rim3'), p.get('lab'), tx, rx]
+               p.get('rim3'), p.get('lab'), tx, rx, d.get('sinr'), d.get('rsrq')]
         out.write(','.join('' if v is None else str(v).replace(',', ' ') for v in row) + '\n')
 
 

@@ -1,0 +1,15 @@
+# 기체 Pi5 — LTE 이웃셀 기록 (동글 telnet /bin/at, 2초, ~/shade-net/ncell, 30일). user 서비스 (root 불필요)
+#   cp pi/ncell-log.service ~/.config/systemd/user/ && systemctl --user enable --now ncell-log
+[Unit]
+Description=SHADE01 Pi5 LTE neighbour-cell log (modem AT via dongle telnet; 2 s, 30 days)
+After=network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/shadex.env
+ExecStart=/usr/bin/python3 %h/SHADE01/pi/ncell-log.py
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=default.target
