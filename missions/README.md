@@ -1,75 +1,82 @@
-# 미션 — `.plan` 정본
+# Missions
 
-FC 에 올리는 미션은 전부 여기 둔다. 번호가 곧 이름이다.
+Reference `.plan` files for every mission uploaded to the FC. The number is the name.
 
-| # | 파일 | 내용 | 이착륙 | 상태 |
+## Missions
+
+| # | File | Contents | Takeoff / land | Status |
 |---|---|---|---|---|
-| 01 | [`01-square-5pt.plan`](01-square-5pt.plan) | 5 m 사각 순회 4점, 163.6 m / 약 77초 (6항목) | 22 / 21 | 보존 — 10/17 에 올렸으나 지금 FC 에는 없다 |
-| 02 | [`02-hover-test.plan`](02-hover-test.plan) | 수직 이륙 5 m → 5초 호버 → 착륙 | 22 / 21 | 보존 |
-| 03 | [`03-move-test.plan`](03-move-test.plan) | 이륙 5 m → 30 m 웨이포인트 5점 → 착륙 (7항목) | 22 / 21 | 보존 |
+| 01 | [`01-square-5pt.plan`](01-square-5pt.plan) | 5 m square loop, 4 points, 163.6 m / about 77 s (6 items) | 22 / 21 | Kept. Uploaded 10/17, no longer on the FC |
+| 02 | [`02-hover-test.plan`](02-hover-test.plan) | Vertical takeoff to 5 m, 5 s hover, land | 22 / 21 | Kept |
+| 03 | [`03-move-test.plan`](03-move-test.plan) | Takeoff to 5 m, 5 waypoints at 30 m, land (7 items) | 22 / 21 | Kept |
+| 04 | [`04-test01.plan`](04-test01.plan) | Takeoff to 10 m, 1 waypoint, land (3 items) | 22 / 21 | Uploaded 2026-11-20 14:18 (SHADEX) |
 
-01·03 의 이륙점은 `35.1810871, 128.5538216` 로 같고, 02 는 `35.1811111, 128.5537291` 로 다르다.
+01 and 03 share the takeoff point `35.1810871, 128.5538216`; 02 uses `35.1811111, 128.5537291`; 04 uses
+`35.377964, 128.6123058`.
 
-**FC 에는 지금 이 `.plan` 들이 아닌 이름 없는 3항목 미션이 올라가 있다** (2026-11-10, SHADEX 업로드 — [FC_CHANGELOG](../FC_CHANGELOG.md)).
+The FC currently holds an unnamed 3-item mission, not one of these `.plan` files (last uploaded 2026-11-20 17:14 via
+SHADEX; see [FC_CHANGELOG](../FC_CHANGELOG.md)).
 
-## 🛩 고정익 전환 명령 (2026-11-16 부터 허용)
+## Fixed-wing transition commands
 
-| 명령 | 뜻 |
+Allowed since 2026-11-16.
+
+| Command | Meaning |
 |---|---|
-| `84` VTOL_TAKEOFF | 수직 상승 후 **고정익 전환**까지 한다 — 스위치를 안 거친다 |
-| `85` VTOL_LAND | 역천이 후 수직 착륙 |
-| `3000` DO_VTOL_TRANSITION | 그 자리에서 천이. SHADEX 편집기에는 없다 (CLI 로만) |
+| `84` VTOL_TAKEOFF | Climbs vertically and then transitions to fixed-wing, without the switch |
+| `85` VTOL_LAND | Back-transition, then vertical landing |
+| `3000` DO_VTOL_TRANSITION | Transition in place. Not in the SHADEX editor (CLI only) |
 
-쿼드로만 날 미션은 지금처럼 `22`/`21` 을 쓴다 — 84 를 넣는 순간 미션 시동만으로 천이가 걸린다.
-`NAV_FORCE_VT=1` 은 기체가 **이미 FW 일 때만** 동작한다.
+Missions meant to fly as a quad keep using `22`/`21`: once `84` is in the mission, arming the mission alone triggers a
+transition. `NAV_FORCE_VT=1` only acts when the vehicle is already in FW mode.
 
-## 5초 호버를 어떻게 적었나
+## How the 5 s hover is written
 
-`LOITER_TIME`(19) 의 **param1 이 체류 초**다. 멀티콥터는 그 점에서 **정지**해 기다린다
-(고정익이면 선회한다 — `mission_block.cpp:225` 의 분기가 `VEHICLE_TYPE_FIXED_WING`
-일 때만 선회 경로를 탄다).
+`LOITER_TIME` (19) param1 is the hold time in seconds. A multicopter stops at that point and waits (a fixed-wing
+circles: the branch in `mission_block.cpp:225` takes the loiter path only for `VEHICLE_TYPE_FIXED_WING`).
 
-```
+```text
 0  TAKEOFF     (22)  alt 5.0
-1  LOITER_TIME (19)  alt 5.0   param1 = 5.0  ← 5초
+1  LOITER_TIME (19)  alt 5.0   param1 = 5.0  <- 5 s
 2  LAND        (21)  alt 0.0
 ```
 
-`WAYPOINT`(16) + `time_inside` 로도 같은 효과가 나지만
-(`get_time_inside()` — `~/PX4-Autopilot/src/modules/navigator/mission_block.cpp` — 는
-`ROTARY_WING` 일 때 WAYPOINT 도 체류시킨다) **그 길은 쓰지 않는다** — 천이가 열린 지금(2026-11-16)
-고정익으로 넘어가면 조용히 무시되어 호버가 사라진다. 19 는 어느 기체 형태에서도 체류한다.
+`WAYPOINT` (16) with `time_inside` gives the same effect (`get_time_inside()` in
+`~/PX4-Autopilot/src/modules/navigator/mission_block.cpp` holds at a WAYPOINT for `ROTARY_WING`), but it is not used:
+with transitions enabled (2026-11-16) it is silently ignored once the vehicle is in fixed-wing, and the hover
+disappears. Command 19 holds in every vehicle type.
 
-## 올리는 법
+## Uploading
 
-🔴 **FC 에 쓴다.** 작업 전 [`FC_CHANGELOG.md`](../FC_CHANGELOG.md) 를 읽어라.
+> [!WARNING]
+> This writes to the FC. Read [`FC_CHANGELOG.md`](../FC_CHANGELOG.md) first.
 
-**기본은 SHADEX 앱 미션 탭이다** — 올리고 되읽어 대조한 뒤 `FC_CHANGELOG.md` 기록·커밋·푸시까지 한다
-([`shadex/README.md`](../shadex/README.md)).
+The default path is the mission tab of the SHADEX app: upload, read back and compare, then record in `FC_CHANGELOG.md`,
+commit and push ([`shadex/README.md`](../shadex/README.md)).
 
-CLI 는 보조다:
+The CLI is the fallback:
 
 ```bash
-# rim3 (FC 가 붙은 PC) 에서
-systemctl --user stop shade-bridge          # 포트 독점 해제 — kill 금지
+# on rim3 (the PC with the FC attached)
+systemctl --user stop shade-bridge          # release the port; do not kill
 
 .venv/bin/python tools/fc/mission_push.py backup --backup ~/fc-backup/mission.plan.fcbak-$(date +%Y%m%d-%H%M%S)
 .venv/bin/python tools/fc/mission_push.py verify --new missions/02-hover-test.plan
 .venv/bin/python tools/fc/mission_push.py push   --new missions/02-hover-test.plan
 
-systemctl --user start shade-bridge         # 🔴 반드시 되살린다
+systemctl --user start shade-bridge         # always restart it
 ```
 
-`push` 는 올린 뒤 **전량을 되읽어 항목마다 대조**한다. 미션에는 CRC 가 없어서 그것이
-유일한 확인이다 — `MISSION_ACK` 는 "받았다" 이지 "같다" 가 아니다.
+After uploading, `push` reads the whole mission back and compares every item. Missions have no CRC, so this is the only
+check: `MISSION_ACK` means "received", not "identical".
 
-## 함정
+## Known issues
 
-- ⚠️ **웹 트래커의 「미션 항목 0」은 FC 가 비었다는 뜻이 아니다.** 트래커는 미션을
-  요청하지 않는다. 실제로 무엇이 올라가 있는지는 `mission_push.py backup` 으로 봐라.
-  실측 2026-09-11: 트래커는 0 이라고 했는데 FC 에는 6항목이 들어 있었다.
-- ⚠️ **`plannedHomePosition` 은 QGC 표시용이다.** 실제 홈은 ARM 할 때 FC 가 잡는다.
-  미션 항목의 위경도는 절대좌표이므로, 엉뚱한 자리에서 ARM 하면 그 좌표까지 날아간다.
-- ⚠️ **기수값(p4)은 비워 둬라(`null`).** `mission_push.py`·SHADEX 는 `null` 을 NaN 으로 보내고
-  (2026-10-18 부터, FC 수락 확인), FC 는 `MPC_YAW_MODE=4` 대로 웨이포인트를 향한다. **`0` 을 적으면 북쪽 고정이다.**
-  p1~p3 의 `null` 은 0 으로 보낸다.
+- An empty mission (0 items) in the web tracker does not mean the FC is empty. The tracker does not request the
+  mission. Use `mission_push.py backup` to see what is actually on the FC. Measured 2026-09-11: the tracker showed 0
+  while the FC held 6 items.
+- `plannedHomePosition` is only for QGC display. The real home is set by the FC at arming. Mission item coordinates
+  are absolute, so arming at the wrong place makes the vehicle fly to those coordinates.
+- Leave the yaw value (p4) empty (`null`). `mission_push.py` and SHADEX send `null` as NaN (since 2026-10-18, accepted
+  by the FC), and the FC then faces the waypoint per `MPC_YAW_MODE=4`. Writing `0` locks the heading to north.
+  `null` in p1–p3 is sent as 0.

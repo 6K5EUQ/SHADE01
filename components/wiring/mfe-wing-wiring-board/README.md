@@ -1,127 +1,167 @@
-# MFE-Striver Wing Terminal (FDZ Mini, 35cm) — 날개 배선보드
+# MFE Striver Wing Terminal (FDZ Mini, 35cm)
 
-Makeflyeasy(MFE)의 날개 전원/신호 분배 단자대. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [어댑터/에일러론 서보 캐빈](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)에 장착되어, 날개-동체 9+2 커넥터에서 들어온 전력/신호를 로터(VTOL 모터) 및 에일러론 서보로 분배하는 역할. 좌/우 날개에 각 1개씩, 보유 2개 (PNP 동봉).
+Makeflyeasy (MFE) wing power and signal distribution board. It sits in the
+[adaptor / aileron servo cabin](../../../airframes/striver-mini-vtol/README.md#structure-and-cabins) of the
+[Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md) and distributes the power and signals arriving through
+the wing-to-fuselage 9+2 connector to the VTOL motors (rotors) and the aileron servo. One board per wing; two owned
+(included with PNP).
 
-- 제조사: Makeflyeasy (MFE), 모델 FDZ Mini (35cm)
-- 동봉 와이어: 14AWG 실리콘
-- [구성 리스트](../../../airframes/striver-mini-vtol/README.md#부품-구성-리스트-configuration-list)의 "Wing terminal ×2" 와 같은 부품
+## Specifications
 
-## 실물 사진 판독 (images/01-product-photo.png 기준)
+| Item | Value |
+|---|---|
+| Manufacturer | Makeflyeasy (MFE) |
+| Model | FDZ Mini (35cm) |
+| Supplied wire | 14AWG silicone |
+| Power terminals | `−` / `+` screw terminals (M4, estimated) |
+| Signal header | 8-pin, 4 channels `S1`–`S4`, rows `PWM` / `+5V` / `GND` |
+| Quantity owned | 2 (one per wing) |
 
-사진에는 **동일 설계의 보드 2장이 겹쳐서** 촬영되어 있다(좌/우 날개용 2개 세트 = 구성표의 "Wing terminal ×2"). 별개 기능의 두 유닛이 아니라 같은 물건 2개다 — 앞쪽 보드가 뒤쪽 보드의 단자 일부를 가리고 있어 개수가 달라 보일 뿐이다.
+This is the same part as "Wing terminal ×2" in the airframe
+[configuration list](../../../airframes/striver-mini-vtol/README.md#configuration-list).
 
-### 보드 구성 (확대 판독, 2026-08-14)
+## Board layout
 
-```
-      [−]        (M4 스크류터미널)        [+]        ← 전력 분배
+Read from [images/01-product-photo.png](images/01-product-photo.png), close-up inspection on 2026-08-14.
+
+The photo shows **two boards of the same design stacked on top of each other** (the left and right wing set, i.e. "Wing
+terminal ×2" in the configuration list). They are not two units with different functions. The front board hides some
+terminals of the rear board, which makes the counts look different.
+
+```text
+      [−]        (M4 screw terminals)       [+]        ← power distribution
    ┌───────────────────────────────────────────┐
-   │        S1      S2      S3      S4         │  ← 상단 라벨
+   │        S1      S2      S3      S4         │  ← top labels
  P │        ▯▯      ▯▯      ▯▯      ▯▯         │ P
  W │      ┌────────────────────────────┐       │ W
- M │      │  ○ ○ ○ ○ ○ ○ ○ ○  (핀헤더) │       │ M
+ M │      │  ○ ○ ○ ○ ○ ○ ○ ○  (header) │       │ M
 +5V│      └────────────────────────────┘       │ +5V
 GND│        ▯▯      ▯▯      ▯▯      ▯▯         │ GND
-   │        S1      S2      S3      S4         │  ← 하단 라벨
+   │        S1      S2      S3      S4         │  ← bottom labels
    └───────────────────────────────────────────┘
-   좌측 행라벨                          우측 행라벨 (동일)
+   left row labels                      right row labels (identical)
 ```
 
-| 구역 | 확인 내용 |
+| Area | Finding |
 |---|---|
-| 상단 스크류터미널 | **`−` / `+` 2개소** (M4 추정, 은색 압착 러그 + 십자 나사). 보드 실크에 흰색 `+` 마크 대형 인쇄. 굵은 적/흑 14AWG 실리콘 와이어 결선 — **VTOL 모터 전원 분배** |
-| 신호 핀헤더 | 중앙 8핀 헤더. **`S1 S2 S3 S4` 라벨이 상단·하단 양쪽에 인쇄**됨 (같은 4채널을 위아래에서 접근) |
-| 행 라벨 | **`PWM` / `+5V` / `GND`** 3행 — 보드 **좌측·우측 양쪽에 동일하게 인쇄**되어 있어 3핀 서보 커넥터 방향을 좌우 어느 쪽에서도 판독 가능 |
-| 좌측 3핀 커넥터 ×2 | 검정 하우징 표준 서보 커넥터(암) — 흑/백 트위스트 페어. 채널 신호 인출용 |
-| 링터미널 | 케이블 다발 중 금색 링터미널 1개 확인 — 전력선 끝단 |
-| 보드 실크 각인 | 좌측 세로로 `...V1.2` 형태의 리비전 표기 확인 (전체 문자열은 해상도 한계로 미판독) |
+| Top screw terminals | **Two terminals, `−` / `+`** (M4 estimated, silver crimp lugs with Phillips screws). Large white `+` mark on the silkscreen. Heavy red/black 14AWG silicone wire. Used for **VTOL motor power distribution** |
+| Signal header | Centre 8-pin header. **`S1 S2 S3 S4` labels printed both above and below** (the same 4 channels reachable from either side) |
+| Row labels | **`PWM` / `+5V` / `GND`**, 3 rows, printed **identically on the left and right edges** of the board, so the 3-pin servo connector orientation can be read from either side |
+| Two 3-pin connectors on the left | Standard black-housing servo connectors (female) on black/white twisted pairs. Channel signal leads |
+| Ring terminal | One gold ring terminal visible in the cable bundle; end of a power lead |
+| Silkscreen marking | Revision marking of the form `...V1.2` printed vertically on the left (full string not readable at this resolution) |
 
-### 핀 배치 — 표준 3열 서보 배열
+### Pin layout
 
-`PWM / +5V / GND` 3행 × `S1~S4` 4열 구조. **표준 서보 커넥터를 채널당 1개씩 꽂는 배열**이며, 행 순서가 `PWM(신호) → +5V → GND`이므로 일반적인 JR/Futaba 서보 커넥터 배열(신호-전원-접지)과 일치한다.
+`PWM / +5V / GND` (3 rows) × `S1`–`S4` (4 columns). The layout takes **one standard servo connector per channel**. The row
+order is `PWM` (signal) → `+5V` → `GND`, which matches the usual JR/Futaba servo connector order (signal, power, ground).
 
-> ⚠️ 위 ASCII 도해의 상하 배치는 사진의 원근을 편 것이며, **실물의 물리적 상하 방향은 장착 후 실크스크린으로 재확인할 것.**
+> [!NOTE]
+> The top/bottom arrangement in the drawing above is flattened from the photo's perspective. Confirm the physical
+> orientation from the silkscreen after installation.
 
-## 🔶 확인 필요 (핀 배치/배선 상세)
+## Installation in this aircraft
 
-- ~~두 보드가 서로 다른 기능의 별도 유닛인지~~ → **해소(2026-08-14)**: 확대 판독 결과 **동일 설계 보드 2장**(좌/우 날개용). 스크류터미널이 3개소/2개소로 달라 보인 것은 앞쪽 보드가 뒤쪽 보드를 가린 착시였고, 실제로는 **양쪽 모두 `−`/`+` 2개소**
-- ~~PWM/+5V/GND 순서 미확정~~ → **해소(2026-08-14)**: 좌·우 양측 실크에서 `PWM / +5V / GND` 순서 확인
-- 🔶 **채널 수 불일치 — S1~S4(4채널) vs 기체 문서 S1~S5(5채널)**: 본 사진에서는 상·하단 라벨 모두 **S1~S4 4채널만** 확인된다. [어댑터/에일러론 서보 캐빈 설명](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양)의 "S1~S5" 표기는 재검토 필요 — 사진상 5번째 채널의 흔적은 없으므로 **기체 문서 쪽 표기 오류일 가능성이 높다.**
-- **S1~S4 각 채널이 실제로 어느 부하에 대응하는지 미확인.** 날개 한쪽당 필요한 신호는 VTOL ESC 2개(전방/후방 로터) + 에일러론 서보 1개 = **3채널**이므로, 4채널 중 1채널이 예비이거나 에어스피드용일 가능성. [날개 커넥터 9핀 핀맵](../../../airframes/striver-mini-vtol/README.md#41-모드-배선-다이어그램-요약-참고용--pixsurvey-v3-fc-기준-pnp에는-fc-미포함)(좌: ESC A3/A2 + Servo M1, 우: ESC A1/A4 + Servo M5)과 S1~S4의 대응 관계를 실물에서 대조 필요
-- 좌측 3핀 커넥터 2개가 어느 채널에서 인출된 것인지 미확인
-- 보드 실크 리비전 문자열 전체 미판독 (`V1.2`로 보이는 부분만 확인)
+### Wiring overview
 
-## 사진/자료
-
-| 항목 | 파일 | 비고 |
-|---|---|---|
-| 제품 사진 | [images/01-product-photo.png](images/01-product-photo.png) | 겹쳐진 2장 보드 |
-
-## 배선 방법 (Striver 기체 기준)
-
-```
-                    동체 (Fuselage)
-   [PDB 300A] ──전력──┐        [FC 6C Mini] ──신호──┐
-                      │                             │
-                      ▼                             ▼
-              날개-동체 9+2 커넥터  (A1/A2 = Power+/−, 1~9 = 신호)
-                      │
-        ══════════════╪══════════════  ← 날개 분리선
-                      ▼
-        ┌─────── Wing Terminal (본 보드) ───────┐
-        │                                        │
-   [−][+] 스크류터미널                    S1~S4 핀헤더
-        │                                        │
-        ├─► 전방 로터 ESC 전원                   ├─► 전방 로터 ESC 신호
-        └─► 후방 로터 ESC 전원                   ├─► 후방 로터 ESC 신호
-                                                 └─► 에일러론 서보 (PWM/+5V/GND)
+```text
+                    Fuselage
+   [PDB 300A] ──power──┐       [FC 6C Mini] ──signal──┐
+                       │                              │
+                       ▼                              ▼
+              Wing-to-fuselage 9+2 connector  (A1/A2 = Power+/−, 1–9 = signals)
+                       │
+        ═══════════════╪══════════════  ← wing separation line
+                       ▼
+        ┌──────── Wing Terminal (this board) ────────┐
+        │                                            │
+   [−][+] screw terminals                      S1–S4 header
+        │                                            │
+        ├─► front rotor ESC power                    ├─► front rotor ESC signal
+        └─► rear rotor ESC power                     ├─► rear rotor ESC signal
+                                                     └─► aileron servo (PWM/+5V/GND)
 ```
 
-### 1. 전력 계통 — 스크류터미널 `−` / `+`
+### Power: `−` / `+` screw terminals
 
-날개 커넥터 **A1(Power+) / A2(Power−)** 로 들어온 VTOL 모터 전원을 보드의 `+`/`−` 스크류터미널로 받아, 그 날개에 달린 **VTOL ESC 2개**([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md))로 분배한다.
+VTOL motor power arrives on wing connector pins **A1 (Power+) / A2 (Power−)**, lands on the board's `+`/`−` screw
+terminals, and is distributed to the **two VTOL ESCs** on that wing ([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md)).
 
-- 동봉 와이어는 **14AWG 실리콘**, 끝단 일부는 **링터미널** 압착 상태 → 스크류터미널에 나사로 체결
-- ESC 전원 입력도 `OT2.5-4 링터미널`이므로 **이 구간은 링터미널끼리 나사 체결로 해결** — 동체측 [PDB↔ESC XT90 불일치](../../power/holybro-pdb-300a-side-entry/README.md#-pdb--esc-커넥터-불일치--납땜-개조로-해소-2026-08-31)와 달리 **날개 안쪽은 커넥터 가공이 필요 없다**
-- ⚠️ **극성 필수 확인** — 실크의 `+`/`−` 각인과 적(+)/흑(−) 배선을 대조할 것
+- The supplied wire is **14AWG silicone**, some ends already crimped with **ring terminals**, which are screwed to the
+  terminals.
+- The ESC power input is also an `OT2.5-4 ring terminal`, so **this section is joined ring terminal to ring terminal with
+  screws**. Unlike the fuselage side, where the
+  [PDB and ESC connectors did not match (XT90)](../../power/holybro-pdb-300a-side-entry/README.md#pdb-to-esc-connector-mismatch-resolved-by-soldering-2026-08-31),
+  **no connector rework is needed inside the wing**.
 
-### 2. 신호 계통 — S1~S4 핀헤더
+> [!WARNING]
+> Check polarity: match the silkscreen `+`/`−` marks against the red (+) / black (−) wires.
 
-`PWM / +5V / GND` 3핀 1조가 채널이며, 표준 서보 커넥터를 그대로 꽂는다.
+### Signal: S1–S4 header
 
-| 부하 | 커넥터 | 주의 |
+Each channel is one `PWM / +5V / GND` 3-pin set and takes a standard servo connector.
+
+| Load | Connector | Caution |
 |---|---|---|
-| VTOL ESC ×2 | 3핀 하우징, **흰(Signal) + 검(GND), 가운데 빈 슬롯** ([ESC 커넥터 실측](../../esc/mfe-esc-6s-100a/README.md#시그널-커넥터-실물-확인-2026-08-14)) | 가운데가 비어 **뒤집어도 꽂힌다.** 흰색을 `PWM` 행에 맞출 것 — 뒤집으면 모터가 안 돎 |
-| 에일러론 서보 ×1 | 표준 3핀 (신호/+5V/GND 전부 결선) | 3핀 모두 사용. **뒤집어 꽂으면 서보 손상** |
+| 2 VTOL ESCs | 3-pin housing, **white (Signal) + black (GND), middle slot empty** ([ESC connector inspection](../../esc/mfe-esc-6s-100a/README.md#signal-connector-inspected-2026-08-14)) | With the middle empty it **also fits reversed**. Align white with the `PWM` row; reversed, the motor does not spin |
+| 1 aileron servo | Standard 3-pin (signal/+5V/GND all wired) | All 3 pins used. **Plugging it in reversed damages the servo** |
 
-> ⚠️ ESC와 서보는 커넥터 외형이 같지만 **결선이 다르다**(ESC는 2핀만, 서보는 3핀 전부). 서보는 역삽 시 실제로 타므로 `+5V` 행 위치를 반드시 실크로 확인하고 꽂을 것.
+> [!WARNING]
+> ESC and servo connectors look the same but are **wired differently** (ESC: 2 pins only; servo: all 3). A reversed servo
+> really does burn, so confirm the `+5V` row on the silkscreen before plugging in.
 
-### 3. 좌/우 날개 채널 대응
+### Left/right wing channels
 
-보드 자체는 좌/우 동일 부품이나, **동체측에서 오는 신호가 다르다**:
+The board is the same part on both wings, but **the signals arriving from the fuselage differ**:
 
-| 날개 | ESC 신호 (9핀 커넥터) | 서보 신호 |
+| Wing | ESC signals (9-pin connector) | Servo signal |
 |---|---|---|
-| 좌 | 5번=ESC A3, 6번=ESC A2 | 7번=Servo M1 |
-| 우 | 5번=ESC A1, 6번=ESC A4 | 7번=Servo M5 |
+| Left | Pin 5 = ESC A3, pin 6 = ESC A2 | Pin 7 = Servo M1 |
+| Right | Pin 5 = ESC A1, pin 6 = ESC A4 | Pin 7 = Servo M5 |
 
-즉 **보드는 호환되지만 장착 후 모터 회전 방향/채널 매핑은 좌우가 다르다.** 조립 시 좌우를 바꿔 달면 FC 채널과 어긋난다.
+The boards are interchangeable, but **after installation the motor rotation direction and channel mapping differ between
+left and right**. Swapping the wings during assembly breaks the match with the FC channels.
 
-### 4. 작업 순서 권장
+### Assembly order
 
-1. 날개 커넥터 9+2핀 **1:1 대응 확인** (원문 경고 — 단락 방지)
-2. 전력: 링터미널 → `+`/`−` 스크류터미널 나사 체결, 극성 확인
-3. 신호: ESC 2개 + 서보 1개를 S1~S4 중 배정 채널에 꽂되 **흰색=PWM 방향** 확인
-4. **전원 인가 전** 멀티미터로 `+`↔`−` 단락 여부 점검
-5. 프로펠러 탈거 상태로 모터 회전 방향·채널 매핑 확인
+1. Confirm the 9+2 wing connector **matches 1:1** (manufacturer warning, prevents short circuits).
+2. Power: screw the ring terminals to the `+`/`−` screw terminals and check polarity.
+3. Signals: plug the 2 ESCs and 1 servo into their assigned channels among S1–S4, with **white toward `PWM`**.
+4. **Before applying power**, check `+`↔`−` for a short with a multimeter.
+5. With the propellers removed, check motor rotation direction and channel mapping.
 
-## Striver Mini VTOL 연동
+### Connections in the airframe
 
-| 항목 | 내용 |
+| Item | Detail |
 |---|---|
-| 장착 위치 | [어댑터/에일러론 서보 캐빈](../../../airframes/striver-mini-vtol/README.md#구조캐빈별-사양) (날개 중앙) |
-| 상류 연결 | [날개-동체 9+2 커넥터](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)를 통해 동체측 전력/신호를 수신 |
-| 하류 연결 | VTOL 로터([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md) + [MFE M4112 KV460](../../motors/mfe-m4112-kv460/README.md)), 에일러론 서보([MFE 3054](../../servos/mfe-s3054/README.md)) |
+| Location | [Adaptor / aileron servo cabin](../../../airframes/striver-mini-vtol/README.md#structure-and-cabins) (centre of the wing) |
+| Upstream | Fuselage power and signals through the [wing-to-fuselage 9+2 connector](../../../airframes/striver-mini-vtol/README.md#photos) |
+| Downstream | VTOL rotors ([MFE ESC 650](../../esc/mfe-esc-650-50a/README.md) + [MFE M4112 KV460](../../motors/mfe-m4112-kv460/README.md)), aileron servo ([MFE 3054](../../servos/mfe-s3054/README.md)) |
 
-## 보유 수량 (SHADE 기체)
+## Notes and open questions
 
-- 2개 (좌/우 날개 각 1개)
+Resolved:
+
+- Whether the two boards were separate units with different functions: resolved 2026-08-14. Close-up inspection showed
+  **two boards of the same design** (left and right wing). The apparent 3 vs 2 screw terminals was the front board hiding
+  the rear one; **both boards have two terminals, `−`/`+`**.
+- `PWM/+5V/GND` order: resolved 2026-08-14, confirmed on the silkscreen on both edges.
+- Channel count, S1–S4 (4 channels) vs S1–S5 (5 channels) in the airframe document: the photo shows **only S1–S4** on both
+  the top and bottom labels, with no sign of a fifth channel. The
+  [adaptor / aileron servo cabin description](../../../airframes/striver-mini-vtol/README.md#structure-and-cabins) has
+  since been corrected to S1–S4.
+
+Open:
+
+- **Which load each of S1–S4 drives is not confirmed.** Each wing needs 2 VTOL ESCs (front/rear rotor) + 1 aileron servo =
+  **3 channels**, so one of the 4 channels is probably spare or used for airspeed. The mapping between S1–S4 and the
+  [9-pin wing connector map](../../../airframes/striver-mini-vtol/README.md#41-wiring-reference-pixsurvey-v3-fc) (left:
+  ESC A3/A2 + Servo M1, right: ESC A1/A4 + Servo M5) still has to be checked on the hardware.
+- Which channels the two 3-pin connectors on the left come from is not confirmed.
+- The full silkscreen revision string is not readable (only the `V1.2` part).
+
+## Images
+
+| Item | File | Notes |
+|---|---|---|
+| Product photo | [images/01-product-photo.png](images/01-product-photo.png) | Two boards stacked |

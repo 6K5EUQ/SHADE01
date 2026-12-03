@@ -1902,7 +1902,7 @@ if DETAIL:
     pcyl('wd_L_pitot_base', 0.006, 0.012, (PX, le_ + 0.003, zl), BLACK, axis='Y', bevel=0.001)
     pcyl('wd_L_pitot_probe', 0.0025, 0.07, (PX, le_ - 0.035, zl), STEEL, axis='Y', verts=20)
 
-# ── 분해도 부품 — 실기가 갈라지는 단위 (제조사 images/04·12·13·16·17·18, README 「구조/캐빈별 사양」) ──
+# ── 분해도 부품 — 실기가 갈라지는 단위 (제조사 images/04·12·13·16·17·18, airframe README "Structure and cabins") ──
 # 날개·꼬리는 공구 없이 빠지고, 로터암은 날개 탄소튜브에 붙어 통째로 빠진다. 화면(부품 탭)은
 # part_* 노드를 벌려 분해도를 그린다. 아래 안쪽 부품은 평소 겉면에 가려 있다.
 if DETAIL:

@@ -36,7 +36,7 @@ rim3 링크 서비스·트래커는 셋을 다 받고 **USB → LTE → ELRS** �
 
 🔴 **rim3 브리지는 rim3 트래커로만 보낸다** (2026-10-12). 다른 PC 의 QGC·트래커를
 [`pc_bridge.sh`](shade-bridge/pc_bridge.sh) 의 `TARGETS` 에 **다시 넣지 마라** — LTE 상행 ~186 KB/s 를 먹었다.
-「다른 PC 에서 링크 없음」은 고장이 아니라 이 결정이다 — [근거](shade-bridge/README.md#중계-대상).
+「다른 PC 에서 링크 없음」은 고장이 아니라 이 결정이다 — [근거](shade-bridge/README.md#relay-targets).
 
 🛩 **고정익 비행이 열려 있다** (2026-11-16). SD 스위치(CH8, `RC_MAP_TRANS_SW=8`) 수동 천이와 미션 `84`/`85` 천이 둘 다.
 퀵슈트(15 m · 피치 35° · 롤 45° · 고도손실 15 m → 쿼드 복귀 후 RTL, 2026-11-18)가 안전망이다. 속도 기준 실속 10 / 최소 15(첫 편 여유, 원래 13) / 순항 20 / 최대 25 (제조사 ArduPlane 4.6.3 값에 맞춤),

@@ -48,7 +48,7 @@ MIN/MAX 는 전 채널 1000 / 2000.
 > 🔴 **MAVLink 쪽은 번호가 1 부터다.** 웹 실시간(`SERVO_OUTPUT_RAW`)은 같은
 > 핀을 `servo3/4/6/7_raw` 로 읽는다. 로그의 `output[2,3,5,6]` 과 숫자가 다른
 > 것은 세는 시작이 달라서이고 둘 다 맞다 —
-> [web/live/README](../web/live/README.md#모터는-actuator_outputs-에서-읽는다) 에 대조표가 있다.
+> [web/live/README](../web/live/README.md#motors-are-read-from-actuator_outputs) 에 대조표가 있다.
 
 ### 제어면 믹싱 (`CA_SV_CS*`)
 

@@ -1,69 +1,77 @@
-# RadioMaster Boxer Radio Controller (M2) — 2.4GHz RC 송신기(조종기)
+# RadioMaster Boxer (M2) transmitter
 
-RadioMaster Boxer **M2**, 내장 RF **ExpressLRS 2.4GHz 판**. [RP4TD-M 수신기](../../receivers/radiomaster-rp4td-m/README.md)와
-짝을 이뤄 [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)을 조종한다. 1대 보유·운용.
+RadioMaster Boxer M2 radio controller, internal RF ExpressLRS 2.4GHz version. Paired with the
+[RP4TD-M receiver](../../receivers/radiomaster-rp4td-m/README.md), it controls the
+[Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md). One unit owned and in service.
 
-- 운영체제: EdgeTX
-- 내장 ELRS TX: Unified **4.1.0 커스텀** (아래), Link Mode = **MAVLink**, ISM 2.4GHz
-- 백팩: 1.5.9, Telemetry = wifi — rim3 `shadex-link` 가 백팩 AP 에 붙어 깨우고 받는다 ([DESIGN](../../../shadex/DESIGN.md))
-- 링크: 333Hz Full / 1:2 — [수신기 문서](../../receivers/radiomaster-rp4td-m/README.md#현재-운용-상태)
+- Operating system: EdgeTX
+- Internal ELRS TX: Unified 4.1.0 custom build (see [Custom ELRS firmware](#custom-elrs-firmware)), Link Mode =
+  MAVLink, ISM 2.4GHz
+- Backpack: 1.5.9, Telemetry = wifi. The `shadex-link` service on rim3 joins the backpack AP, wakes it and receives
+  from it ([DESIGN](../../../shadex/DESIGN.md))
+- Link: 333Hz Full / 1:2, see the [receiver documentation](../../receivers/radiomaster-rp4td-m/README.md#current-configuration)
 
-## 스위치 매핑
+## Specifications (M2)
 
-채널 배정, RC 값 규칙(**위=1000 / 아래=2000**), 모드 래치, RTL → [스위치 매핑](switch-mapping.md)
-
-## 텔레메트리 화면
-
-lua 스크립트([`shade.lua`](shade.lua))와 128×64 흑백 화면의 함정 → [텔레메트리 화면](telemetry-screen.md)
-
-## ⚠️ 내장 ELRS 는 커스텀 펌웨어다 (2026-08-22~)
-
-내장 ELRS TX 에 **1줄 패치한 4.1.0 커스텀 빌드**가 올라가 있다. [PM08-CAN](../../power/holybro-pm08-can/README.md)
-DroneCAN 배터리 텔레메트리가 조종기 화면에 안 뜨던 문제를 고친 것.
-
-- 공식 펌웨어로 덮어쓰면 **배터리 표시가 다시 사라진다**
-- 재플래시할 때마다 **바인딩 재설정 필요** (Bound UID `45,5,9,157,112,199`)
-- 상세: [ELRS 배터리 텔레메트리 수정](elrs-battery-telemetry-fix.md)
-
-## 사양 (M2)
-
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 크기 / 무게 | 235×178×77mm / 532.5g |
-| 주파수 | 2.400–2.480GHz |
-| 프로세서 | STM32F407VGT6, 1MB Flash, 192KB RAM |
-| 내부 ELRS 갱신률 | 최대 1,000Hz, 출력 최대 1W, 냉각팬 |
-| 디스플레이 | 128×64 흑백 LCD |
-| 채널 | 최대 16 (MAVLink 로 16채널 전부 FC 도달, `RC_CHAN_CNT=16`) |
-| 전압 | 6.6–8.4V DC (2S) |
-| 배터리 | 3.7V Li-ion 18650 ×2 또는 2S Li-Po — **LiFe·3.6V/4.10V 18650 금지** (충전회로 손상) |
-| 충전 | USB-C QC3.0, 최대 2.0A |
-| 모듈 베이 | JR 호환 외장 |
+| Size / weight | 235×178×77mm / 532.5g |
+| Frequency | 2.400–2.480GHz |
+| Processor | STM32F407VGT6, 1MB flash, 192KB RAM |
+| Internal ELRS update rate | Up to 1,000Hz, output up to 1W, cooling fan |
+| Display | 128×64 monochrome LCD |
+| Channels | Up to 16 (all 16 reach the FC over MAVLink, `RC_CHAN_CNT=16`) |
+| Voltage | 6.6–8.4V DC (2S) |
+| Battery | 3.7V Li-ion 18650 ×2 or 2S LiPo. Do not use LiFe or 3.6V/4.10V 18650 cells (damages the charging circuit) |
+| Charging | USB-C QC3.0, 2.0A max |
+| Module bay | JR-compatible external |
 
-⚠️ 안테나를 달기 전에 전원을 켜지 마라 — 내부 RF 모듈이 손상된다.
+> [!WARNING]
+> Do not power on without the antenna attached. The internal RF module will be damaged.
 
-## 조작부
+### Controls
 
-| 구성 | 종류 |
+| Control | Type |
 |---|---|
-| SA / SD / SE | 2단 토글 (SE 래칭) |
-| SB / SC | 3단 토글 |
-| SF | 모멘터리 |
-| S1 / S2 | 다이얼 |
-| T1–T4 | 트림 |
+| SA / SD / SE | 2-position toggle (SE latching) |
+| SB / SC | 3-position toggle |
+| SF | Momentary |
+| S1 / S2 | Dial |
+| T1–T4 | Trim |
 
-배정은 [스위치 매핑](switch-mapping.md).
+Channel assignments are in [Switch mapping](switch-mapping.md).
 
-## FC 연동
+## Installation in this aircraft
 
-| 연결 대상 | 관계 |
+| Connected to | Relationship |
 |---|---|
-| [RP4TD-M 수신기](../../receivers/radiomaster-rp4td-m/README.md) | 바인딩 완료. 수신기는 [Pixhawk 6C Mini](../../fc/holybro-pixhawk-6c-mini/README.md) **TELEM1 에 MAVLink** (`MAV_0_CONFIG=101`, 460800) |
+| [RP4TD-M receiver](../../receivers/radiomaster-rp4td-m/README.md) | Bound. The receiver connects to [Pixhawk 6C Mini](../../fc/holybro-pixhawk-6c-mini/README.md) TELEM1 over MAVLink (`MAV_0_CONFIG=101`, 460800) |
 
-## 사진/자료
+### Switch mapping
 
-| 항목 | 파일 |
+Channel assignments, the RC value convention (up = 1000 / down = 2000), mode latching and RTL:
+[Switch mapping](switch-mapping.md).
+
+### Telemetry screen
+
+The Lua script ([`shade.lua`](shade.lua)) and the pitfalls of the 128×64 monochrome display:
+[Telemetry screen](telemetry-screen.md).
+
+### Custom ELRS firmware
+
+Since 2026-08-22 the internal ELRS TX runs a 4.1.0 custom build with a one-line patch. It fixes
+[PM08-CAN](../../power/holybro-pm08-can/README.md) DroneCAN battery telemetry not appearing on the transmitter screen.
+
+> [!IMPORTANT]
+> - Overwriting it with official firmware makes the battery display disappear again.
+> - Every reflash requires re-binding (Bound UID `45,5,9,157,112,199`).
+
+Details: [ELRS battery telemetry fix](elrs-battery-telemetry-fix.md).
+
+## References
+
+| Content | File |
 |---|---|
-| TX WebUI — ELRS 4.1.0 정보 | [images/webui-tx-info-elrs-410.jpg](images/webui-tx-info-elrs-410.jpg), [images/webui-tx-info-elrs-410-2.jpg](images/webui-tx-info-elrs-410-2.jpg) |
-| 전/후면 조작부 다이어그램 (A1.9 매뉴얼) | [images/01-front-back-diagram-specs.png](images/01-front-back-diagram-specs.png) |
-| 매뉴얼 본문 — 안전·배터리·바인딩 (A1.9) | [images/02-intro-safety-battery-charging.png](images/02-intro-safety-battery-charging.png) |
+| TX WebUI: ELRS 4.1.0 info | [images/webui-tx-info-elrs-410.jpg](images/webui-tx-info-elrs-410.jpg), [images/webui-tx-info-elrs-410-2.jpg](images/webui-tx-info-elrs-410-2.jpg) |
+| Front/back control diagram (A1.9 manual) | [images/01-front-back-diagram-specs.png](images/01-front-back-diagram-specs.png) |
+| Manual text: safety, battery, binding (A1.9) | [images/02-intro-safety-battery-charging.png](images/02-intro-safety-battery-charging.png) |

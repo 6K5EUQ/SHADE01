@@ -34,7 +34,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 
 | 경로 | 쓰는 때 | 비고 |
 |---|---|---|
-| **USB 직결** (`rim3`) | 지상 정비·파라미터·펌웨어·로그 회수 | 브리지는 rim3 트래커로만 보낸다 — [중계 대상](shade-bridge/README.md#중계-대상) |
+| **USB 직결** (`rim3`) | 지상 정비·파라미터·펌웨어·로그 회수 | 브리지는 rim3 트래커로만 보낸다 — [중계 대상](shade-bridge/README.md#relay-targets) |
 | **LTE** (Pi5 ↔ rim3) | 비행 — 촘촘한 링크 | Pi5 브리지는 rim3 만 받는다. [`pi/`](pi/README.md) |
 | **ELRS 백팩** (조종기 WiFi AP) | 비행 — LTE 가 끊기면 | `shadex-link` 가 깨우고 받아 트래커·앱으로 넘긴다. RC 와 텔레메트리 겸용 |
 
@@ -75,7 +75,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 | AUX4 | UBEC 5.3V (신호 미사용, MAIN5 와 같은 UBEC) | — |
 
 - 모터 지오메트리: 좌전 CW / 우전 CCW / 좌후 CCW / 우후 CW + 크루즈(Forward). ESC 캘리브레이션 완료.
-- 최종 기준은 FC 의 Actuators 설정 — [6C Mini 출력 배치](components/fc/holybro-pixhawk-6c-mini/README.md#-실기-배치-2026-09-01-fc-실측--확정).
+- 최종 기준은 FC 의 Actuators 설정 — [6C Mini 출력 배치](components/fc/holybro-pixhawk-6c-mini/README.md#output-assignment-measured-2026-09-01).
 - ⚠️ 모터·서보는 **배터리 인가 시에만** 돈다.
 
 ### 조종기 스위치
@@ -132,7 +132,7 @@ FC ─USB─ rim3 mav_bridge (127.0.0.1:14550) ─► 트래커 127.0.0.1:14551 
 ## 미션 명령 — `84`/`85` 는 천이를 건다
 
 `VTOL_TAKEOFF`(84) 는 「떠서 고정익으로 전환하라」다 — 스위치를 거치지 않는다. 2026-11-16 부터 허용.
-쿼드로만 날 미션은 **`TAKEOFF`(22)·`LAND`(21)** 를 쓴다 — [missions/](missions/README.md#-고정익-전환-명령-2026-11-16-부터-허용).
+쿼드로만 날 미션은 **`TAKEOFF`(22)·`LAND`(21)** 를 쓴다 — [missions/](missions/README.md#fixed-wing-transition-commands).
 
 ## 다음 비행 전
 

@@ -1,82 +1,85 @@
-# print3d — SHADE01 3D 프린터 출력 모형
+# print3d: SHADE01 3D-printed model
 
-콕핏 화면용 3D 모델을 **출력 가능한 입체**로 바꿔 책상 위 모형을 뽑는다.
-아직 준비 단계다 — 폴더·지침만 있고 출력용 스크립트는 없다 (2026-09-27).
+Turns the cockpit's 3D model into a **printable solid** to produce a desktop model.
+Still in preparation: only the folder and these notes exist; there is no print script yet (2026-09-27).
 
-## 원본과의 관계
+## Relationship to the source model
 
-- 형상의 정본은 [`web/model/striver.py`](../web/model/striver.py) (Blender 4.5 스크립트) 하나다.
-  출력용 형상을 따로 그리지 않는다 — 원본을 불러와 **가공만** 한다. 실기 치수가
-  바뀌면 원본만 고치면 양쪽이 같이 따라온다.
-- 🔴 **출력 때문에 원본을 고치지 마라.** 콕핏(`web/public/cockpit.js`)이 노드 이름
-  (`rotor_*`, `aileron_*`, `hatch_*`, `bay_*` …)으로 부품을 찾는다. 이름·구조를 바꾸면
-  화면에서 로터·조종면·탑재칸이 조용히 빠진다.
-- 원본은 실행하면 끝에서 `.glb` 를 내보낸다(`striver.py` 1241행 부근). 출력 스크립트가
-  형상만 쓰려면 이 부분을 건너뛸 방법을 정해야 한다 — 아래 「정할 것」.
+- The single source of the geometry is [`web/model/striver.py`](../web/model/striver.py) (a Blender 4.5 script).
+  No separate print geometry is drawn; the print script loads the source and **only post-processes** it. When the
+  aircraft dimensions change, fixing the source updates both.
 
-## 구조
+> [!WARNING]
+> Do not modify the source model for printing. The cockpit (`web/public/cockpit.js`) finds parts by node name
+> (`rotor_*`, `aileron_*`, `hatch_*`, `bay_*`, ...). Changing names or structure silently removes rotors, control
+> surfaces and bays from the screen.
 
-```
+- When run, the source exports a `.glb` at the end (`bpy.ops.export_scene.gltf`, currently line 2131 of
+  `striver.py`). A print script that only needs the geometry must have a way to skip this; see
+  [Open decisions](#open-decisions).
+
+## Files
+
+```text
 print3d/
-  README.md     이 문서 — 결정·규칙·절차
-  print.py      (예정) striver.py 형상 → 출력용 가공 → STL/3MF
-  out/          (예정) 출력 파일 — git 에 안 넣는다 (.gitignore)
+  README.md     this document: decisions, rules, procedure
+  print.py      (planned) striver.py geometry -> print processing -> STL/3MF
+  out/          (planned) output files, not committed (.gitignore)
 ```
 
-돌리는 법 (예정, 원본과 같은 형식):
+Usage (planned, same form as the source script):
 
 ```bash
 ~/tools/blender-4.5.9-linux-x64/blender -b -P print3d/print.py -- print3d/out/shade01_1-10.stl
 ```
 
-## 기본 축척 — 1:10
+## Default scale: 1:10
 
-| 축척 | 날개폭 | 길이 | 프로펠러 ⌀ | 출력판 |
+| Scale | Wingspan | Length | Propeller ⌀ | Print bed |
 |---|---|---|---|---|
-| 1:12 | 175 mm | 100 mm | 36 mm | 180 mm 급, 레진 |
-| **1:10** | **210 mm** | **120 mm** | **43 mm** | **220~256 mm FDM, 통째로** |
-| 1:8 | 262 mm | 150 mm | 54 mm | 256 mm 판에 대각선 |
-| 1:5 | 420 mm | 240 mm | 86 mm | 날개 분할·조립 |
+| 1:12 | 175 mm | 100 mm | 36 mm | 180 mm class, resin |
+| **1:10** | **210 mm** | **120 mm** | **43 mm** | **220 to 256 mm FDM, one piece** |
+| 1:8 | 262 mm | 150 mm | 54 mm | diagonal on a 256 mm bed |
+| 1:5 | 420 mm | 240 mm | 86 mm | split wings, assembled |
 
-원본 치수: 날개폭 2,100 mm · 동체 1,200 mm · 로터 반지름 0.215 m (`striver.py`).
+Source dimensions: wingspan 2,100 mm, fuselage 1,200 mm, rotor radius 0.215 m (`striver.py`).
 
-## 가공 규칙
+## Processing rules
 
-원본은 화면용이라 그대로는 출력이 안 된다. 출력 스크립트가 할 일:
+The source is built for display and cannot be printed as is. The print script must:
 
-| 대상 | 원본 상태 | 처리 |
+| Target | State in source | Action |
 |---|---|---|
-| `bay_*` | 클릭 영역 (안 보이는 상자) | 뺀다 |
-| `in_*` | 동체 안 부품 (배터리·FC·ESC …) | 뺀다 |
-| `registration`, `name` | 두께 0 인 글자 평면 | 뺀다 (스티커) 또는 양각 0.3~0.5 mm |
-| `hinge_*`, `servo_*`, `panel_seam_*` | 1.5 mm 판·홈 선 | 뺀다 — 1:10 에서 0.15 mm |
-| `root_band_*`, `center_panel_*`, `band` | 표면에 덧씌운 얇은 껍데기, 끝이 열린 관 | 뺀다 (도색으로) |
-| 프로펠러 날 | 두께 4 mm → 1:10 에서 0.4 mm | 최소 두께까지 부풀리거나 빼고 모터까지만 |
-| 나머지 | 부품마다 따로 겹친 메시 | 하나로 합친다 (Boolean union 또는 Voxel remesh) |
+| `bay_*` | Click areas (invisible boxes) | Remove |
+| `in_*` | Parts inside the fuselage (battery, FC, ESC, ...) | Remove |
+| `registration`, `name` | Zero-thickness lettering planes | Remove (use a sticker) or emboss 0.3 to 0.5 mm |
+| `hinge_*`, `servo_*`, `panel_seam_*` | 1.5 mm plates and groove lines | Remove; 0.15 mm at 1:10 |
+| `root_band_*`, `center_panel_*`, `band` | Thin shells over the surface, open-ended tubes | Remove (paint instead) |
+| Propeller blades | 4 mm thick, 0.4 mm at 1:10 | Thicken to the minimum, or remove and keep up to the motor |
+| Everything else | Separate overlapping meshes per part | Merge into one (Boolean union or Voxel remesh) |
 
-로터 원판(회전 표시)은 `cockpit.js` 가 화면에서 붙이는 것이라 모델에 없다.
+The rotor discs (spin indicator) are added on screen by `cockpit.js` and are not in the model.
 
-**최소 두께 (출력 축척 기준):** FDM 1.2 mm · 레진 0.6 mm.
-이보다 얇으면 부풀리거나 뺀다.
+**Minimum thickness (at print scale):** FDM 1.2 mm, resin 0.6 mm. Anything thinner is thickened or removed.
 
-## 절차
+## Procedure
 
-1. `print.py` 로 원본 형상을 만들고 위 규칙대로 가공한다
-2. 축척을 적용한다 (Blender 단위 m → 출력 mm: 1:10 이면 ×100)
-3. Blender **3D Print Toolbox** 로 검사한다 — 닫힌 입체(manifold)인지, 최소 두께 미달이 없는지
-4. STL/3MF 로 `out/` 에 내보낸다
-5. 슬라이서에서 방향·서포트를 잡는다 — 통째 출력이면 배를 아래로
-6. 한 번 뽑아 보고 깨진 부위를 이 문서 「출력 기록」에 적는다
+1. Build the source geometry with `print.py` and process it according to the rules above.
+2. Apply the scale (Blender units m to print mm: ×100 for 1:10).
+3. Check with the Blender **3D Print Toolbox**: closed solid (manifold), nothing below the minimum thickness.
+4. Export STL/3MF to `out/`.
+5. Set orientation and supports in the slicer; for a one-piece print, belly down.
+6. Print once and record any broken areas under [Print log](#print-log).
 
-## 정할 것
+## Open decisions
 
-- [ ] 프린터 기종·출력판 크기 → 축척 확정
-- [ ] FDM / 레진
-- [ ] 통째 / 분할 (분할이면 끼움 핀 위치)
-- [ ] 프로펠러 — 부풀려 포함 / 빼고 모터까지만
-- [ ] 표식 — 양각 / 스티커
-- [ ] 원본 `.glb` 내보내기를 건너뛰는 방법 — `striver.py` 에 인자 하나 추가 / 형상부를 모듈로 분리
+- [ ] Printer model and bed size, to fix the scale
+- [ ] FDM or resin
+- [ ] One piece or split (if split, locating pin positions)
+- [ ] Propellers: thickened and included, or removed with only the motors kept
+- [ ] Markings: embossed or sticker
+- [ ] How to skip the source `.glb` export: add an argument to `striver.py`, or split the geometry into a module
 
-## 출력 기록
+## Print log
 
-(아직 없음)
+(none yet)

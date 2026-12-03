@@ -1,51 +1,52 @@
-# MFE X4120 KV430 — 크루즈 모터
+# MFE X4120 KV430 cruise motor
 
-Makeflyeasy(MFE)의 고효율 브러시리스 모터. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 **크루즈(추진) 모터**로 사용되며, 4+1 모드에서는 기수(헤드 캐빈)의 전방 견인(pull) 모터 1기 — 보유·운용 1개.
+High-efficiency brushless motor from Makeflyeasy (MFE). It is the cruise (propulsion) motor of the
+[Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md): in the 4+1 layout it is the single forward pull
+motor in the nose (head cabin). One unit is owned and in service.
 
-- 제조사: Makeflyeasy (MFE)
-- 모델: X4120, KV430
-- 장착 위치: [헤드 캐빈(기수)](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료) — PC 합금 플라스틱 모터 베이스, 최대 외경 φ60mm까지 지원
+- Manufacturer: Makeflyeasy (MFE)
+- Model: X4120, KV430
+- Mount: [head cabin (nose)](../../../airframes/striver-mini-vtol/README.md#photos), PC alloy plastic motor
+  base, supports motors up to φ60mm outer diameter
 
-## 기본 파라미터 (Basic Parameters)
+## Specifications
 
-| 항목 | 값 |
+### Basic parameters
+
+| Item | Value |
 |---|---|
-| 모터 모델 | 4120 KV430 |
-| 슬롯/폴 구성 (Slot level construction) | 12N14P |
-| 모터 크기 | 50×47.5mm |
-| 에나멜선 등급 | 200℃ 내열 |
-| 마그넷 등급 | 180℃ 내열 |
-| 마그넷 형상 | 아치형(arch) |
-| 출력선 규격 | 12AWG, 100mm |
-| 로터 동적 밸런스 테스트 | ≤5mg |
-| 코일 내전압 테스트 | 500V AC |
-| 프로펠러 장착 홀 위치 | M3⌀12×4 |
-| 모터 장착 홀 위치 | M4⌀8×4 |
+| Motor model | 4120 KV430 |
+| Slot/pole construction | 12N14P |
+| Motor size | 50×47.5mm |
+| Enamelled wire rating | 200℃ |
+| Magnet rating | 180℃ |
+| Magnet shape | Arch |
+| Output leads | 12AWG, 100mm |
+| Rotor dynamic balance test | ≤5mg |
+| Coil withstand voltage test | 500V AC |
+| Propeller mounting holes | M3⌀12×4 |
+| Motor mounting holes | M4⌀8×4 |
 
-## 출력선 커넥터
+### Performance parameters
 
-[MFE ESC 6S 100A](../../esc/mfe-esc-6s-100a/README.md#커넥터-궁합-2026-08-08-확인) 3상 출력(4.0mm 바나나 암)과 결선·비행 정상. VTOL 계통(3.5mm)과 호환되지 않는다.
-
-## 성능 파라미터 (Performance Parameters)
-
-| 항목 | 값 |
+| Item | Value |
 |---|---|
 | KV | 430 |
-| 정격 전압 | 6S |
-| 무부하 전류 | 1.5A / 10V |
-| 내부 저항 | 26mΩ |
-| 최대 전류 | 79A / 30초 |
-| 최대 출력 | 2425W |
-| 최대 추력(Maximum pull) | 5800g (단축 기준) |
-| 모터 무게 | 307g |
-| 권장 ESC | 6S 80–100A |
-| 권장 프로펠러 | APC 1612E |
+| Rated voltage | 6S |
+| No-load current | 1.5A / 10V |
+| Internal resistance | 26mΩ |
+| Maximum current | 79A / 30 s |
+| Maximum power | 2425W |
+| Maximum pull | 5800g (single motor) |
+| Motor weight | 307g |
+| Recommended ESC | 6S 80–100A |
+| Recommended propeller | APC 1612E |
 
-> 조합: 크루즈 ESC 6S 100A ([MFE ESC 6100](../../esc/mfe-esc-6s-100a/README.md)), 프로펠러 APC 1612.
+Used here with the 6S 100A cruise ESC ([MFE ESC 6100](../../esc/mfe-esc-6s-100a/README.md)) and an APC 1612 propeller.
 
-## 테스트 데이터 (Test Parameters, 24V 기준 / APC 1612 프로펠러)
+### Test data (24V, APC 1612 propeller)
 
-| 전류(A) | 추력(g) | 출력(W) | 효율(g/W) |
+| Current (A) | Thrust (g) | Power (W) | Efficiency (g/W) |
 |---|---|---|---|
 | 1.3 | 264 | 31.2 | 8.462 |
 | 2.4 | 461 | 57.6 | 8.003 |
@@ -66,31 +67,37 @@ Makeflyeasy(MFE)의 고효율 브러시리스 모터. [Striver Mini VTOL](../../
 | 69.3 | 5024 | 1663.2 | 3.021 |
 | 79.0 | 5501 | 1896 | 2.901 |
 
-## 엔지니어링 도면 치수 요약
+### Engineering drawing dimensions
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 전장 (도면 표기 "50") | 50mm (커넥터 포함 여부는 도면에 라벨 없음, 추정) |
-| 전장 (도면 표기 "47.5") | 47.5mm |
-| 바디 외경 | ⌀50mm |
-| 축 관련 치수 (도면 표기 "⌀14") | ⌀14mm (샤프트 관통 축경인지 도면에 명시 없음, 위치상 추정) |
-| 출력선 길이 | 110mm |
-| 모터 장착 홀 | 4×M4×0.7, ⌀30.0 PCD |
-| 프로펠러 장착 홀 | 4×M3×0.5, ⌀17.0 PCD |
-| 샤프트 어댑터(패들시트) 관련 | ⌀3.1/⌀10.4 (핀), ⌀10.5/⌀25.0 (와셔), M8 나사부 22.0/28.0/36.0mm, 8×⌀3.2 홀 (⌀27.0/⌀15.0/⌀14.0/⌀17.0/**⌀8.0** PCD) |
+| Overall length (drawing label "50") | 50mm (whether this includes the connector is not labelled on the drawing; assumed) |
+| Overall length (drawing label "47.5") | 47.5mm |
+| Body outer diameter | ⌀50mm |
+| Shaft-related dimension (drawing label "⌀14") | ⌀14mm (not stated to be the shaft diameter; inferred from its position) |
+| Output lead length | 110mm |
+| Motor mounting holes | 4×M4×0.7, ⌀30.0 PCD |
+| Propeller mounting holes | 4×M3×0.5, ⌀17.0 PCD |
+| Shaft adapter (prop seat) | ⌀3.1/⌀10.4 (pin), ⌀10.5/⌀25.0 (washer), M8 thread 22.0/28.0/36.0mm, 8×⌀3.2 holes (⌀27.0/⌀15.0/⌀14.0/⌀17.0/⌀8.0 PCD) |
 
-상세 도면 원본: [images/05-engineering-drawings.webp](images/05-engineering-drawings.webp)
+Full drawing: [images/05-engineering-drawings.webp](images/05-engineering-drawings.webp)
 
-## 사진/자료
+## Installation in this aircraft
 
-| 항목 | 파일 |
+| Item | Value |
 |---|---|
-| 제품 개요 (모델명, 외형) | [images/01-overview.webp](images/01-overview.webp) |
-| 성능 개요 (307g, 최대추력 5800g) | [images/02-performance-output.webp](images/02-performance-output.webp) |
-| 엔지니어링 도면 | [images/05-engineering-drawings.webp](images/05-engineering-drawings.webp) |
-| 기본/성능 파라미터 표 | [images/06-basic-and-performance-parameters.webp](images/06-basic-and-performance-parameters.webp) |
-| 테스트 파라미터 표 + 효율 곡선 그래프 | [images/07-test-parameters.webp](images/07-test-parameters.webp) |
+| Quantity | 1 (cruise motor) |
+| ESC | [MFE ESC 6S 100A](../../esc/mfe-esc-6s-100a/README.md#connector-compatibility-checked-2026-08-08) |
+| Lead connector | Mates with the ESC three-phase output (4.0mm female bullet); wired and flown without issues |
 
-## 보유 수량 (SHADE 기체)
+The 4.0mm bullets are not compatible with the VTOL motor/ESC set, which uses 3.5mm.
 
-- 1개 (크루즈 모터)
+## References
+
+| Content | File |
+|---|---|
+| Product overview (model name, exterior) | [images/01-overview.webp](images/01-overview.webp) |
+| Performance overview (307g, 5800g max pull) | [images/02-performance-output.webp](images/02-performance-output.webp) |
+| Engineering drawing | [images/05-engineering-drawings.webp](images/05-engineering-drawings.webp) |
+| Basic and performance parameter table | [images/06-basic-and-performance-parameters.webp](images/06-basic-and-performance-parameters.webp) |
+| Test parameter table and efficiency curve | [images/07-test-parameters.webp](images/07-test-parameters.webp) |

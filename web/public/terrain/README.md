@@ -1,20 +1,28 @@
-# 미션 지형
+# Mission terrain
 
-미션 탭의 「지면 위」 높이·경로 단면·업로드 전 경고가 쓰는 지형 격자다.
+Terrain grid used by the Mission tab for height above ground, the route profile and the pre-upload warnings.
 
-- **출처**: Copernicus DEM GLO-30 (30 m 격자, 2021 공개판), 타일 `N35_00_E128_00`.
-  계정 없이 받는다 — `https://copernicus-dem-30m.s3.amazonaws.com/<이름>/<이름>.tif`
-- **범위**: 위도 35.079~35.479 · 경도 128.453~128.713 (중심 35.279, 128.583, ±0.2° × ±0.13°) — 학교 이륙장(35.181, 128.554)과
-  북면 생태공원(35.378, 128.612)을 함께 덮는다 (2026-11-20). 밖이면 값이 비고, 3D 뷰는 홈 높이의 평평한 땅으로 그린다.
-- **형식**: `dem.bin` int16 LE, 0.1 m 단위, 북→남 행. `dem.json` 의 `lat0`·`lon0` 이 첫 화소 중심, 간격 1″.
-- **다시 만들기**: [`tools/terrain/make_dem.py`](../../../tools/terrain/make_dem.py) — 다른 지역은 중심 좌표를 넘긴다.
+## Data
 
-## 알아 둘 것
+| Item | Value |
+|---|---|
+| Source | Copernicus DEM GLO-30 (30 m grid, 2021 release), tile `N35_00_E128_00`. Downloadable without an account: `https://copernicus-dem-30m.s3.amazonaws.com/<name>/<name>.tif` |
+| Coverage | Latitude 35.079 to 35.479, longitude 128.453 to 128.713 (centre 35.279, 128.583, ±0.2° × ±0.13°). Covers both the school takeoff site (35.181, 128.554) and Bungmyeon eco-park (35.378, 128.612) (2026-11-20). Outside it values are empty and the 3D view draws flat ground at home elevation |
+| Format | `dem.bin`: int16 LE, 0.1 m units, rows north to south. In `dem.json`, `lat0`/`lon0` are the centre of the first pixel; spacing 1″ |
 
-- 해발은 EGM2008 기준이다. 이륙장에서 30 m 격자 값 약 36 m, 10/13 실비행 GNSS 40.2 m (`log_69`).
-- 레이더(X밴드)로 잰 지표면이라 숲에서는 땅보다 높고 나무 꼭대기보다 낮게 나온다. 전선·철탑은 없다.
-  기준은 `MIS_CLEAR` (10 m).
-- 30 m 격자 하나 안에서도 경사면은 수십 m 차이가 난다 (이륙장 바로 옆 30~51 m).
+## Regenerating
+
+Use [`tools/terrain/make_dem.py`](../../../tools/terrain/make_dem.py). For another area, pass the centre coordinates.
+
+## Notes
+
+- Elevations are relative to EGM2008. At the takeoff site the 30 m grid gives about 36 m; GNSS in the 10/13 flight
+  gave 40.2 m (`log_69`).
+- It is a radar (X-band) surface, so in forests it reads higher than the ground and lower than the treetops. Power
+  lines and pylons are not included. The clearance threshold is `MIS_CLEAR` (10 m).
+- Within a single 30 m cell, slopes can differ by tens of metres (30 to 51 m right next to the takeoff site).
+
+## Attribution
 
 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
 by the European Union and ESA; all rights reserved.

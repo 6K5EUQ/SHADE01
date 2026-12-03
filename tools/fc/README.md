@@ -1,61 +1,64 @@
-# FC 에 붙는 도구
+# FC tools
 
-| 도구 | 대상 | 경로 |
+Scripts that connect to the flight controller to read or write its SD files, mission and parameters.
+
+## Tools
+
+| Tool | Target | Protocol |
 |---|---|---|
-| [`fcport.py`](fcport.py) | FC 포트 고르기 — USB id(Pixhawk 6C)·첫 하트비트(PX4·VTOL) 확인 | — |
-| [`extras_push.py`](extras_push.py) | `/fs/microsd/etc/extras.txt` (TELEM1 스트림) | MAVFTP |
+| [`fcport.py`](fcport.py) | Picks the FC port: USB id (Pixhawk 6C) and first heartbeat (PX4, VTOL) | — |
+| [`extras_push.py`](extras_push.py) | `/fs/microsd/etc/extras.txt` (TELEM1 streams) | MAVFTP |
 | [`loggertopics_push.py`](loggertopics_push.py) | `/fs/microsd/etc/logging/logger_topics.txt` | MAVFTP |
-| [`mission_push.py`](mission_push.py) | **미션 전량** (CLI) | MISSION 프로토콜 |
-| [`missionlib.py`](missionlib.py) | 미션 읽기·쓰기 공용 — `mission_push.py` 와 SHADEX 백엔드가 같이 쓴다 | MISSION 프로토콜 |
-| [`param_backup.py`](param_backup.py) | 파라미터 전량 → `.params` | PARAM |
-| [`param_restore.py`](param_restore.py) | `.params` → FC | PARAM |
-| [`reboot.py`](reboot.py) | 재부팅 | — |
-| [`elrs_hz.py`](elrs_hz.py) | ELRS 경로 도착 Hz 재기 (읽기 전용) — [MEASURING.md](MEASURING.md) | 백팩 UDP |
+| [`mission_push.py`](mission_push.py) | Whole mission (CLI) | MISSION protocol |
+| [`missionlib.py`](missionlib.py) | Shared mission read/write, used by `mission_push.py` and the SHADEX backend | MISSION protocol |
+| [`param_backup.py`](param_backup.py) | All parameters to `.params` | PARAM |
+| [`param_restore.py`](param_restore.py) | `.params` to FC | PARAM |
+| [`reboot.py`](reboot.py) | Reboot | — |
+| [`elrs_hz.py`](elrs_hz.py) | Measures arrival Hz on the ELRS path (read-only), see [MEASURING.md](MEASURING.md) | Backpack UDP |
 
-`extras_push.py`·`mission_push.py` 는 `backup` / `verify` / `push` 세 갈래이고 **`push` 만 FC 에 쓴다.**
-붙을 때마다 `SAFETY_ARMED` 를 보고 **ARM 이면 중단**한다.
+`extras_push.py` and `mission_push.py` have three modes, `backup` / `verify` / `push`; only `push` writes to the FC.
+On every connection they check `SAFETY_ARMED` and abort if the vehicle is armed.
 
-미션은 [`missions/README.md`](../../missions/README.md) 가 정본이다 —
-허용 명령(84·85·3000)과 5초 호버를 적는 법이 거기 있다.
-
----
+Missions are documented in [`missions/README.md`](../../missions/README.md), including the allowed commands (84, 85,
+3000) and how to write the 5 s hover.
 
 ## `extras.txt`
 
-FC SD 의 `/fs/microsd/etc/extras.txt` 를 MAVFTP 로 받고 올린다.
-2026-09-11 실제 적용에 쓴 스크립트다.
+Downloads and uploads `/fs/microsd/etc/extras.txt` on the FC SD card over MAVFTP. This is the script used for the
+2026-09-11 change.
 
-🔴 **FC 에 쓴다.** 작업 전 [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) 를 읽어라.
+> [!WARNING]
+> This writes to the FC. Read [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) first.
 
-## 순서
+### Usage
 
 ```bash
-# rim3 (FC 가 붙은 PC) 에서
-systemctl --user stop shade-bridge          # 포트 독점 해제 — kill 금지
+# on rim3 (the PC with the FC attached)
+systemctl --user stop shade-bridge          # release the port; do not kill
 
 .venv/bin/python tools/fc/extras_push.py backup --backup ~/fc-backup/extras.txt.fcbak-$(date +%Y%m%d-%H%M%S)
-.venv/bin/python tools/fc/extras_push.py verify --backup <위 파일> --new config/extras.txt
+.venv/bin/python tools/fc/extras_push.py verify --backup <file above> --new config/extras.txt
 .venv/bin/python tools/fc/extras_push.py push   --new config/extras.txt
-.venv/bin/python tools/fc/reboot.py         # extras.txt 는 부팅 때만 읽힌다
+.venv/bin/python tools/fc/reboot.py         # extras.txt is read only at boot
 
-systemctl --user start shade-bridge         # 🔴 반드시 되살린다
+systemctl --user start shade-bridge         # always restart it
 ```
 
-## 지켜지는 것
+### Safeguards
 
-| | |
+| Check | Behaviour |
 |---|---|
-| ARM 검사 | FC 에 붙을 때마다 `SAFETY_ARMED` 를 보고, ARM 이면 **중단**한다 |
-| 첫 줄 | `verify` 가 `ms5525dso …`(에어스피드 기동)를 바이트로 대조한다. 다르면 중단 |
-| 되읽기 | `push` 가 올린 뒤 **새 연결로** 되읽어 CRC32 를 대조한다 |
-| 백업 | `backup` 없이 `push` 하지 마라. 되돌릴 근거가 사라진다 |
+| Arm check | Checks `SAFETY_ARMED` on every connection and aborts if armed |
+| First line | `verify` compares the `ms5525dso …` line (airspeed sensor start) byte for byte and aborts on mismatch |
+| Read-back | After upload, `push` reads the file back over a new connection and compares CRC32 |
+| Backup | Do not `push` without a `backup`; otherwise there is nothing to roll back to |
 
-## 함정
+## Known issues
 
-- ⚠️ **`cmd_put` 직후 같은 세션으로 되읽으면 `no sessions available`.** 쓰기 세션이
-  안 닫혀서다. 스크립트는 연결을 새로 연다 — 이 에러가 나도 **업로드는 성공했을 수
-  있다.** 되읽기 CRC 로만 판정해라.
-- ⚠️ **`-r 0` 은 스트림을 끄지 않고 `inf` 로 켠다.** 억제는 `-r 0.01`.
-- ⚠️ **`SET_MESSAGE_INTERVAL` 로는 TELEM1 이 안 바뀐다.** 레이트는 MAVLink
-  인스턴스별이고 USB 직결·브리지는 전부 USB 인스턴스다. `extras.txt` + 재부팅뿐이다.
-- ⚠️ **USB 로 보이는 Hz 는 TELEM1 의 Hz 가 아니다.** ELRS 실측은 백팩 경로로 해야 한다.
+- Reading back on the same session right after `cmd_put` returns `no sessions available`, because the write session
+  is not closed. The script opens a new connection. Even with this error the upload may have succeeded; judge only by
+  the read-back CRC.
+- `-r 0` does not disable a stream; it sets it to `inf`. Use `-r 0.01` to suppress.
+- `SET_MESSAGE_INTERVAL` does not change TELEM1. Rates are per MAVLink instance, and the USB link and the bridge are
+  both on the USB instance. Only `extras.txt` plus a reboot changes TELEM1.
+- The Hz seen over USB is not the TELEM1 Hz. ELRS measurements must be taken on the backpack path.

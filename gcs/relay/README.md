@@ -1,27 +1,36 @@
-# Tailscale 피어 릴레이 (central) — 시험 후 철회 (2026-11-18)
+# Tailscale peer relay (central): tested and withdrawn (2026-11-18)
 
-Pi5(LTE)↔rim3 가 도쿄 중계(DERP, TCP)를 타서 지연이 컸던 11/17 이후, 국내 공인 IP·UPnP 공유기인 **central**
-(BEWE 운영 서버)을 Tailscale 피어 릴레이(UDP 40000)로 세워 비교했다. **이득이 작고 의존(BEWE 서버·가정 인터넷·
-공유기 포트·cron·정책 규칙)만 늘어 같은 날 철회했다.** 지금은 그냥 Tailscale(도쿄 DERP)이다.
+After 11/17, when Pi5 (LTE) to rim3 traffic went through the Tokyo relay (DERP, TCP) with high latency, **central**
+(the BEWE production server, with a domestic public IP and a UPnP router) was set up as a Tailscale peer relay
+(UDP 40000) for comparison. **The gain was small and it only added dependencies (BEWE server, home internet, router
+port, cron, policy rules), so it was withdrawn the same day.** The current setup is plain Tailscale (Tokyo DERP).
 
-## 측정 — rim3 ↔ Pi5 왕복 (ping 40~80회, 2026-11-18 15:4x)
+## Measurements: rim3 to Pi5 round trip (40 to 80 pings, 2026-11-18 15:4x)
 
-| 망 | 경로 | 부하 없음 | 400 KB/s | 1 MB/s |
+| Network | Path | No load | 400 KB/s | 1 MB/s |
 |---|---|---|---|---|
-| Pi5 LTE | central 중계 (UDP) | 평균 154 · 최대 401 ms | 평균 106 · 최대 268 | 평균 114 · 최대 162 |
-| Pi5 LTE | 도쿄 DERP (TCP) | 평균 135 · 최대 210 | 평균 114 · 최대 191 | 평균 134 · 최대 471 |
-| 같은 와이파이 (직접을 막고) | central 중계 | 평균 138 · 최대 213 | — | — |
-| 같은 와이파이 (직접을 막고) | 도쿄 DERP | 평균 88 · 최대 99 | — | — |
+| Pi5 LTE | central relay (UDP) | avg 154, max 401 ms | avg 106, max 268 | avg 114, max 162 |
+| Pi5 LTE | Tokyo DERP (TCP) | avg 135, max 210 | avg 114, max 191 | avg 134, max 471 |
+| Same Wi-Fi (direct path blocked) | central relay | avg 138, max 213 | — | — |
+| Same Wi-Fi (direct path blocked) | Tokyo DERP | avg 88, max 99 | — | — |
 
-- 부하는 Pi5 → rim3 Tailscale 위 TCP 를 실제 속도로 흘렸다 (받은 쪽 400·1000 KB/s 확인).
-- 중계가 나은 것은 1 MB/s 의 최대값(TCP 줄 서기)뿐. 캠은 시동 중 360p 10 fps 상한·지연 시 멈춤으로 바뀌어(같은 날)
-  비행 중 그런 부하가 거의 없다. 와이파이에서는 central 까지가 50~60 ms 라 도쿄보다 느렸다.
-- 11/17 의 1.8~5.7 초 지연은 이날 두 경로 모두 재현되지 않았다 — 그 시각 LTE 셀 상황 탓이 컸던 것으로 본다(추정).
+- Load was real TCP traffic from Pi5 to rim3 over Tailscale (400 and 1000 KB/s confirmed at the receiver).
+- The relay was better only on the 1 MB/s maximum (TCP queueing). The camera was changed the same day to a
+  360p 10 fps cap while armed and to pause when delayed, so that much load is rare in flight. On Wi-Fi, reaching
+  central took 50 to 60 ms, slower than Tokyo.
+- The 1.8 to 5.7 s delays of 11/17 did not reproduce on either path that day. The likely cause was the LTE cell
+  conditions at that time (an estimate).
 
-## 되돌린 것
+## What was reverted
 
-central `tailscale set --relay-server-port=""` · cron 삭제 · 공유기 UPnP UDP 40000 매핑 삭제(조회로 없음 확인) ·
-central `~/shade-relay` 삭제 · Tailscale 정책의 relay grant 삭제(원래 정책으로 복원, 되읽어 일치 확인).
+- central: `tailscale set --relay-server-port=""`
+- cron job deleted
+- Router UPnP UDP 40000 mapping deleted (confirmed absent by query)
+- central `~/shade-relay` deleted
+- Relay grant removed from the Tailscale policy (original policy restored, read back and confirmed identical)
 
-다시 할 때: Tailscale KB 1591 (peer relays) · 관리 콘솔 grant `tailscale.com/cap/relay` (src 기기 → dst 중계) ·
-중계 기기의 UDP 포트를 밖에서 열어야 한다.
+## Re-enabling
+
+- Tailscale KB 1591 (peer relays)
+- Admin console grant `tailscale.com/cap/relay` (src devices to dst relay)
+- The relay device's UDP port must be reachable from outside.

@@ -1,24 +1,29 @@
-# qgclog — PX4 비행 로그 분석기
+# qgclog
 
-ULog(`.ulg`)를 읽어 **무엇이 문제였고, 무엇이 잘 됐고, 다음에 뭘 고쳐야 하는지**를 뽑는다.
+PX4 flight log analyser. Reads a ULog (`.ulg`) and reports what went wrong, what went well and what to fix next.
+
+## Usage
 
 ```bash
-./qgc log list        # 최근 비행 나열 — 1 이 가장 최근
-./qgc log 1           # 1번 비행 분석
-./qgc log <path.ulg>  # 경로 직접 지정
+./qgc log list        # list recent flights; 1 is the most recent
+./qgc log 1           # analyse flight 1
+./qgc log <path.ulg>  # analyse a specific file
 ```
 
-> 🔴 **`pyulog` 를 직접 부르지 마라** — 커스텀 분석도 `qgclog._load(path)` 를 거쳐라.
-> 원인·확인법은 [PARSING.md](../../PARSING.md).
+`./shade01 log ...` and `tools/qgclog/qgclog` run the same thing.
 
-**FC 에서 로그 받아오기**: [FETCHING.md](FETCHING.md) — QGC 없이 USB 만으로,
-MAVFTP 버스트로 7.6MB 를 18초에. `fcfetch.py` 사용.
+> [!IMPORTANT]
+> Do not call `pyulog` directly. Custom analysis also goes through `qgclog._load(path)`. Cause and how to check:
+> [PARSING.md](../../PARSING.md).
 
-`tools/qgclog/qgclog` 를 직접 불러도 같다.
+Downloading logs from the FC: [FETCHING.md](FETCHING.md). USB only, no QGC; MAVFTP burst reads fetch 7.6 MB in 18 s,
+using `fcfetch.py`.
 
-## 출력 예
+### Example output
 
-```
+The tool prints its report in Korean.
+
+```text
 비행 로그 분석  log_85_2026-8-22-14-11-06.ulg
   일시      2026-08-22 14:07:43 KST
   비행시간  107초 (1.8분)
@@ -35,41 +40,44 @@ MAVFTP 버스트로 7.6MB 를 18초에. `fcfetch.py` 사용.
   ...
 ```
 
-## 자동 검출 항목과 임계값
+## Requirements
 
-| 항목 | 임계값 | 근거 |
+`pyulog`, `numpy`. The launcher looks for an interpreter in this order: `$QGCLOG_PYTHON`, the repository's
+`.venv/bin/python`, `python3`, `python`. Creating the venv: [PARSING.md](../../PARSING.md).
+
+## Configuration
+
+### Detection thresholds
+
+| Item | Threshold | Basis |
 |---|---|---|
-| 전류 | 연속 45A / 순간 90A | Holybro [Connector & Wire Rating](https://docs.holybro.com/power-module-and-pdb/power-module/connector-and-wire-rating) — XT90 @10AWG |
-| 셀 전압 | 3.5V | 6S LiPo 경고선 |
-| 진동 | 10 경고 / 30 위험 | PX4 `accel_vibration_metric` 권장 범위 |
-| 클리핑 | > 0 | IMU 포화는 무조건 이상 |
-| EKF innovation | test ratio > 1.0 | PX4 정의상 1.0 = 거부 임계 |
-| 에어스피드 | 평균 < 0 | 물리적으로 불가능한 값 |
-| 자세 | 경사 45° | 멀티로터 정상 운용 범위 — 고정익(vtol FW) 구간은 제외 |
-| 미배분 토크 | 0.3 | 제어 배분 여유 소진 |
-| 자기 간섭 | 전류-자기장 상관 0.5 | 전력선 간섭 판정 |
+| Current | 45 A continuous / 90 A peak | Holybro [Connector & Wire Rating](https://docs.holybro.com/power-module-and-pdb/power-module/connector-and-wire-rating), XT90 @10AWG |
+| Cell voltage | 3.5 V | 6S LiPo warning level |
+| Vibration | 10 warning / 30 critical | PX4 `accel_vibration_metric` recommended range |
+| Clipping | > 0 | Any IMU saturation is abnormal |
+| EKF innovation | test ratio > 1.0 | By PX4 definition 1.0 is the rejection threshold |
+| Airspeed | mean < 0 | Physically impossible |
+| Attitude | 45° tilt | Normal multirotor range; fixed-wing (VTOL FW) segments are excluded |
+| Unallocated torque | 0.3 | Control allocation margin exhausted |
+| Magnetic interference | current–field correlation 0.5 | Power-line interference |
 
-**기체가 바뀌면 `qgclog.py` 상단 상수를 고친다.** 위 값은 [SHADE 기체](../../README.md) 기준
-— 특히 45A 는 [PM08 XT90 병목](../../components/power/holybro-pm08-can/README.md#-전류-용량-주의)에서 온 값이다.
+If the airframe changes, edit the constants at the top of `qgclog.py`. The values above are for the
+[SHADE airframe](../../README.md); in particular 45 A comes from the
+[PM08 XT90 bottleneck](../../components/power/holybro-pm08-can/README.md#current-capacity).
 
-## 해석 주의
+### Log directory search order
 
-- **failsafe 플래그 대부분은 정상이다.** `auto_mission_missing`,
-  `gcs_connection_lost`, `offboard_control_signal_lost` 는 미션 없이 수동 비행하면 항상 뜬다.
-- **시각은 arm 시점 기준 상대초.**
-- **자동 판정은 맥락을 모른다** — 의도한 급기동인지 제어 이탈인지 로그만으로는 구분 못 한다.
-
-## 의존성
-
-`pyulog`, `numpy`. 런처가 `$QGCLOG_PYTHON` → **리포의 `.venv/bin/python`** → `python3` → `python` 순으로 찾는다.
-venv 만들기는 [PARSING.md](../../PARSING.md).
-
-## 로그 디렉토리 탐색 순서
-
-`--dir` > `$QGC_LOG_DIR` > 리포의 `logs/` > `~/SHADE01/logs` > `~/SHADE01/QGroundControl/Logs` >
+`--dir` > `$QGC_LOG_DIR` > the repository's `logs/` > `~/SHADE01/logs` > `~/SHADE01/QGroundControl/Logs` >
 `~/QGroundControl/SHADE01/logs` > `~/QGroundControl/Logs` > `~/Documents/QGroundControl/Logs` > `./Logs`
 
-## 분석 기록
+## Interpreting results
 
-비행별 리포트는 [`flights/`](../../flights/) 에 누적한다. 추세(진동 증가, 전류 상승,
-배터리 열화)는 단일 비행이 아니라 **여러 비행을 겹쳐봐야** 보인다.
+- Most failsafe flags are normal. `auto_mission_missing`, `gcs_connection_lost` and `offboard_control_signal_lost`
+  always appear in a manual flight without a mission.
+- Times are seconds relative to arming.
+- Automatic findings have no context: the log alone cannot tell an intended aggressive manoeuvre from loss of control.
+
+## Flight reports
+
+Per-flight reports accumulate in [`flights/`](../../flights/). Trends (rising vibration, rising current, battery
+ageing) only show when several flights are compared, not from a single flight.

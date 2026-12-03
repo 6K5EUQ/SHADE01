@@ -1,96 +1,122 @@
 # SHADEX
 
-SHADE01 데스크톱 지상국. 설계 정본은 [DESIGN.md](DESIGN.md). 셸·백엔드·링크 서비스·미션 편집·업로드까지 쓴다.
+Desktop ground station for SHADE01. The design reference is [DESIGN.md](DESIGN.md). It includes the shell, backend,
+link service, mission editing and upload.
 
-## 실행
+## Usage
 
+```bash
+shadex/scripts/shadex-run.sh        # runs npm ci on first start
+shadex/scripts/install-desktop.sh   # app menu entry + desktop icon
 ```
-shadex/scripts/shadex-run.sh        # 첫 실행에 npm ci
-shadex/scripts/install-desktop.sh   # 앱 메뉴 + 바탕화면 아이콘
-```
 
-`git pull` 이 곧 업데이트다 (소스에서 바로 실행).
+`git pull` is the update mechanism; the app runs directly from source.
 
-## 구조
+## Architecture
 
-| 경로 | 역할 |
+| Path | Role |
 |---|---|
-| `app/main.js` | 백엔드를 자식으로 띄우고 `http://127.0.0.1:4500/cockpit?app=1` 창을 연다. 창을 닫으면 백엔드 종료. 시동 중 닫으면 확인창 |
-| `app/preload.js` | 1초마다 IPC 로 main 에 창 신호 — `POST /api/alive` 는 `main.js` 가 보낸다 |
-| `backend/server.py` | `127.0.0.1:4500` — 정적(`web/public`), 트래커(4400) 프록시, GCS 하트비트, 점검 스트림, 공유, 타일 캐시 |
-| `backend/mission.py` | 미션 읽기·검사·업로드·되읽기·`FC_CHANGELOG` 기록·커밋·푸시 |
-| `backend/logsync.py` | FC 로그 → 랩서버 (`shadex logs sync`) |
-| `link/shadex_link.py` | 링크 서비스 (`shadex-link.service`) — USB·LTE(기체 Pi5)·ELRS 링크와 트래커·백엔드·QGC 를 잇는다 |
+| `app/main.js` | Starts the backend as a child process and opens a window on `http://127.0.0.1:4500/cockpit?app=1`. Closing the window stops the backend. Closing while armed asks for confirmation |
+| `app/preload.js` | Sends a window signal to main over IPC every second. `POST /api/alive` is sent by `main.js` |
+| `backend/server.py` | `127.0.0.1:4500`: static files (`web/public`), tracker (4400) proxy, GCS heartbeat, preflight check stream, sharing, tile cache |
+| `backend/mission.py` | Mission read, check, upload, read-back, `FC_CHANGELOG` entry, commit, push |
+| `backend/logsync.py` | FC logs to the lab server (`shadex logs sync`) |
+| `link/shadex_link.py` | Link service (`shadex-link.service`): connects the USB, LTE (aircraft Pi5) and ELRS links to the tracker, backend and QGC |
 | `cli/shadex.py` | CLI (`shadex …`) |
-| `tools/prefetch_tiles.py` | 비행장 타일 미리 저장 |
+| `tools/prefetch_tiles.py` | Pre-downloads map tiles for the airfield |
 
 ## CLI
 
-```
-shadex/scripts/install-cli.sh       # ~/.local/bin/shadex 링크
+```bash
+shadex/scripts/install-cli.sh       # links ~/.local/bin/shadex
 ```
 
-모든 명령은 백엔드(`127.0.0.1:4500`, `SHADEX_URL`)를 거친다. 앱이 떠 있으면 그 백엔드를, 없으면 그 명령 동안만 임시 백엔드를 띄운다
-(alive 를 안 보내므로 지상국 하트비트 없음). 모든 명령에 `--json`.
+Every command goes through the backend (`127.0.0.1:4500`, `SHADEX_URL`). If the app is running it uses that
+backend; otherwise it starts a temporary backend for the duration of the command (which sends no alive, so no
+ground-station heartbeat). Every command accepts `--json`.
 
-| 명령 | 하는 일 |
+| Command | Action |
 |---|---|
-| `shadex status [-w [초]]` | 링크·시동·비행모드·배터리·GPS·고도·속도·미션 진행·하트비트·공유 |
-| `shadex link [auto\|usb\|lte\|wifi]` | 링크 보기·선택 (`wifi` = ELRS). 자동은 USB → LTE → ELRS |
-| `shadex share [on\|off]` | 웹 실시간 공유 |
-| `shadex mission read [--out 파일.plan]` | FC 미션 표 |
-| `shadex mission list` · `show <이름>` · `check <파일\|이름>` | `missions/` 목록·보기·검사 |
-| `shadex mission upload <파일\|이름> [--yes]` | 검사 → 확인(y/N) → 업로드 → 되읽기·커밋·푸시. 시동 중이면 거부 |
-| `shadex mission save <이름> <파일.plan>` | `missions/` 에 번호 붙여 저장 |
-| `shadex check [-t 초]` | 비행 전 점검. 종료코드 0 GO · 1 NO-GO · 2 확인 필요 |
-| `shadex logs` | 로그 목록 |
-| `shadex logs sync [--dry]` | FC 로그 → 랩서버 (없는 것만 받아 올리고 야외 판정·번호 부여). 시동 중이면 거부 |
-| `shadex tiles prefetch [--lat --lon --radius-km --zoom]` | 비행장 타일 미리 저장 |
-| `shadex run` | 창 없는 앱 — 백엔드를 띄우고 1초마다 alive. 시동 중 Ctrl-C 는 한 번 더 확인 |
+| `shadex status [-w [sec]]` | Link, arm state, flight mode, battery, GPS, altitude, speed, mission progress, heartbeat, sharing |
+| `shadex link [auto\|usb\|lte\|wifi]` | Show or select the link (`wifi` = ELRS). Auto order is USB, LTE, ELRS |
+| `shadex share [on\|off]` | Web live sharing |
+| `shadex mission read [--out file.plan]` | FC mission table |
+| `shadex mission list` · `show <name>` · `check <file\|name>` | List, show and check missions in `missions/` |
+| `shadex mission upload <file\|name> [--yes]` | Check, confirm (y/N), upload, then read back, commit and push. Refused while armed |
+| `shadex mission save <name> <file.plan>` | Save into `missions/` with a number prefix |
+| `shadex check [-t sec]` | Preflight check. Exit code 0 GO, 1 NO-GO, 2 needs review |
+| `shadex logs` | Log list |
+| `shadex logs sync [--dry]` | FC logs to the lab server (fetches and uploads only missing ones, applies the outdoor test and assigns numbers). Refused while armed |
+| `shadex tiles prefetch [--lat --lon --radius-km --zoom]` | Pre-download airfield tiles |
+| `shadex run` | Windowless app: starts the backend and sends alive every second. Ctrl-C while armed asks once more |
 
-이름은 `02-hover-test` · `02` · `hover-test` 모두 된다.
+Mission names can be given as `02-hover-test`, `02` or `hover-test`.
 
-## GCS 하트비트
+## GCS heartbeat
 
-rim3 앱만 보낸다. 창의 alive 가 3초 끊기면 멈춘다 (FC 는 10초 뒤 RTL). 상태: `GET /api/hb`.
-정본은 [DESIGN.md 하트비트](DESIGN.md#하트비트).
+Only the app on rim3 sends it. It stops when the window's alive signal has been missing for 3 s (the FC then
+returns to launch after 10 s). Status: `GET /api/hb`. The reference is [DESIGN.md heartbeat](DESIGN.md#하트비트).
 
-지키는 것 (2026-11-18):
-- **콕핏 신호가 근거다** — 콕핏이 끝까지 떠서 1초마다 내는 신호가 없으면 alive 도 없다(깨진 화면은 하트비트를 안 낸다).
-- **멈춘 화면은 앱이 바로 다시 띄운다** — 신호가 3초(새로 뜬 화면은 10초) 끊기면, 20초에 한 번까지. RTL(약 13초) 전에 돌아오게.
-- **화면 파일은 앱을 켤 때 것만** — 비행 중 다시 떠도 `git pull`·편집 중 파일이 안 섞인다. 새 화면은 앱을 다시 켜야 반영.
-  🔴 그래도 백엔드가 죽어 다시 뜰 땐 디스크의 코드를 읽는다 — **비행 중 rim3 에서 `git pull` 하지 마라.**
-- **종료 신호(SIGTERM·SIGINT·SIGHUP)는 창 닫기와 같은 확인을 지난다.** 백엔드는 SIGTERM 을 무시하고 앱이 stdin 을 닫아 내린다. `kill -9` 는 못 막는다.
-- **기록은 `~/.cache/shadex/app.log`** (앱·백엔드 함께, 20 MB 넘으면 `.1`) — 화면 잠금 뒤 출력 파이프가 끊겨도 앱이 안 멈춘다.
+Safeguards (2026-11-18):
 
-## ku·gram·sw 원격 앱
+- **The cockpit signal is the basis.** Without the signal the fully loaded cockpit sends every second, there is no
+  alive (a broken screen sends no heartbeat).
+- **A stalled screen is reloaded by the app immediately**: when the signal is missing for 3 s (10 s for a freshly
+  loaded screen), at most once per 20 s, so it recovers before RTL (about 13 s).
+- **Screen files are those from app start only.** A reload in flight does not pick up files changed by `git pull`
+  or editing. A new screen requires restarting the app.
+- **Termination signals (SIGTERM, SIGINT, SIGHUP) go through the same confirmation as closing the window.** The
+  backend ignores SIGTERM; the app shuts it down by closing its stdin. `kill -9` cannot be intercepted.
+- **The log is `~/.cache/shadex/app.log`** (app and backend together, rotated to `.1` above 20 MB), so the app does
+  not hang when the output pipe breaks after the screen locks.
 
-같은 앱을 ku·gram·sw 에서 켜면 원격(remote)으로 돈다 — 호스트 이름이 `rim3` 가 아니면 원격 (`SHADEX_ROLE` 로 덮는다).
-화면은 rim3 앱과 같고, `/api/*` 는 **기체 Pi5 백엔드**의 Tailscale 입구(`100.113.82.108:4500`, `SHADEX_MASTER`)로 넘긴다.
-🔴 **FC 미션 읽기·업로드·FC 값 쓰기는 rim3 앱만** (2026-11-08) — Pi5 백엔드가 `SHADEX_FC_CONTROL=0` 으로 거절하고(403), 원격 앱엔 그 버튼이 없다.
-저장된 미션 보기·편집·검사, 공유, 점검, 로그 올리기, 캠은 된다. 캠은 한 번에 한 PC — 먼저 켠 PC 가 끌 때까지 다른 PC 는 「사용 중」.
+> [!WARNING]
+> If the backend dies and restarts, it loads the code on disk. Do not run `git pull` on rim3 during a flight.
 
-**녹화 영상은 재생한 PC 의 `~/Videos/shade01/` 에 남는다** (2026-11-18) — 처음 재생할 때 Pi5 에서 받아 두고 지우지 않는다(디스크는 직접 관리). 예전 자리 `~/.cache/shadex/camrec/` 의 것은 앱을 켤 때 옮긴다. Pi5 원본은 30일 뒤 지워진다.
+## Remote app on ku, gram and sw
 
-- 입구는 `SHADEX_PEERS`(기본 ku-dgs1·rim3·gram·sw) 주소만 받고, `alive`(하트비트)·정적 파일·브라우저 요청은 거부한다.
-- 원격 앱은 켜져 있는 동안에만 묻는다: 실시간 상태 초당 2번(gzip ~1 KB), 상태 칸 2초. 창이 가려지면 묻지 않는다.
-- 지도 타일은 그 PC 가 받고, 로그 목록·재생은 웹(랩서버)에서 받는다 — Pi5 LTE 업링크를 쓰지 않는다.
-- 설치: `git pull` 후 `shadex/scripts/install-desktop.sh` (첫 실행에 npm ci).
+The same app started on ku, gram or sw runs in remote mode. It is remote whenever the hostname is not `rim3`
+(override with `SHADEX_ROLE`). The screen is the same as the rim3 app; `/api/*` is forwarded to the **aircraft Pi5
+backend** at its Tailscale address (`100.113.82.108:4500`, `SHADEX_MASTER`).
 
-## 디버깅 (다른 PC 에서 앱 창 보기)
+> [!IMPORTANT]
+> Reading or uploading FC missions and writing FC values is done only by the rim3 app (2026-11-08). The Pi5 backend
+> refuses with `SHADEX_FC_CONTROL=0` (403), and the remote app has no such buttons.
 
-앱은 원격 디버깅을 `127.0.0.1:9222` (rim3 루프백)에만 연다. gram 등에서:
+Viewing, editing and checking stored missions, sharing, preflight checks, log upload and the camera all work. The
+camera is one PC at a time: until the PC that turned it on turns it off, other PCs see "in use" (`사용 중`).
 
-```
+**Recorded video stays in `~/Videos/shade01/` on the PC that played it** (2026-11-18). It is downloaded from the
+Pi5 on first playback and never deleted (manage the disk yourself). Files in the old location
+`~/.cache/shadex/camrec/` are moved there when the app starts. Originals on the Pi5 are deleted after 30 days.
+
+- The Pi5 entry point accepts only addresses in `SHADEX_PEERS` (default ku-dgs1, rim3, gram, sw) and rejects
+  `alive` (heartbeat), static files and browser requests.
+- The remote app polls only while running: live state twice per second (gzip, about 1 KB) and status fields every
+  2 s. It stops polling while the window is hidden.
+- Map tiles are fetched by that PC; the log list and playback come from the website (lab server). The Pi5 LTE
+  uplink is not used for them.
+- Install: `git pull`, then `shadex/scripts/install-desktop.sh` (npm ci on first start).
+
+## Debugging
+
+Viewing the app window from another PC. The app opens remote debugging only on `127.0.0.1:9222` (rim3 loopback).
+From gram or another PC:
+
+```bash
 ssh -N -L 9222:127.0.0.1:9222 rim3@rim3
 ```
 
-크롬 `chrome://inspect` → Configure 에 `localhost:9222` → 「SHADE01」 아래 inspect. 실제 앱 창의 화면·콘솔·네트워크가 보인다.
-🔴 DevTools 는 앱 창 그대로라 버튼·콘솔 명령이 실기에 간다 (미션 업로드 등). 보기·디버깅만 한다.
+In Chrome, open `chrome://inspect`, add `localhost:9222` under Configure, then click inspect under "SHADE01". This
+shows the real app window's screen, console and network.
 
-## 시험
+> [!WARNING]
+> DevTools attaches to the live app window, so buttons and console commands act on the real aircraft (mission
+> upload and so on). Use it only for viewing and debugging.
 
-```
+## Tests
+
+```bash
 .venv/bin/python -m pytest shadex/backend -q
 .venv/bin/python -m pytest shadex/cli -q
 .venv/bin/python shadex/tools/prefetch_tiles.py --lat 35.1811 --lon 128.5538 --radius-km 2 --zoom 14-19 --dry

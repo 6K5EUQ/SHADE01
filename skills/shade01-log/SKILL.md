@@ -143,7 +143,7 @@ qgclog 1 --dir ~/다른/Logs
 
 ## 자동 검출 항목
 
-임계값과 근거는 [`tools/qgclog/README.md`](../../tools/qgclog/README.md#자동-검출-항목과-임계값). 정본은 `qgclog.py` 상단 상수다.
+임계값과 근거는 [`tools/qgclog/README.md`](../../tools/qgclog/README.md#detection-thresholds). 정본은 `qgclog.py` 상단 상수다.
 
 ## 해석 시 주의
 

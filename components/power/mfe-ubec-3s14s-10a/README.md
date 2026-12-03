@@ -1,30 +1,36 @@
-# MFE UBEC — 3S-14S 10A (조종면 서보 전원)
+# MFE UBEC 3S-14S 10A (control surface servo power)
 
-Makeflyeasy(MFE) 외장형 UBEC. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md) PNP 동봉 1개 — 보유·운용 중. 조종면 서보([MFE 3054](../../servos/mfe-s3054/README.md) ×5) 전원.
+External UBEC from Makeflyeasy (MFE). One unit comes with the [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)
+PNP kit and is in service. It powers the control surface servos ([MFE 3054](../../servos/mfe-s3054/README.md) ×5).
 
-## 사양
+## Specifications
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 입력 | 3S–14S LiPo |
-| 출력 | 5.3V (구성표·스펙표) — 실물 라벨은 6V |
-| 지속 전류 | 10A |
-| 순간 전류 | 20A (10초) |
-| 크기 / 무게 | 55×33×13mm / 57g |
-| 입력선 | 적/흑 18AWG 60cm, 맨선 |
-| 출력선 | 듀얼 적/흑 22AWG 15cm, 서보 암 커넥터 ×2 |
+| Input | 3S–14S LiPo |
+| Output | 5.3V (configuration list and spec sheet); the label on the unit says 6V |
+| Continuous current | 10A |
+| Burst current | 20A (10 s) |
+| Size / weight | 55×33×13mm / 57g |
+| Input leads | Red/black 18AWG, 60cm, bare ends |
+| Output leads | Dual red/black 22AWG, 15cm, two female servo connectors |
 
-- 🔶 출력 전압 표기가 엇갈린다 (스펙표 5.3V / 라벨 6V). 서보 정격 상한이 6.0V 라 멀티미터 실측으로 확정할 것.
+## Installation in this aircraft
 
-## 우리 결선
+- Output goes to FC MAIN5 `+`/`-` to power the servo rail (`PWM_MAIN_FUNC5=0`). See the
+  [FC documentation](../../fc/holybro-pixhawk-6c-mini/README.md#servo-power-mfe-ubec); the authoritative output
+  layout is in [OPERATIONS.md](../../../OPERATIONS.md).
+- This is a separate supply from the FC's own power (Power1, [PM08](../holybro-pm08-can/README.md)).
 
-- 출력 → FC **MAIN5** `+`/`-` (서보 레일 급전, `PWM_MAIN_FUNC5=0`) — [FC 문서](../../fc/holybro-pixhawk-6c-mini/README.md#서보-전원-mfe-ubec-연결), 배치 정본은 [OPERATIONS.md](../../../OPERATIONS.md).
-- FC 자체 전원(Power1, [PM08](../holybro-pm08-can/README.md))과 별개 계통.
+## Known issues
 
-## 사진/자료
+- The output voltage markings disagree (spec sheet 5.3V, label 6V). The servos are rated up to 6.0V, so measure the
+  output with a multimeter to settle it.
 
-| 항목 | 파일 |
+## References
+
+| Content | File |
 |---|---|
-| 본체 | [images/01-product-photos.png](images/01-product-photos.png) |
-| 스펙표 | [images/02-description-specs.png](images/02-description-specs.png) |
-| 배선 상태 실물 (라벨 "3S-14S 6V 10A") | [images/03-wired-product-photo.png](images/03-wired-product-photo.png) |
+| Unit | [images/01-product-photos.png](images/01-product-photos.png) |
+| Spec sheet | [images/02-description-specs.png](images/02-description-specs.png) |
+| Wired unit (label "3S-14S 6V 10A") | [images/03-wired-product-photo.png](images/03-wired-product-photo.png) |

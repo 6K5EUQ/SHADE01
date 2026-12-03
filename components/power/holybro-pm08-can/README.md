@@ -1,71 +1,90 @@
-# Holybro PM08-CAN — Power Module (14S, 200A)
+# Holybro PM08-CAN power module (14S, 200A)
 
-DroneCAN 파워모듈. 배터리 전압/전류를 CAN 으로 FC 에 보고하고 FC 에 전원을 준다. [배전 캐빈](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)에 [PDB 300A](../holybro-pdb-300a-side-entry/README.md)와 함께 장착. 보유 1개 (PNP 미포함).
+DroneCAN power module. It reports battery voltage and current to the FC over CAN and powers the FC. It is mounted in
+the [distribution cabin](../../../airframes/striver-mini-vtol/README.md#photos) together with the
+[PDB 300A](../holybro-pdb-300a-side-entry/README.md). One unit owned (not included in the PNP kit).
 
-- 공식 문서: https://docs.holybro.com/power-module-and-pdb/power-module-comparison
+- Documentation: https://docs.holybro.com/power-module-and-pdb/power-module-comparison
 
-## 사양
+## Specifications
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 프로세서 | STM32F405RG 168MHz |
-| 입력 전압 | 7–60.9V (2S–14S) |
-| 연속 전류 | 200A |
-| 순간 전류 | 400A @ 25℃ 1초 |
-| 최대 전류 센싱 범위 | 376A |
-| 정확도 | 전압 ±0.1V / 전류 ±5% / 온도 ±1℃ |
-| 전력선 | 8AWG (사전 결선) |
-| FC 전원 출력 | 5.2V(스펙표) / 본체 실크 5.3V, 최대 3A, `POWER1`·`POWER2` 2계통 |
-| FC 연결 커넥터 | Molex CLIK-Mate 2mm 6핀 ×2 |
-| 보유 개체 커넥터 | BAT IN **XT90 암** / BAT OUT **링터미널** |
-| 크기 / 무게 | 45×41×26mm / 185g |
-| 통신 | DroneCAN, 노드 ID **124** |
+| Processor | STM32F405RG 168MHz |
+| Input voltage | 7–60.9V (2S–14S) |
+| Continuous current | 200A |
+| Burst current | 400A @ 25℃, 1 s |
+| Maximum current sensing range | 376A |
+| Accuracy | Voltage ±0.1V / current ±5% / temperature ±1℃ |
+| Power leads | 8AWG (pre-wired) |
+| FC power output | 5.2V (spec sheet) / 5.3V (silkscreen on the unit), 3A max, two outputs `POWER1` and `POWER2` |
+| FC connectors | Molex CLIK-Mate 2mm 6-pin ×2 |
+| Connectors on our unit | BAT IN XT90 female / BAT OUT ring terminal |
+| Size / weight | 45×41×26mm / 185g |
+| Bus | DroneCAN, node ID 124 |
 
-## 전력 경로 (in-line passthrough)
+## Installation in this aircraft
 
-PM08 은 배터리와 PDB 사이에 **직렬**로 들어간다 (병렬 센싱탭 아님).
+### Power path (in-line passthrough)
 
-```
-배터리 [Fullymax 6S 16000mAh, XT90-S 수]
-   │  XT90-S ⟷ XT90 암
+The PM08 is in series between the battery and the PDB (not a parallel sensing tap).
+
+```text
+Battery [Fullymax 6S 16000mAh, XT90-S male]
+   │  XT90-S ⟷ XT90 female
    ▼
-PM08-CAN  [BAT IN] ──내부 션트──► [BAT OUT: 링터미널]
+PM08-CAN  [BAT IN] ──internal shunt──► [BAT OUT: ring terminal]
    │                                       │ 8AWG
    ├─ POWER1 ─► FC Power1 (5.3V) + CAN1    ▼
-   └─ POWER2 ─► 미사용            PDB 300A [BAT-IN 스크류터미널] ─► ESC ×5, UBEC
+   └─ POWER2 ─► unused             PDB 300A [BAT-IN screw terminal] ─► ESC ×5, UBEC
 ```
 
-### ⚠️ 전류 용량 주의
+### Current capacity
 
-1. 직렬 경로의 상한은 PM08 **200A** (PDB 는 300A).
-2. 🔴 배터리 ↔ PM08 **XT90 이 실제 병목**이다 — 상시 초과, 교체 필요. 실측은 [OPERATIONS.md](../../../OPERATIONS.md).
+1. The series path is limited by the PM08 at 200A (the PDB is rated 300A).
+2. The XT90 between the battery and the PM08 is the actual bottleneck.
 
-## FC 연결 (Pixhawk 6C Mini)
+> [!WARNING]
+> The battery-to-PM08 XT90 is exceeded in normal operation and needs replacing. Measurements:
+> [OPERATIONS.md](../../../OPERATIONS.md).
 
-PM08 은 전원+CAN 을 6핀 하나로 내보내고, 6C Mini 는 Power1(6핀)·CAN1(4핀)으로 나눠 받는다 — **동봉 Y자 분기 케이블**로 연결한다.
-6C Mini 에는 Power2 가 없어 **FC 전원 이중화는 불가**, PM08 POWER2 는 유휴.
+### Connection to the FC (Pixhawk 6C Mini)
 
-PM08 POWER1/POWER2 핀 배열 (제품 페이지 Pinout): `5V / 5V / CAN-H / CAN-L / GND / GND`.
+The PM08 carries power and CAN on one 6-pin connector; the 6C Mini takes them on separate Power1 (6-pin) and CAN1
+(4-pin) connectors. The supplied Y-splitter cable joins them. The 6C Mini has no Power2, so redundant FC power is not
+possible and PM08 POWER2 is unused.
 
-### ✅ 실제 결선 (2026-08-11 — 작동 확인 완료)
+PM08 POWER1/POWER2 pinout (product page): `5V / 5V / CAN-H / CAN-L / GND / GND`.
 
-| PM08 POWER1 핀 | 전선 색 | → Pixhawk 6C Mini | 신호 |
+#### Wiring as installed (2026-08-11, verified working)
+
+| PM08 POWER1 pin | Wire colour | → Pixhawk 6C Mini | Signal |
 |---|---|---|---|
-| 1, 2 | 빨강 ×2 | Power1 핀1·2 | VDD5V_BRICK1 |
-| 5, 6 | 검정 ×2 | Power1 핀5·6 | GND |
-| 3 | 노랑 | **CAN1 핀2** | CAN1_H |
-| 4 | 파랑 | **CAN1 핀3** | CAN1_L |
+| 1, 2 | Red ×2 | Power1 pins 1, 2 | VDD5V_BRICK1 |
+| 5, 6 | Black ×2 | Power1 pins 5, 6 | GND |
+| 3 | Yellow | CAN1 pin 2 | CAN1_H |
+| 4 | Blue | CAN1 pin 3 | CAN1_L |
 
-- 미연결(의도): FC CAN1 핀1(VCC — 5V 충돌), Power1 핀3·4(아날로그 센싱용), CAN1 핀4(GND — 동봉 케이블 설계상 비어 있음, FC 내부에서 Power1 GND 와 공통).
-- CAN 값이 튀거나 끊기면 CAN1 GND 한 가닥 추가를 먼저 의심.
+- Intentionally not connected: FC CAN1 pin 1 (VCC, would conflict with 5V), Power1 pins 3 and 4 (analog sensing),
+  CAN1 pin 4 (GND; left empty by the supplied cable design, common with Power1 GND inside the FC).
+- If CAN values jump or drop out, first suspect the missing CAN1 GND and add one wire.
 
-![PM08 본체와 동봉 케이블](images/04-product-with-bundled-cables.png)
+![PM08 unit and supplied cables](images/04-product-with-bundled-cables.png)
 
-### 파라미터 (현행)
+### Parameters (current)
 
-`UAVCAN_ENABLE=2`, `UAVCAN_SUB_BAT=2`, `BAT1_SOURCE=1`(External) — `params/px4_params_20261018-0130-post-wven0.params` 로 확인.
+| Parameter | Value |
+|---|---|
+| `UAVCAN_ENABLE` | `2` |
+| `UAVCAN_SUB_BAT` | `2` |
+| `BAT1_SOURCE` | `1` (External) |
 
-### ⚠️ 노드 ID 가 배터리 ID 로 나간다
+Confirmed in `params/px4_params_20261018-0130-post-wven0.params`.
 
-PX4 는 DroneCAN 노드 ID 를 `BATTERY_STATUS.id` 로 그대로 쓴다 → `id=124`. 바꾸는 파라미터는 없다.
-ELRS 4.1.0 이 이 값을 버려 조종기에 배터리가 안 떴다 — [ELRS 배터리 텔레메트리 수정](../../transmitters/radiomaster-boxer/elrs-battery-telemetry-fix.md).
+## Known issues
+
+### The node ID is reported as the battery ID
+
+PX4 uses the DroneCAN node ID directly as `BATTERY_STATUS.id`, so `id=124`. No parameter changes this.
+ELRS 4.1.0 discarded this value, so the battery did not show on the transmitter. See
+[ELRS battery telemetry fix](../../transmitters/radiomaster-boxer/elrs-battery-telemetry-fix.md).

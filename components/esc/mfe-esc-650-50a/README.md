@@ -1,97 +1,105 @@
-# MFE ESC 650 — 6S 50A (VTOL 모터용)
+# MFE ESC 650 (6S 50A, VTOL motors)
 
-Makeflyeasy(MFE)에서 Striver Mini VTOL 시리즈용으로 커스텀 제작한 브러시리스 ESC. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 **VTOL(수직 이착륙) 모터 4기**에 1개씩 장착되는 부품이며, 보유·운용 4개 (PNP 동봉).
+Brushless ESC custom-made by Makeflyeasy (MFE) for the Striver Mini VTOL series. One ESC drives each of the **four VTOL
+(lift) motors** of the [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md); four owned and in use (included
+with PNP).
 
-- 제조사: Makeflyeasy (MFE), 모델 MFE ESC 650
-- 장착 위치: [로터암-모터 결합부 내부](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료) (탄소튜브 로터암 안에 삽입, 방열 실리콘 패드 + 알루미늄 커버로 마감)
+- Manufacturer: Makeflyeasy (MFE), model MFE ESC 650
+- Location: [inside the rotor arm at the motor joint](../../../airframes/striver-mini-vtol/README.md#photos) (inserted into
+  the carbon rotor-arm tube, finished with a thermal silicone pad and an aluminium cover)
 
-## 모터 호환
+## Specifications
 
-제조사는 이 ESC 를 MFE 5008 KV400 모터에 맞춰 최적화했다고 적는다. 우리 조합은 [MFE M4112 KV460](../../motors/mfe-m4112-kv460/README.md)(스펙표 KV 400) — 비행 수십 편 동안 시동·과전류 문제 없음.
-
-## 성능 사양
-
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 배터리 | 6S LiPo |
-| 연속 전류 | 50A |
-| 순간 전류 (10초) | 70A |
-| BEC | 없음 (NO BEC — 별도 전원 필요) |
-| 무게 | 49g |
-| 전원선(Power Wire) | 16AWG, 51.5cm |
-| 모터선(Motor Wire) | 16AWG, 4cm |
-| 신호선(Signal Wire) | 30선 흑백 더블 트위스트 페어, 46cm |
-| 바나나 플러그 | 3.5mm 암 커넥터 |
-| 압착 단자(Pressed Terminals) | OT2.5-4 (링터미널) |
-| 냉각 방식 | 방열 실리콘 패드 + 알루미늄 하우징(핀 방열 구조), 로터암 탄소튜브 내부 삽입형 |
-| 폼팩터 | 로터암(원형 탄소튜브) 내장형, 끝단에 알루미늄 커버 체결 |
+| Battery | 6S LiPo |
+| Continuous current | 50A |
+| Burst current (10 s) | 70A |
+| BEC | None (NO BEC; separate power required) |
+| Weight | 49g |
+| Power wire | 16AWG, 51.5cm |
+| Motor wire | 16AWG, 4cm |
+| Signal wire | 30-strand black/white double twisted pair, 46cm |
+| Bullet connectors | 3.5mm female |
+| Pressed terminals | OT2.5-4 (ring terminal) |
+| Cooling | Thermal silicone pad + aluminium housing (finned), inserted inside the carbon rotor-arm tube |
+| Form factor | Built into the rotor arm (round carbon tube), aluminium cover fastened at the end |
 
-## 외형 / 단자 구성
+### Motor compatibility
 
-기판 위에서 확인 가능한 커넥터 및 단자 (사진: [images/product-photos.webp](images/product-photos.webp)):
+The manufacturer states that this ESC is optimised for the MFE 5008 KV400 motor. This aircraft pairs it with the
+[MFE M4112 KV460](../../motors/mfe-m4112-kv460/README.md) (KV 400 in its spec table); no start-up or over-current problems
+over several dozen flights.
 
-| 커넥터 | 케이블 색상/형태 | 용도 |
+## Connectors and wiring
+
+Connectors and terminals visible on the board (photo: [images/product-photos.webp](images/product-photos.webp)):
+
+| Connector | Cable colour / form | Use |
 |---|---|---|
-| 메인 전원 입력(+) | 굵은 적색 실리콘 케이블 16AWG, 끝단 OT2.5-4 링터미널 압착 | 배터리/파워버스 B+ |
-| 메인 전원 입력(−) | 굵은 흑색 실리콘 케이블 16AWG, 끝단 OT2.5-4 링터미널 압착 | 배터리/파워버스 B− |
-| 모터 출력 3상 | 흑색 케이블 3가닥, 16AWG 4cm, 끝단 3.5mm 바나나 플러그(암) | 모터 U/V/W상 |
-| 시그널 케이블 | 흑백 30선 더블 트위스트 페어, 46cm | FC 연결용 — 흰(Signal)·검(GND) 2선, 가운데 빈 슬롯 ([실측](../mfe-esc-6s-100a/README.md#시그널-커넥터-실물-확인-2026-08-14)) |
+| Main power input (+) | Heavy red silicone cable, 16AWG, OT2.5-4 ring terminal crimped on the end | Battery / power bus B+ |
+| Main power input (−) | Heavy black silicone cable, 16AWG, OT2.5-4 ring terminal crimped on the end | Battery / power bus B− |
+| 3-phase motor output | 3 black cables, 16AWG 4cm, 3.5mm female bullet connectors | Motor U/V/W phases |
+| Signal cable | Black/white 30-strand double twisted pair, 46cm | To the FC: white (Signal) and black (GND), middle slot empty ([inspection](../mfe-esc-6s-100a/README.md#signal-connector-inspected-2026-08-14)) |
 
-기판 뒷면에는 방열용 대형 커패시터 2개(A2146 각인)와 전원 입력 패드(+/−)가 노출되어 있으며, 이 면이 로터암 탄소튜브 접촉/방열면 쪽으로 장착된다.
+The back of the board exposes two large capacitors (marked A2146) and the power input pads (+/−). This side faces the
+carbon rotor-arm tube for contact and heat dissipation.
 
-### 커넥터 궁합 (2026-08-08 확인)
+### Cables
 
-**① 전원 입력 ↔ [PDB 300A](../../power/holybro-pdb-300a-side-entry/README.md#-pdb--esc-커넥터-불일치--납땜-개조로-해소-2026-08-31) — ✅ 납땜 개조로 해소 (2026-08-31)**
-
-본 ESC의 전원 입력은 원래 **OT2.5-4 링터미널**이고 PDB의 ESC 출력단은 **XT90** 이라 그대로는 연결할 수 없었다. 링터미널을 잘라내고 커넥터를 **직접 납땜**하여 해소했다 (2026-08-31). 상세는 PDB 문서 참조.
-
-**② 모터 출력 3상** — ESC 측 3.5mm 바나나 암. VTOL 모터와 결선·비행 정상. 크루즈 ESC 는 4.0mm 라 호환되지 않는다.
-
-## 케이블 규격 정리
-
-| 케이블 | 규격 | 길이 | 비고 |
+| Cable | Spec | Length | Notes |
 |---|---|---|---|
-| 전원선(적/흑 굵은선) | 16AWG, 실리콘 피복 | 51.5cm | 배터리~ESC 또는 파워분배보드~ESC. 끝단 OT2.5-4 링터미널 압착 가공 |
-| 모터 출력선 | 16AWG, 3가닥 | 4cm | ESC 기판 직결, 끝단 3.5mm 바나나 플러그(암)로 모터와 결선 |
-| 신호선 | 30선 흑백 더블 트위스트 페어 | 46cm | ESC ↔ FC/날개 배선보드 |
+| Power (heavy red/black) | 16AWG, silicone insulation | 51.5cm | Battery to ESC or distribution board to ESC. OT2.5-4 ring terminal crimped on the end |
+| Motor output | 16AWG, 3 wires | 4cm | Soldered to the ESC board, 3.5mm female bullet connectors to the motor |
+| Signal | 30-strand black/white double twisted pair | 46cm | ESC to FC / wing terminal board |
 
-## 튜닝 프로세스 (Throttle Travel Tuning)
+### Connector compatibility (checked 2026-08-08)
 
-**스로틀 캘리브레이션 (Beeps 기준):**
+1. **Power input to the [PDB 300A](../../power/holybro-pdb-300a-side-entry/README.md#pdb-to-esc-connector-mismatch-resolved-by-soldering-2026-08-31):
+   resolved by soldering (2026-08-31).** The ESC power input was originally an **OT2.5-4 ring terminal** and the PDB ESC
+   outputs are **XT90**, so they could not be connected as supplied. The ring terminals were cut off and the connectors
+   **soldered directly** (2026-08-31). Details in the PDB document.
+2. **3-phase motor output**: 3.5mm female bullets on the ESC side. Wired to the VTOL motors and flying normally. Not
+   compatible with the cruise ESC, which uses 4.0mm.
 
-1. 전원 인가(Power up) → 비프음 1회
-2. 스로틀 신호 감지(아밍 시퀀스 시작) → 비프음 1회(긴 음)
-3. 스로틀을 중간 이상으로 올린 상태에서 측정(최대 스로틀 측정 중) → 짧은 비프 반복
-4. 최대 스로틀 상태로 3초 유지 시 → 저장 완료 비프 시퀀스 (최대값 저장됨)
-5. 스로틀을 중간 이하로 내린 상태에서 측정(최소 스로틀 측정 중) → 짧은 비프 반복(2연음)
-6. 최소 스로틀 상태로 3초 유지 시 → 저장 완료 비프 시퀀스 (최소값 저장됨)
-7. 이 시점에서 캘리브레이션 값이 저장됨. 이후 ESC 전원을 끄거나 그대로 계속 사용 가능
+## Installation in this aircraft
 
-**정상 부팅 절차 (Normal Boot-up Process):**
+Assembly reference photo: [images/assembly-process.webp](images/assembly-process.webp)
 
-1. 송신기(RC)를 스로틀 최저 위치로 설정한 뒤 전원을 켠다
-2. 배터리를 연결한다 → 약 1초 후 모터에서 "1-2-3" 음 + "1-" 비프음이 울리면 ESC 준비 완료(arm)
+1. **Route the cables**: pass the cables through the rotor arm (carbon tube) first, then insert the ESC board into the end
+   of the tube.
+2. **Apply the thermal silicone pad** over the hot components on the ESC board (MOSFETs, etc.) to conduct heat into the
+   aluminium cover.
+3. **Fit the cover**: put on the aluminium heat-sink cover and tighten the four corner screws.
+4. **Connect power and signal**: power wires to the 6S power bus, signal wire to the FC motor channel
+   ([output assignment](../../../OPERATIONS.md)), 3 phases to the VTOL motor.
+5. **Calibrate**: after first installation, run the throttle min/max calibration in [Throttle calibration](#throttle-calibration).
 
-## 연결 방법 (조립 순서)
+> [!WARNING]
+> When using the [Striver Mini VTOL wiring diagram](../../../airframes/striver-mini-vtol/README.md#41-wiring-reference-pixsurvey-v3-fc),
+> confirm that the connector wiring matches 1:1 before applying power (prevents short circuits; manufacturer warning).
 
-Assembly Process 참고 사진: [images/assembly-process.webp](images/assembly-process.webp)
+## Throttle calibration
 
-1. **배선 통과**: 로터암(탄소튜브) 안으로 케이블을 먼저 통과시킨 뒤, ESC 기판을 튜브 끝단에 삽입한다.
-2. **방열 실리콘 패드 부착**: ESC 기판 발열 부품(모스펫 등) 위에 방열 실리콘 패드를 부착해 알루미늄 커버와의 열전달을 확보한다.
-3. **커버 체결**: 알루미늄 방열 커버를 씌우고 4개 모서리 나사를 조여 고정한다.
-4. **전원/신호 연결**: 전원선을 6S 파워버스에, 신호선을 FC 모터 채널([출력 배치](../../../OPERATIONS.md))에, 3상을 VTOL 모터에 결선한다.
-5. **캘리브레이션**: 최초 장착 후 위 "튜닝 프로세스" 절차대로 스로틀 최대/최소값 캘리브레이션 수행.
+Throttle travel calibration (by beeps):
 
-> ⚠️ [Striver Mini VTOL 배선 다이어그램](../../../airframes/striver-mini-vtol/README.md#41-모드-배선-다이어그램-요약-참고용--pixsurvey-v3-fc-기준-pnp에는-fc-미포함) 참고 시, 전원 인가 전 반드시 커넥터 배선 순서 1:1 대응을 확인할 것 (단락 방지, 제조사 원문 경고 사항).
+1. Power up: 1 beep.
+2. Throttle signal detected (arming sequence starts): 1 long beep.
+3. Throttle above mid (measuring max throttle): repeated short beeps.
+4. Hold max throttle for 3 s: save-complete beep sequence (max value saved).
+5. Throttle below mid (measuring min throttle): repeated short double beeps.
+6. Hold min throttle for 3 s: save-complete beep sequence (min value saved).
+7. The calibration is now saved. The ESC can be powered off or used straight away.
 
-## 사진 자료
+Normal boot-up:
 
-| 항목 | 파일 | 비고 |
+1. Set the transmitter throttle to minimum, then switch it on.
+2. Connect the battery. About 1 s later the motor plays "1-2-3" followed by a "1-" beep: the ESC is ready (armed).
+
+## Images
+
+| Item | File | Notes |
 |---|---|---|
-| 제품 사진 (상단/하단/배선 전체) | [images/product-photos.webp](images/product-photos.webp) | 기판 앞/뒤면, 전원단자 클로즈업 포함 |
-| 제품 파라미터 + 튜닝 프로세스 | [images/parameters-and-tuning.webp](images/parameters-and-tuning.webp) | 원문 스펙시트 |
-| 조립 과정 (배선 통과 → 방열패드 → 커버 체결) | [images/assembly-process.webp](images/assembly-process.webp) | 원문 제조사 조립 가이드 |
-
-## 보유 수량 (SHADE 기체)
-
-- 4개 (VTOL 모터 4기)
+| Product photos (top / bottom / full wiring) | [images/product-photos.webp](images/product-photos.webp) | Front and back of the board, power terminal close-up |
+| Product parameters + tuning process | [images/parameters-and-tuning.webp](images/parameters-and-tuning.webp) | Manufacturer spec sheet |
+| Assembly (cable routing → thermal pad → cover) | [images/assembly-process.webp](images/assembly-process.webp) | Manufacturer assembly guide |

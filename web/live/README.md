@@ -1,95 +1,112 @@
-# web/live — 실시간 트래커
+# web/live: live tracker
 
-FC 텔레메트리를 받아 상태 하나로 들고 있는 로컬 서버(`mav_live.py`, `shade-live` 서비스). rim3 와 기체 Pi5 가 각자 돌린다.
-로컬 화면(`http://localhost:4400`)·콕핏(`/cockpit`)·SHADEX 앱·웹 중계(`livepush.py`)가 전부 여기서 읽는다.
-같은 코드가 랩서버에서 웹의 `.ulg` 재생 백엔드(`shade-playback`, :4401)로도 돈다.
+A local server that receives FC telemetry and keeps it as a single state (`mav_live.py`, the `shade-live` service).
+rim3 and the aircraft Pi5 each run their own. The local screen (`http://localhost:4400`), the cockpit (`/cockpit`),
+the SHADEX app and the web relay (`livepush.py`) all read from it. The same code also runs on the lab server as the
+website's `.ulg` playback backend (`shade-playback`, :4401).
+
+> [!IMPORTANT]
+> The tracker is read-only. It sends nothing to the FC; see [No uplink](#no-uplink-how-it-is-guaranteed). Control
+> is done only in the SHADEX app.
+
+## Usage
 
 ```bash
-systemctl --user status shade-live                 # rim3 — 부팅 때 뜬다
+systemctl --user status shade-live                 # rim3: starts at boot
 journalctl --user -u shade-live -n 30 --no-pager
-./web/live/live                                    # 손으로 (포그라운드). 먼저 서비스를 멈춰라 — 아래
+./web/live/live                                    # by hand (foreground). Stop the service first; see below
 ```
 
-🔴 **읽기 전용이다. FC 로 아무것도 보내지 않는다.** 근거는 아래 「상행이 없다」. 제어는 SHADEX 앱만 한다.
-Claude Code 용 절차는 [`skills/shade01-live`](../../skills/shade01-live/SKILL.md).
+Operating procedure: [`skills/shade01-live`](../../skills/shade01-live/SKILL.md).
 
-## 어디서 데이터를 받나
+## Data sources
 
-설정은 `~/.config/shade-live.env` (`LIVE_LISTEN=127.0.0.1:14551,127.0.0.1:14552,127.0.0.1:14553`, `LIVE_BACKPACK_AUTOBIND=0`).
+Configuration is in `~/.config/shade-live.env` (`LIVE_LISTEN=127.0.0.1:14551,127.0.0.1:14552,127.0.0.1:14553`,
+`LIVE_BACKPACK_AUTOBIND=0`).
 
-| 포트 | 경로 | 누가 보내나 |
+| Port | Path | Sender |
 |---|---|---|
-| `127.0.0.1:14551` | **USB** | 브리지 `mav_bridge.py` ([shade-bridge](../../shade-bridge/README.md)) |
-| `127.0.0.1:14552` | **ELRS** | `shadex-link` 가 백팩에서 받아 넘긴다 ([shadex/DESIGN.md](../../shadex/DESIGN.md)) |
-| `127.0.0.1:14553` | **LTE** | `shadex-link` 가 기체 Pi5 브리지(Tailscale `100.113.82.108:14550`)에서 받아 넘긴다 ([pi/](../../pi/README.md)) |
+| `127.0.0.1:14551` | **USB** | Bridge `mav_bridge.py` ([shade-bridge](../../shade-bridge/README.md)) |
+| `127.0.0.1:14552` | **ELRS** | `shadex-link`, forwarded from the backpack ([shadex/DESIGN.md](../../shadex/DESIGN.md)) |
+| `127.0.0.1:14553` | **LTE** | `shadex-link`, forwarded from the aircraft Pi5 bridge (Tailscale `100.113.82.108:14550`) ([pi/](../../pi/README.md)) |
 
-경로는 **받은 로컬 포트로** 가른다 (`_link_kind()`, `LIVE_ELRS_PORTS` 기본 14552, `LIVE_LTE_PORTS` 기본 14553). 백팩 소켓은 트래커가 직접 열지
-않는다 — 백팩 깨우기·포트는 shadex-link 몫이다. 포트표 정본은 [shadex/DESIGN.md](../../shadex/DESIGN.md).
+The path is identified **by the local port the packet arrived on** (`_link_kind()`, `LIVE_ELRS_PORTS` default 14552,
+`LIVE_LTE_PORTS` default 14553). The tracker does not open the backpack socket itself; waking the backpack and its
+ports are handled by shadex-link. The reference port table is in [shadex/DESIGN.md](../../shadex/DESIGN.md).
 
-**셋을 동시에 듣고, 화면에는 살아 있는 경로 하나를 쓴다** (`LINK_PRIORITY = ('USB', 'LTE', 'ELRS')`):
+**It listens on all three at once and uses one live path for the screen** (`LINK_PRIORITY = ('USB', 'LTE', 'ELRS')`):
 
-| 상황 | 화면이 쓰는 것 |
+| Situation | Path used by the screen |
 |---|---|
-| 여럿 들어온다 | 앞선 것 — **USB → LTE → ELRS** |
-| 우선 경로가 `LINK_FALLBACK_AFTER`(2초) 조용 | 다음 경로로 넘어간다 (비행 중 USB 가 빠지면 LTE, 끊기면 ELRS) |
-| 우선 경로가 돌아온다 | 다시 그 경로 |
-| 전부 조용 | 마지막에 말한 쪽을 유지 (값에 `(마지막)`) |
+| Several arriving | The first in order: **USB, LTE, ELRS** |
+| Preferred path silent for `LINK_FALLBACK_AFTER` (2 s) | Moves to the next path (in flight: USB unplugged goes to LTE, LTE lost goes to ELRS) |
+| Preferred path returns | Back to that path |
+| All silent | Keeps the one that spoke last |
 
-- 폴백(2초)은 `LINK_TIMEOUT`(3초)보다 짧다 — 「링크 끊김」이 뜨기 전에 갈아탄다.
-- 🔴 **여러 경로의 프레임을 같은 `st.d` 에 섞지 않는다.** 갱신 주기가 달라 고도·자세가 튄다.
-  아래 경로도 기록기는 경로별로 따로 적는다(`_LTE`/`_ELRS`). 🔴 USB 는 안 적는다 (2026-11-08, 지상 작업).
-- 소켓 하나를 못 열어도 죽지 않는다. 하나도 못 열었을 때만 죽는다.
+- The fallback (2 s) is shorter than `LINK_TIMEOUT` (3 s), so it switches before "link lost" appears.
+- Frames from different paths are **never mixed into the same `st.d`**. Their update rates differ and altitude and
+  attitude would jump. Lower-priority paths are also recorded per path (`_LTE`/`_ELRS`). USB is not recorded
+  (2026-11-08, ground work).
+- Failing to open one socket is not fatal. The tracker exits only if it cannot open any.
 
-## 화면
+## Screen
 
-로컬 화면(`/`)은 네 칸이다 — HUD | 지도 / 데이터 | 그래프. 콕핏(`/cockpit`)은 웹과 같은 파일이다
-([web/README.md](../README.md)).
+The local screen (`/`) has four panes: HUD | map / data | charts. The cockpit (`/cockpit`) is the same file as on the
+website ([web/README.md](../README.md)).
 
-| 영역 | 내용 |
+| Area | Content |
 |---|---|
-| HUD | 인공수평의 + ARMED / 모드 / 경고. 좌 테이프 **대지속도 GS**, 우 테이프 고도 AGL·상승률, 상 테이프 기수방위·코스·홈 방향 |
-| HUD 좌하단 | 배터리 온도 (`BATTERY_STATUS.temperature`). 45℃ 주황 / 60℃ 빨강. ESC·모터 온도와 셀별 전압은 하드웨어가 없다 |
-| 계기판 | 고도·배터리·위성 / 속도·전류·위치오차 / 모터 (기체 배치 그대로 2×2) |
-| 지도 | 위성 타일 + 항적 |
-| 차트 | 흘러가는 시계열. 기본은 고도·속도, 전력·자세·진동·GPS·EKF 는 켜서 본다. 마우스를 올린 동안은 창이 안 흐른다 |
+| HUD | Artificial horizon + ARMED / mode / warnings. Left tape **ground speed**, right tape altitude AGL and climb rate, top tape heading, course and home direction |
+| HUD bottom left | Battery temperature (`BATTERY_STATUS.temperature`). Orange at 45 ℃, red at 60 ℃. There is no hardware for ESC or motor temperature or per-cell voltage |
+| Gauges | Altitude, battery, satellites / speed, current, position error / motors (2×2 in aircraft layout) |
+| Map | Satellite tiles + track |
+| Charts | Scrolling time series. Altitude and speed by default; power, attitude, vibration, GPS and EKF are opt-in. The window stops scrolling while the mouse is over it |
 
-### 이 화면이 지키는 규칙
+### Display rules
 
-- 🔴 **대기속도는 계기에 없다.** 좌측 테이프는 대지속도이고 `대지속도 GS` 라고 못박았다. 피토 값은 정지·저속에서
-  센서 온도에 따라 흔들린다 — 영점 정본은 [FC_CHANGELOG 2026-10-13](../../FC_CHANGELOG.md#2026-10-13--에어스피드-영점-판정-fc-값은-안-바꿨다).
-- 🔴 **색 예산.** 정상은 전부 무채색이다. `--bad` 는 지금 조치가 필요한 것에만 쓴다 — 전류>60A, 전압<21.0V,
-  링크 끊김·데이터 정지, CRITICAL. 고정익·천이(`vtol≠MC`)는 정상 운용이라 `--bad`·점멸 없이 중립색으로 상태명만 띄운다 (2026-11-16 고정익 개방 — 옛 규칙은 `vtol≠MC` 를 `--bad` 로 점멸).
-- 🔴 **얼어붙은 계기는 자기가 얼었다고 말한다.** `live=false` 이거나 기체 데이터가 3초 이상 멎으면 HUD 전면에
-  프리즈 오버레이가 덮인다.
-- 🔴 **없는 값은 안 그린다.** 기수가 없으면 0° 를 그리지 않고 `방위 없음`. 창 밖 마커는 삼각형으로 바꾼다.
-- **모터는 넷이 서로 비슷한가**가 판정이다 — 20%p 넘게 벌어지면 튄 모터에만 색이 붙는다. 격자 자리는
-  `grid-area` 로 박아 기체 배치와 어긋나지 않게 한다.
-- **KILL** — `HEARTBEAT.system_status == MAV_STATE_FLIGHT_TERMINATION(8)` 이면 HUD 중앙에 EMERGENCY STOP 이
-  점멸하고 ARM·모드 표시를 숨긴다. 스위치 채널이 아니라 FC 가 말하는 상태로 판정한다.
-- 점멸은 **상위 하나에만**: KILL → 일반 경고. (VTOL 판은 점멸하지 않는다)
+- **Airspeed is not shown.** The left tape is ground speed. Pitot readings drift with sensor temperature at rest and
+  at low speed; the zero reference is
+  [FC_CHANGELOG 2026-10-13](../../FC_CHANGELOG.md#2026-10-13--에어스피드-영점-판정-fc-값은-안-바꿨다).
+- **Colour budget.** Normal states are all neutral grey. `--bad` is used only for things that need action now:
+  current > 60 A, battery < 20 %, link lost or data stopped, CRITICAL. Fixed-wing and transition (`vtol≠MC`) are
+  normal operation, so they show only the state name in a neutral colour, without `--bad` or blinking (since
+  fixed-wing flight was opened on 2026-11-16; the old rule blinked `vtol≠MC` as `--bad`).
+- **A frozen instrument says it is frozen.** If `live=false` or aircraft data stops for 3 s or more, a freeze overlay
+  covers the HUD.
+- **Missing values are not drawn.** With no heading it does not draw 0°; the heading tape is dimmed and reads `—`. Off-screen markers become triangles.
+- **Motors are judged on whether the four agree.** If they spread by more than 20 percentage points, only the outlier
+  is coloured. Grid positions are fixed with `grid-area` so they cannot drift from the aircraft layout.
+- **KILL**: when `HEARTBEAT.system_status == MAV_STATE_FLIGHT_TERMINATION(8)`, EMERGENCY STOP blinks in the centre of
+  the HUD and the ARM and mode indicators are hidden. The decision uses the state reported by the FC, not a switch
+  channel.
+- Only **the highest-priority item blinks**: KILL, then general warnings. (The VTOL indicator does not blink.)
 
-### 안 그리는 값
+### Values not drawn
 
-`mission`(트래커가 화면용으로 안 채운다) · `cells`(PM08 은 셀 전압을 안 준다 — `volt/6`) ·
-`alt_msl`(미션·RTL 이 전부 홈 기준이다) · `radio_*`(SiK 없음) · `vz`(`climb` 과 부호만 다름) · `rc_chan` ·
-지오펜스 천장선(서버가 `GF_*` 를 안 보낸다 — 박아 둔 숫자는 FC 와 조용히 어긋난다).
+`mission` (the tracker does not fill it for the screen), `cells` (the PM08 does not report cell voltages; use
+`volt/6`), `alt_msl` (missions and RTL are all relative to home), `radio_*` (no SiK), `vz` (differs from `climb` only
+in sign), `rc_chan`, and the geofence ceiling line (the server does not send `GF_*`; a hard-coded number would
+silently diverge from the FC).
 
-### 모터는 `actuator_outputs` 에서 읽는다
+### Motors are read from `actuator_outputs`
 
-- 모터·서보 출력 배치는 [OPERATIONS.md](../../OPERATIONS.md) 「출력 배치」가 정본이다.
-- 🔴 실시간(`SERVO_OUTPUT_RAW`, `servoN_raw` 1부터)과 재생(`actuator_outputs.output[]` 0부터)은 **세는 시작이 다르다.**
-  같은 핀이 `servo3_raw` = `output[2]` 다. 한쪽 숫자를 다른 쪽에 옮겨 붙이지 마라.
-- 🔴 `actuator_motors` 는 쓰지 않는다 — 이 기체 로그에서 대부분 무효값이다.
+- The reference for the motor and servo output layout is the output layout section of
+  [OPERATIONS.md](../../OPERATIONS.md).
+- Live (`SERVO_OUTPUT_RAW`, `servoN_raw` from 1) and playback (`actuator_outputs.output[]` from 0) **count from
+  different starting indices.** The same pin is `servo3_raw` = `output[2]`. Do not copy a number from one to the
+  other.
+- `actuator_motors` is not used; in this aircraft's logs it is mostly invalid.
 
-### 진동·EKF
+### Vibration and EKF
 
-- 진동은 `vehicle_imu_status.accel_vibration_metric` 에 있다 (`vibration` 토픽 없음). 클리핑은 부팅 후 누적이라
-  비행별 횟수는 (끝값 − 첫값).
-- EKF 자기 비율은 v1.17 에서 `hdg_test_ratio` 다 (`mag_test_ratio` 없음). 둘 다 받아 먼저 잡히는 쪽을 쓴다.
+- Vibration is in `vehicle_imu_status.accel_vibration_metric` (there is no `vibration` topic). Clipping is
+  cumulative since boot, so the per-flight count is (last value − first value).
+- The EKF magnetometer ratio is `hdg_test_ratio` in v1.17 (no `mag_test_ratio`). Both are read and whichever arrives
+  first is used.
 
-## 화면을 고쳤으면 자체검사를 돌려라
+## Self-test after screen changes
 
-`?demo=1` 합성 피드를 띄워 DOM 을 실측한다 — FC 없이 돈다. **FAIL 이 0 이어야 배포한다.**
+Runs a synthetic `?demo=1` feed and measures the DOM; no FC needed. **FAIL must be 0 before deploying.**
 
 ```bash
 .venv/bin/python tools/web/cdpshot.py \
@@ -97,182 +114,205 @@ Claude Code 용 절차는 [`skills/shade01-live`](../../skills/shade01-live/SKIL
   "document.body.innerText.match(/\d+ PASS[^\n]*/)?.[0]" 1440x3000
 ```
 
-완주에 ~150초 걸린다. 마지막 줄 「완료. FAIL 이 0 이어야 배포한다」가 보여야 다 돈 것이다.
-수동 확인: `/?demo=1`, `/?demo=1&roll=90&pitch=10`, `/?demo=1&cur=61`, `/?demo=1&sys=8`(KILL).
+A full run takes about 150 s. It has finished only when the last line reads
+`완료. FAIL 이 0 이어야 배포한다` ("Done. FAIL must be 0 before deploying").
+Manual checks: `/?demo=1`, `/?demo=1&roll=90&pitch=10`, `/?demo=1&cur=61`, `/?demo=1&sys=8` (KILL).
 
-`chart.js`·`app.css` 는 `web/public/` 의 것을 그대로 쓴다 — 이 폴더만 떼어 옮기지 마라.
+`chart.js` and `app.css` are used directly from `web/public/`; do not move this folder on its own.
 
-## 로그 재생 (`.ulg`)
+## Log playback (`.ulg`)
 
-같은 계기로 지난 비행을 본다. 서버가 로그를 라이브와 **같은 모양(`d`)** 으로 구워 주므로 계기 코드는 같다.
-콕핏은 로그 탭 목록에서 고른다 ([web/README.md](../README.md)).
+Shows past flights on the same instruments. The server bakes the log into **the same shape as live (`d`)**, so the
+instrument code is shared. The cockpit picks logs from the Logs tab list ([web/README.md](../README.md)).
 
-🔴 **서버에는 「열린 파일」이 없다.** 모든 요청이 `?name=` 으로 로그를 지정하고, 시각은 브라우저가 정한다.
-보는 사람마다 따로 재생해도 서로 안 밟는다. 구운 결과는 디스크 캐시(gzip JSON)에 남고 메모리에는 최근 3개만 둔다.
+The server has **no "open file"**. Every request names the log with `?name=`, and the browser decides the time.
+Viewers playing back separately do not interfere. Baked results stay in a disk cache (gzip JSON); only the 3 most
+recent are kept in memory.
 
-| 경로 (전부 GET) | 하는 일 |
+| Path (all GET) | Action |
 |---|---|
-| `/api/logs` | 목록. 정본은 랩서버 (`logsource.py`) |
-| `/api/playback/open?name=` | 굽기 시작 (비동기). **목록에 있는 이름만** 연다 — 경로 탈출 차단 |
+| `/api/logs` | List. The lab server is the reference (`logsource.py`) |
+| `/api/playback/open?name=` | Starts baking (async). Opens **only names in the list**, which blocks path traversal |
 | `/api/playback/info?name=` | `idle` · `loading` · `ready` · `error` |
-| `/api/playback/frames?name=` | 비행 전체 프레임 — 콕핏이 열 때 한 번 받아 보간한다 |
-| `/api/playback/series?name=` | 차트용 전량 시계열 |
-| `/api/playback/state?name=&t=<초>` | 그 시각의 상태 — `/api/state` 와 같은 모양 |
+| `/api/playback/frames?name=` | All frames of the flight; the cockpit fetches them once on open and interpolates |
+| `/api/playback/series?name=` | Full time series for the charts |
+| `/api/playback/state?name=&t=<sec>` | State at that time, same shape as `/api/state` |
 
-- 이 PC 에 없는 로그는 열 때 랩서버에서 그 파일 하나만 받아 온다 (`logsource.ensure_local`).
-  랩서버가 죽어도 로컬 사본으로 목록이 뜬다 (`source: 'local'`).
-- 🔴 **`pyulog` 를 직접 부르지 않는다.** [`playback.py`](playback.py) 는 `qgclog._load()` 를 거친다 — [PARSING.md](../../PARSING.md).
-- 잘린 로그도 `_repair()` 를 거쳐 열리고 「복구됨」이라 적는다.
-- 재생 중임을 화면이 말한다 — 테두리 강조, 링크 점 「로그 재생」, 원천 `LOG`. 재생 중에는 실시간 폴을 멈춘다.
+- A log not present on this PC is fetched from the lab server on open, that one file only
+  (`logsource.ensure_local`). If the lab server is down, the list still appears from local copies (`source: 'local'`).
+- **`pyulog` is not called directly.** [`playback.py`](playback.py) goes through `qgclog._load()`; see
+  [PARSING.md](../../PARSING.md).
+- Truncated logs also open via `_repair()` and are labelled recovered (`복구됨`).
+- The screen indicates playback: highlighted border, link dot reads log playback (`로그 재생`), source `LOG`. Live
+  polling is paused during playback.
 
-### 랩서버 재생 서비스
+### Lab server playback service
 
-웹 `/api/playback/*` 는 `server.js` 가 `127.0.0.1:4401` 로 그대로 넘긴다. 유닛은 [`shade-playback.service`](shade-playback.service).
+On the website, `server.js` forwards `/api/playback/*` unchanged to `127.0.0.1:4401`. The unit is
+[`shade-playback.service`](shade-playback.service).
 
 ```bash
-systemctl --user status shade-playback     # 랩서버에서
+systemctl --user status shade-playback     # on the lab server
 ```
 
-- `~/shade01-venv` 에 `pymavlink` 이 있어야 한다.
-- `SHADE_LOG_HOST=` (빈 값)로 띄운다 — 「내가 정본이다」라는 뜻이다. 안 비우면 자기에게 ssh 를 시도해 목록이 빈다.
-- `web/live/` 를 고쳤으면 **이것도 재시작**해야 웹 재생에 반영된다.
+- `pymavlink` must be installed in `~/shade01-venv`.
+- It is started with `SHADE_LOG_HOST=` (empty), meaning "I am the reference". If not empty, it tries to ssh to
+  itself and the list comes back empty.
+- After changing `web/live/`, **restart this service too**, or website playback will not pick up the change.
 
-## 기록 (`.tlog`)
+## Recording (`.tlog`)
 
-야외에서 ARM 하면 링크로 받은 바이트를 `.tlog`(QGC 표준 형식)로 적는다. 파일은 rim3 의 `logs/live/` 에만 쓴다.
+When the aircraft is ARMED outdoors, the bytes received over the link are written as `.tlog` (the QGC standard
+format). Files are written only to `logs/live/` on rim3.
 
+```text
+logs/live/2026-09-05_18-24-03_KST_USB.tlog      received over direct USB (not written since 2026-11-08)
+logs/live/2026-09-05_18-24-03_KST_LTE.tlog      received over LTE (Pi5)
+logs/live/2026-09-05_18-24-03_KST_ELRS.tlog     received over ELRS
 ```
-logs/live/2026-09-05_18-24-03_KST_USB.tlog      USB 직결로 받은 것 (2026-11-08 부터 안 적는다)
-logs/live/2026-09-05_18-24-03_KST_LTE.tlog      LTE(Pi5)로 받은 것
-logs/live/2026-09-05_18-24-03_KST_ELRS.tlog     ELRS 로 받은 것
-```
 
-2026-11-08 이전의 `_FC` 는 USB·LTE 를 한 파일에 적은 옛 이름이다. 목록·재생은 그대로 된다.
+`_FC` files before 2026-11-08 are the old name for USB and LTE written to one file. Listing and playback still work.
 
-- **`.ulg` 의 대체가 아니다.** 텔레메트리로 나온 것만 있다 — 「그때 링크가 무엇을 봤나」를 남긴다.
-- **블랙박스** — ARM 하면 연다. LTE·ELRS 는 ARM 중에 적은 것이면 GPS·크기와 상관없이 **전부** 남긴다
-  (GPS 고장 추락도 남게 2026-11-07, 비행은 전부 남기고 지우는 것은 사용자 2026-11-08). USB 직결만 **야외** 판정(`fix_type >= 3`, 위성 6기 이상 `REC_MIN_FIX`/`REC_MIN_SATS`)을 한 번이라도 넘어야 남긴다.
-  1초마다 디스크에 쓴다 — 링크가 다 끊겨 파일이 열린 채여도 받은 데까지는 있다.
-- 파일명은 **KST**, ARM 마다 새 파일. DISARM 뒤 10초(`REC_TAIL_S`) 더 적고 닫는다. 꼬리 중 다시 ARM 하면 이어 쓴다.
-- **경로마다 파일이 갈린다.** 같은 비행은 같은 세션 시각을 달고, 목록이 90초(`REC_GROUP_S`) 안의 것을 한 줄로 묶는다.
-- **크기 문턱은 링크마다 다르다** (`REC_MIN_KEEP_BYTES`): USB **1 MB**, ELRS·LTE **50 KB**(ARM 을 못 본 파일에만).
-  판정은 파일마다 따로 한다. 30일 지나면 지운다.
-- `systemctl stop/restart`(SIGTERM)도 Ctrl-C 와 같이 열린 파일을 fsync 하고 닫고 판정한다.
-- 버릴 때는 이유를 찍는다: `journalctl --user -u shade-live | grep 기록` → `기록 시작` / `기록 종료` / `기록 버림 (…)`.
-- 하단 바: `REC ELRS+LTE` 적는 중 · `실내대기` ARM 했지만 야외 판정 미달 · `기록 오류` 디스크 문제.
-- 디스크가 차도 트래킹은 계속된다. `--no-record` 로 끄고, `--rec-dir`·`LIVE_TLOG_DIR` 로 옮긴다.
-- `logs/live/` 는 `.gitignore` 된다.
+- **Not a substitute for `.ulg`.** It holds only what came through telemetry; it records what the link saw at the
+  time.
+- **Black box**: the file opens on ARM. LTE and ELRS files written while ARMED are **all** kept regardless of GPS or
+  size (so a crash with a GPS failure is kept, 2026-11-07; every flight is kept and deletion is up to the user,
+  2026-11-08). Only direct USB must pass the **outdoor** test at least once (`fix_type >= 3`, 6 or more satellites,
+  `REC_MIN_FIX`/`REC_MIN_SATS`) to be kept. Data is flushed to disk every second, so even if all links drop and the
+  file stays open, everything received so far is on disk.
+- File names are in **KST**, one new file per ARM. After DISARM it keeps writing for 10 s (`REC_TAIL_S`) and then
+  closes. Re-arming during the tail continues the same file.
+- **Each path gets its own file.** The same flight shares the same session time, and the list groups files within
+  90 s (`REC_GROUP_S`) into one row.
+- **Size thresholds differ per link** (`REC_MIN_KEEP_BYTES`): USB **1 MB**, ELRS and LTE **50 KB** (only for files
+  that never saw ARM). Each file is judged separately. Files are deleted after 30 days.
+- `systemctl stop/restart` (SIGTERM) fsyncs, closes and judges open files the same way as Ctrl-C.
+- Discarded files are logged with a reason: `journalctl --user -u shade-live | grep 기록` shows `기록 시작` (started),
+  `기록 종료` (closed) and `기록 버림 (…)` (discarded).
+- Bottom bar: `REC ELRS+LTE` while recording, `실내대기` (indoor standby) when ARMED but the outdoor test has not
+  passed, `기록 오류` (recording error) for disk problems.
+- Tracking continues even when the disk is full. Disable recording with `--no-record`; change the location with
+  `--rec-dir` or `LIVE_TLOG_DIR`.
+- `logs/live/` is in `.gitignore`.
 
-로컬 `.tlog` 재생 API — 서버가 State 를 과거 프레임으로 채워 흘린다:
+Local `.tlog` playback API (the server fills State with past frames and streams them):
 
-| 경로 | 하는 일 |
+| Path | Action |
 |---|---|
-| `/api/recordings` | 목록 — 비행 단위로 묶여 나온다 |
-| `/api/play/load?name=<파일>` | 연다. 파일명만 받는다 |
-| `/api/play/play` · `/pause` · `/seek?t=` · `/speed?v=` · `/unload` | 조작 |
+| `/api/recordings` | List, grouped by flight |
+| `/api/play/load?name=<file>` | Open. Accepts a file name only |
+| `/api/play/play` · `/pause` · `/seek?t=` · `/speed?v=` · `/unload` | Controls |
 
-## 웹 중계 — `livepush.py`
+## Web relay: `livepush.py`
 
+```text
+[FC] ─UART/USB─► [Pi5 tracker :4400] ─HTTPS POST (LTE)─► [lab server] ─► web cockpit
 ```
-[FC] ─UART/USB─► [Pi5 트래커 :4400] ─HTTPS POST (LTE)─► [랩서버] ─► 웹 콕핏
-```
 
-- **0.1초마다**, gzip 으로, **증분**(`since`·`msince` — 항적·메시지는 새것만)으로 올린다. 서버가 `Content-Encoding` 을 보고 푼다.
-- `shade-livepush.service` — **기체 Pi5 가 돌린다** (2026-11-06, rim3 의 옛 중계는 껐다). **rim3 SHADEX 앱의 「공유」 버튼이 Pi5 의 이것을 켜고 끈다** (기본 꺼짐). 웹 실시간이 `—` 이면 먼저 이것이 꺼졌는지 본다.
-- 기체 Pi5 에서만 의미가 있다. 기체가 없는 PC 에 켜면 「끊김」만 올라간다.
-- `LIVE_PUSH_KEY` 는 Pi5 의 `~/.config/shade-live.env` 에 둔다 — 리포는 public 이라 커밋 금지.
-- Cloudflare 가 `Python-urllib` User-Agent 를 막는다(`error code: 1010`, 키와 무관한 403) — 자기 UA 를 보낸다.
-- 한 방향뿐이다. 서버에서 받은 것을 FC 로 보내는 경로는 없다.
+- Uploads **every 0.1 s**, gzip-compressed, **incrementally** (`since`, `msince`: only new track points and
+  messages). The server decompresses based on `Content-Encoding`.
+- `shade-livepush.service` **runs on the aircraft Pi5** (2026-11-06; the old relay on rim3 was turned off). **The
+  Share (`공유`) button in the SHADEX app on rim3 turns it on and off on the Pi5** (off by default). If web live shows
+  `—`, first check whether this is off.
+- It is meaningful only on the aircraft Pi5. On a PC without the aircraft it only uploads "disconnected".
+- `LIVE_PUSH_KEY` is kept in `~/.config/shade-live.env` on the Pi5. The repo is public, so never commit it.
+- Cloudflare blocks the `Python-urllib` User-Agent (`error code: 1010`, a 403 unrelated to the key), so it sends its
+  own User-Agent.
+- One-way only. There is no path that sends anything received from the server to the FC.
 
-## 상행이 없다 — 어떻게 보장하나
+## No uplink: how it is guaranteed
 
-| 막은 방법 | 확인 |
+| Mechanism | Check |
 |---|---|
-| 소켓에 `sendto`/`send` 호출이 코드에 없다 | `grep -n "sendto" web/live/mav_live.py` |
-| 파서를 `MAVLink(None)` 으로 만든다 — 출력 파일이 없다 | 실수로 `*_send()` 를 불러도 예외가 난다 |
-| `mavutil.mavlink_connection()` 을 안 쓴다 | 그 래퍼는 하트비트를 자동으로 되쏜다 |
-| HTTP 는 `do_GET` 만 있다 | POST 는 501 |
-| HTTP 는 `127.0.0.1`·`::1` 에만 바인딩 | `ss -tlnp \| grep 4400` |
-| 브리지가 14551 에서 온 UDP 를 FC 로 안 보낸다 | `mav_bridge.py` 의 `READONLY_PORTS` |
+| No `sendto`/`send` calls on sockets in the code | `grep -n "sendto" web/live/mav_live.py` |
+| The parser is created as `MAVLink(None)`, with no output file | Calling a `*_send()` by mistake raises an exception |
+| `mavutil.mavlink_connection()` is not used | That wrapper automatically sends heartbeats back |
+| HTTP has only `do_GET` | POST returns 501 |
+| HTTP binds only to `127.0.0.1` and `::1` | `ss -tlnp \| grep 4400` |
+| The bridge does not forward UDP from 14551 to the FC | `READONLY_PORTS` in `mav_bridge.py` |
 
-## API (로컬 트래커)
+## API (local tracker)
 
-| 경로 | 하는 일 |
+| Path | Action |
 |---|---|
-| `/api/state` (= `/api/live/state`) | 현재 상태. `?since=`·`?msince=` 로 항적·메시지 증분, `?track=0` 이면 항적 생략 |
-| `/api/link?pin=auto\|USB\|LTE\|ELRS` | 화면에 쓸 경로 고정. 배지를 누르면 자동 → USB → LTE → ELRS → 자동으로 돈다. **이 PC 의 프로그램만** (Host 검사) |
-| `/api/reset` | 항적·메시지를 비운다. 이 PC 만 |
-| `/api/logs`, `/api/playback/*` | 위 「로그 재생」 |
-| `/api/recordings`, `/api/play/*` | 위 「기록」 |
+| `/api/state` (= `/api/live/state`) | Current state. `?since=` and `?msince=` for incremental track and messages, `?track=0` omits the track |
+| `/api/link?pin=auto\|USB\|LTE\|ELRS` | Pins the path used by the screen. Clicking the badge cycles auto, USB, LTE, ELRS, auto. **Programs on this PC only** (Host check) |
+| `/api/reset` | Clears track and messages. This PC only |
+| `/api/logs`, `/api/playback/*` | See [Log playback](#log-playback-ulg) |
+| `/api/recordings`, `/api/play/*` | See [Recording](#recording-tlog) |
 
-`/api/state` 응답에 `rec`(기록 상태)·`play`(재생 상태)가 함께 나온다.
+The `/api/state` response also includes `rec` (recording state) and `play` (playback state).
 
-## 구조
+## Files
 
+```text
+mav_live.py        UDP receive -> MAVLink decode -> one state -> local HTTP (+ .tlog recording, .ulg playback)
+playback.py        .ulg -> frame sequence in the same shape as live
+logsource.py       log list (lab server is the reference), fetch a single file
+lognames.py        displays log names by the QGC rule (log_<number>_<end time KST>.ulg)
+livepush.py        state -> web (one-way)
+public/            local screen (index.html, live.js, live.css, _selftest.html)
+live               start by hand
 ```
-mav_live.py        UDP 수신 → MAVLink 디코딩 → 상태 1개 → 로컬 HTTP (+ .tlog 기록, .ulg 재생)
-playback.py        .ulg → 라이브와 같은 모양의 프레임 열
-logsource.py       로그 목록 (정본 랩서버) · 한 파일 받아 오기
-lognames.py        로그 이름을 QGC 규칙(log_<번호>_<종료시각 KST>.ulg)으로 표시
-livepush.py        상태 → 웹 (단방향)
-public/            로컬 화면 (index.html·live.js·live.css·_selftest.html)
-live               손으로 띄우기
-```
 
-| 유닛 | 도는 곳 | 하는 일 |
+| Unit | Runs on | Purpose |
 |---|---|---|
-| `shade-live.service` | rim3 (Pi5 도 로컬 트래커) | 트래커 (`~/.config/shade-live.env`) |
-| `shade-livepush.service` | **Pi5** | 웹 중계 (LTE) — rim3 앱 「공유」가 켜고 끈다 |
-| `shade-playback.service` | 랩서버 | 웹 `.ulg` 재생 (:4401) |
-| `shadex-link.service` | rim3 | ELRS 하행을 14552, LTE 하행을 14553 으로 넘긴다 ([shadex/DESIGN.md](../../shadex/DESIGN.md)) |
+| `shade-live.service` | rim3 (the Pi5 also runs a local tracker) | Tracker (`~/.config/shade-live.env`) |
+| `shade-livepush.service` | **Pi5** | Web relay (LTE); turned on and off by **Share** in the rim3 app |
+| `shade-playback.service` | Lab server | Website `.ulg` playback (:4401) |
+| `shadex-link.service` | rim3 | Forwards ELRS downlink to 14552 and LTE downlink to 14553 ([shadex/DESIGN.md](../../shadex/DESIGN.md)) |
 
-폴링(5Hz)이지 WebSocket 이 아니다 — 서버는 「지금 상태」 하나만 들고, 끊겨도 다음 폴에서 저절로 복구된다.
+It uses polling (20 Hz), not WebSocket. The server holds only the current state, and after a disconnect the next
+poll recovers on its own.
 
-## 알아 둘 것
+## Notes
 
-- **GPS fix 전의 「고도」는 기압 AMSL 자리표시다** (`d.alt_src = baro`). fix 가 잡히면 홈 기준 상대고도로 바뀐다.
-- PX4 는 `ESTIMATOR_STATUS` 를 보낸다 (`EKF_STATUS_REPORT` 아님). 값은 비율이고 1.0 을 넘으면 혁신 검사가 깨지는 중이다.
-- `BATTERY_STATUS.voltages[]` 는 미사용 표식 **65535 만** 거른다 — PM08 은 총 전압을 첫 칸에 65534 단위로 쪼개 넣는다.
-- 차트 표본은 조기반환보다 위에서 뽑는다 — 링크가 죽으면 null 을 넣어 선을 끊는다.
-- 🔴 **NaN 하나가 화면 전체를 끈다.** `json.dumps` 의 `NaN` 은 유효한 JSON 이 아니다. `dumps_json()` 이 null 로 바꾼다.
-  API 는 파서를 거쳐 확인한다:
+- **Before a GPS fix, "altitude" is a barometric AMSL placeholder** (`d.alt_src = baro`). Once fixed it changes to
+  altitude relative to home.
+- PX4 sends `ESTIMATOR_STATUS` (not `EKF_STATUS_REPORT`). Values are ratios; above 1.0 the innovation test is
+  failing.
+- `BATTERY_STATUS.voltages[]` filters out only the unused marker **65535**. The PM08 splits the total voltage into
+  65534 units starting in the first slot.
+- Chart samples are taken before the early return, so a dead link inserts null and breaks the line.
+- **A single NaN blanks the whole screen.** `NaN` from `json.dumps` is not valid JSON; `dumps_json()` turns it into
+  null. Check the API through a parser:
 
   ```bash
   curl -s "http://localhost:4400/api/state?track=0" | python3 -m json.tool >/dev/null && echo OK
   ```
 
-- chart.js 에 색을 넘길 땐 `cssVar()` 를 거친다 — SVG 속성은 `var(--…)` 를 풀지 않는다.
-- PX4 모드는 `custom_mode` 상위 바이트에 있다. pymavlink 의 `mode_mapping` 은 ArduPilot 용이다.
+- Colours passed to chart.js go through `cssVar()`; SVG attributes do not resolve `var(--…)`.
+- The PX4 mode is in the upper byte of `custom_mode`. pymavlink's `mode_mapping` is for ArduPilot.
 
-## 장애 대응
+## Troubleshooting
 
-| 증상 | 확인 | 대응 |
+| Symptom | Check | Action |
 |---|---|---|
-| 「서버 없음」 | `systemctl --user is-active shade-live` | `systemctl --user restart shade-live` |
-| 서비스는 ON 인데 「서버 없음」 | `curl … \| python3 -m json.tool` | 응답에 NaN — 위 「알아 둘 것」 |
-| 「링크 없음」 (USB) | `journalctl --user -u shade-bridge \| grep "udp=" \| tail -1` | 브리지가 `127.0.0.1:14550` 으로 떠 있고 FC 가 꽂혔는지 — [shade-bridge](../../shade-bridge/README.md) |
-| 「링크 없음」 (LTE) | `journalctl --user -u shadex-link -n 20` | Pi5 브리지(`100.113.82.108`)가 살아 있는지, Tailscale 이 붙었는지 — [pi/](../../pi/README.md) |
-| 「링크 없음」 (ELRS) | `journalctl --user -u shadex-link -n 20` | 백팩 AP 에 붙었는지, 백팩 점검표 — [shadex/DESIGN.md](../../shadex/DESIGN.md#백팩) |
-| 값이 멈춤 | 헤더의 `pkt` 가 느나 | 안 늘면 링크가 끊긴 것. 늘면 FC 가 그 메시지를 안 보낸다 |
-| 차트가 빈 채 | `/chart.js` 404 인가 | `web/public` 폴백을 확인 |
-| 웹 실시간이 `—` | 앱 「공유」, `systemctl --user is-active shade-livepush` | 공유를 켠다 |
+| `서버 없음` (no server) | `systemctl --user is-active shade-live` | `systemctl --user restart shade-live` |
+| Service active but `서버 없음` | `curl … \| python3 -m json.tool` | NaN in the response; see [Notes](#notes) |
+| `링크 없음` (no link), USB | `journalctl --user -u shade-bridge \| grep "udp=" \| tail -1` | Check the bridge is up on `127.0.0.1:14550` and the FC is plugged in; see [shade-bridge](../../shade-bridge/README.md) |
+| `링크 없음`, LTE | `journalctl --user -u shadex-link -n 20` | Check the Pi5 bridge (`100.113.82.108`) is alive and Tailscale is connected; see [pi/](../../pi/README.md) |
+| `링크 없음`, ELRS | `journalctl --user -u shadex-link -n 20` | Check the connection to the backpack AP and the backpack checklist; see [shadex/DESIGN.md](../../shadex/DESIGN.md#백팩) |
+| Values frozen | Is `pkt` in the header increasing? | If not, the link is down. If it is, the FC is not sending that message |
+| Charts empty | Does `/chart.js` return 404? | Check the `web/public` fallback |
+| Web live shows `—` | App **Share**, `systemctl --user is-active shade-livepush` | Turn sharing on |
 
-### 코드를 고치며 손으로 띄울 때
+### Running by hand while editing code
 
-손으로 띄운 것과 systemd 유닛이 같은 포트를 다툰다 — 어느 쪽이 이기든 조용하다.
-**먼저 유닛을 멈추고, 끝나면 유닛으로 되돌린다.** 손으로 띄운 프로세스를 남기지 마라.
+A hand-started tracker and the systemd unit compete for the same ports, and whichever wins does so silently.
+**Stop the unit first and return to the unit when done.** Do not leave a hand-started process running.
 
 ```bash
-systemctl --user stop shade-live          # 트래커를 고칠 때
-ss -lunp | grep -E '145[0-9][0-9]'        # 누가 포트를 쥐고 있나
+systemctl --user stop shade-live          # when editing the tracker
+ss -lunp | grep -E '145[0-9][0-9]'        # who holds the ports
 systemctl --user start shade-live
 systemctl --user is-active shade-live shade-bridge shadex-link
 ```
 
-| 보이는 것 | 뜻 |
+| Listener | Meaning |
 |---|---|
 | `127.0.0.1:14550` | `shade-bridge` |
-| `127.0.0.1:14551` · `14552` · `14553` | 트래커 (USB · ELRS · LTE) |
-| `127.0.0.1:14561` | `shadex-link` 상행 (QGC 용 14571 은 기본 꺼짐) |
-| `10.0.0.x:14550` | `shadex-link` 의 백팩 소켓 |
-| `0.0.0.0:14550` | 🔴 와일드카드 — 백팩 포트까지 먹는다. 브리지 `MAV_BIND` 확인 |
+| `127.0.0.1:14551` · `14552` · `14553` | Tracker (USB, ELRS, LTE) |
+| `127.0.0.1:14561` | `shadex-link` uplink (14571 for QGC is off by default) |
+| `10.0.0.x:14550` | `shadex-link` backpack socket |
+| `0.0.0.0:14550` | Wildcard: takes the backpack port too. Check the bridge's `MAV_BIND` |

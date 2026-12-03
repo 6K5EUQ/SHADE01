@@ -11,7 +11,7 @@ HTTP 로 내준다. 로그(.ulg) 재생이 아니라 **현재 프레임**이다.
    pymavlink 의 mavutil.mavlink_connection() 을 쓰지 않는 이유가 이것이다 —
    그 래퍼는 heartbeat 를 자동으로 되쏘고 param/mission 요청을 보낼 길을 열어
    둔다. 여기서는 socket.recvfrom() 만 하고 sendto() 는 코드에 없다. 브라우저가
-   무엇을 하든 FC 로 나가는 바이트는 0 이다 (README 「상행이 없다」 참조).
+   무엇을 하든 FC 로 나가는 바이트는 0 이다 (README "No uplink: how it is guaranteed").
 
 받는 경로는 셋이다. **셋을 동시에 듣는다** — 갈아타는 데 재시작이 필요 없다:
   - USB   shade-bridge  FC USB → UDP 중계 (127.0.0.1:14551)
@@ -81,7 +81,7 @@ LINK_TIMEOUT = 3.0
 #    ⚠️ 그러므로 「설정 Hz 의 1/3만 도착한다」 는 식으로 저 숫자에서 비율을
 #       끌어내지 마라. 고장 시절 값으로 현재 성능을 추정하는 것이다 —
 #       2026-09-11 에 실제로 그 오류를 한 번 저질렀다.
-#       현재 링크 제원은 리포 README 「ELRS」 와 FC_CHANGELOG 9/9 항목이 정본이다.
+#       현재 링크 제원은 root README "ELRS" 와 FC_CHANGELOG 9/9 항목이 정본이다.
 #
 # 여러 경로가 동시에 들어올 때 무엇을 화면에 쓸지 — 앞이 강하다.
 #
@@ -1309,7 +1309,7 @@ def handle(msg, st):
         #    SERVO_OUTPUT_RAW_0 만 켠다 (mavlink_main.cpp) — 전자를 기다리면
         #    영원히 안 온다 (실측 2026-09-05).
         #
-        # 🔴 이 기체 배치에 묶인 값이다 (README 「출력 배치」):
+        # 🔴 이 기체 배치에 묶인 값이다 (OPERATIONS.md 「출력 배치」):
         #    MAIN3/4/6/7 = VTOL 우후/우전/좌후/좌전.
         #
         # 🔴 여기 숫자는 MAIN 핀 번호 그대로다. `SERVO_OUTPUT_RAW` 의 필드는
@@ -1966,7 +1966,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # ── 로그 재생 ──────────────────────────────────────────────
         # 🔴 전부 GET 이다. POST 를 열지 않는다 — "HTTP 는 do_GET 만 있다" 가
-        #    이 서버의 읽기 전용 보장 중 하나다 (README 「상행이 없다」).
+        #    이 서버의 읽기 전용 보장 중 하나다 (README "No uplink: how it is guaranteed").
         #    재생은 로컬 파일을 읽을 뿐 FC 와 아무 관계가 없지만, 보장을
         #    깨뜨리지 않는 편이 검증하기 쉽다.
         if path == '/api/logs':

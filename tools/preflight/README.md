@@ -1,103 +1,113 @@
-# tools/preflight — 비행 전 점검
+# preflight
 
-한 번 붙어서 한 패스로 끝낸다. 터미널과 SHADEX 앱이 **같은 코드로 같은 답**을 낸다.
+Preflight check. Connects once and finishes in a single pass; the terminal and the SHADEX app run the same code and get
+the same answer.
 
-```
-./shade01 test                              터미널 (사람용)
-./shade01 test --json                       JSON 한 벌 (기계용)
-./shade01 test --stream                     NDJSON — 끝나는 대로 한 줄씩
-SHADEX 앱                                   콕핏 점검 탭
-```
+## Usage
 
-## 🔴 점검은 병렬이다 — 끝나는 순서가 없다
-
-파라미터 65개 요청과 미션 요청을 한 번에 던지고, 그 응답을 기다리는 **동안**
-같은 소켓에서 텔레메트리를 줍는다. 그래서 묶음은 **자기 데이터가 먼저 온
-것이 먼저 끝난다.** 실측(2026-09-20, rim3 FC):
-
-```
-0.15s  고정익·천이 · failsafe · 지오펜스 · 미션 · 항법·미션   (다섯이 동시에)
-0.31s  전원 · 센서
-0.61s  GPS·추정
-1.07s  기체 상태
- —     링크 · FC 자신의 말 은 중간에 안 끝났다 (조종기가 꺼져 있다)
+```text
+./shade01 test                              terminal (human-readable)
+./shade01 test --json                       one JSON document (machine-readable)
+./shade01 test --stream                     NDJSON, one line per result as it arrives
+SHADEX app                                  check tab in the cockpit
 ```
 
-화면도 그 순서대로 채워진다. 목록 번호는 **자리 번호지 실행 순서가 아니다.**
+## How it works
 
-진행률은 `GROUP_NEEDS` 에 적힌 것 중 **몇 개가 실제로 도착했나**다. 남은
-시간을 백분율로 바꿔 보여 주지 않는다 — 그러면 화면은 그럴듯한데 아무것도
-안 온 상태일 수 있다.
+### Checks run in parallel
 
-| 파일 | 하는 일 |
-|---|---|
-| `preflight.py` | 🔴 **판정의 정본.** 임계값(`EXPECT`)·검사·묶음·진행률이 전부 여기 있다 |
-| `fakefc.py` | 기체 없이 판정 코드를 돌려 보는 가짜 FC |
+The requests for 66 parameters and for the mission go out at once, and telemetry is collected on the same socket while
+the replies are awaited. A group therefore finishes as soon as its own data has arrived. Measured on 2026-09-20 with the
+rim3 FC:
 
-**FC 밖에서 묻는 것** (2026-11-18, `check_site`) — 기체 Pi5 백엔드 `/api/lte?health=1` 과 PC 커널 로그:
+```text
+0.15s  fixed-wing/transition · failsafe · geofence · mission · navigation/mission   (five at once)
+0.31s  power · sensors
+0.61s  GPS/estimator
+1.07s  vehicle state
+ —     link · FC messages did not finish (transmitter was off)
+```
 
-| 묶음 | 항목 | 근거 |
+The screen fills in that order. List numbers are positions, not execution order.
+
+Progress is how many of the items listed in `GROUP_NEEDS` have actually arrived. Remaining time is not converted into a
+percentage; that would look plausible while nothing has arrived.
+
+### Checks outside the FC
+
+Added 2026-11-18 (`check_site`): queries the Pi5 backend `/api/lte?health=1` and the PC kernel log.
+
+| Group | Item | Reason |
 |---|---|---|
-| 에어스피드 | 피토 보정일 (FC_CHANGELOG 마지막 `SENS_DPRES_OFF` 행이 오늘이 아니면 확인) · 천이 여유 (`VT_ARSP_TRANS ≥ FW_AIRSPD_MIN + 2`) | 영점이 센서 온도로 움직인다 · 쿼드 중 피토 잡음 |
-| 기체 Pi5 | LTE 동글 USB · 저전압(지금·이번 부팅) · UPS 외부 전원 · 브리지가 UART 로 도는지 | 11/17 저전압에 동글이 빠지고 안 돌아왔다 |
-| 미션 | **USB 분리** — FC 가 켜진 뒤 이 PC·Pi5 에서 FC USB(앱 펌웨어, 부트로더 제외)가 빠졌으면 NO GO | 부팅 후 USB 분리 = dataman timeout |
+| Airspeed | Pitot calibration date (asks for confirmation if the last `SENS_DPRES_OFF` row in FC_CHANGELOG is not today) · transition margin (`VT_ARSP_TRANS ≥ FW_AIRSPD_MIN + 2`) | The zero drifts with sensor temperature · pitot noise during quad flight |
+| Pi5 | LTE dongle USB · undervoltage (now and this boot) · UPS external power · bridge running on UART | On 11/17 the dongle dropped on undervoltage and did not return |
+| Mission | USB removal: NO GO if the FC USB (app firmware, not bootloader) was removed from this PC or the Pi5 after the FC powered up | USB removal after boot = dataman timeout |
 
-## 스트림이 내는 줄
+### Stream lines
 
-| `t` | 뜻 |
+| `t` | Meaning |
 |---|---|
-| `start` | 무엇을 볼 것인지 — 묶음 이름과 화면 문장 |
-| `prog` | 묶음별 진행률 `0.0~1.0`. 0.15초마다, 값이 바뀔 때만 |
-| `group` | 한 묶음이 끝났다. 판정이 들어 있다 |
-| `done` | 전부 끝났다. `--json` 과 같은 한 벌 |
+| `start` | What will be checked: group names and screen text |
+| `prog` | Per-group progress `0.0–1.0`, every 0.15 s, only when the value changes |
+| `group` | A group finished; contains its verdict |
+| `done` | Everything finished; same document as `--json` |
 
-🔴 **`done` 이 정본이다.** 중간 `group` 은 그때까지 온 것만 보고 낸 판정이라,
-늦게 도착한 값이 판정을 바꿨을 수 있다. 화면은 `done` 으로 자기 상태를 맞춘다.
+> [!IMPORTANT]
+> `done` is authoritative. An intermediate `group` verdict is based only on what had arrived so far, and a value that
+> arrived later may have changed it. The screen reconciles its state from `done`.
 
-## 🔴 판정은 `preflight.py` 한 곳에서만 한다
+### Verdicts are made only in `preflight.py`
 
-앱 화면(콕핏 점검 탭, `web/public/cockpit.js`)은 받은 `level`·`verdict` 를 **그리기만**
-한다. 값을 JS 에서 다시 해석하면 두 벌이 따로 늙어, 터미널은 GO 인데 앱은 NO-GO
-인 날이 온다. 임계값을 고칠 곳은 `preflight.py` 의 `EXPECT` 뿐이고, 바꿀 때는
-`FC_CHANGELOG.md` 의 근거를 같이 남긴다.
+The app screen (cockpit check tab, `web/public/cockpit.js`) only draws the `level` and `verdict` it receives. If values
+were reinterpreted in JS, the two copies would drift and one day the terminal would say GO while the app says NO-GO.
+Thresholds are changed only in `EXPECT` in `preflight.py`, and the reason is recorded in `FC_CHANGELOG.md` with the
+change.
 
-## 앱이 부르는 길
+### Call path from the app
 
-```
-SHADEX 앱 ──▶ rim3 백엔드(shadex/backend/server.py)   POST /api/preflight/stream?t=6
+```text
+SHADEX app ──▶ rim3 backend (shadex/backend/server.py)   POST /api/preflight/stream?t=6
                  │  subprocess: preflight.py --stream --no-color -t 6
                  ▼
              preflight.py ──MAVLink──▶ FC
 ```
 
-ku·gram·sw 앱은 Pi5 백엔드를 거쳐 같은 줄을 받는다. NDJSON 은 **해석 없이** 그대로
-흘러온다. 동시 실행은 하나로 제한한다 (두 번째는 409).
+The ku, gram and sw apps receive the same lines through the Pi5 backend. NDJSON is passed through without
+interpretation. Only one run at a time is allowed (a second request gets 409).
 
-## 읽기 전용이라는 사실이 서는 자리
+### Read-only by construction
 
-`preflight.py` 가 `PARAM_SET`·`COMMAND_LONG`·미션 업로드를 **보내지 않는다.**
-백엔드는 수집 시간(숫자, 0~120초)만 받아 명령줄에 싣는다. 그래서 이 경로로는
-FC 값이 안 바뀌고, `FC_CHANGELOG.md` 에 적을 일이 없다.
+`preflight.py` never sends `PARAM_SET`, `COMMAND_LONG` or a mission upload. The backend accepts only the collection time
+(a number, 0–120 s) and puts it on the command line. FC values cannot change through this path, so nothing needs to be
+recorded in `FC_CHANGELOG.md`.
 
-## 기체 없이 시험하기
+## Testing without the vehicle
 
-판정 코드 대부분은 뭔가 잘못됐을 때 도는 코드다. 멀쩡한 실기에서는 NO-GO
-경로가 한 줄도 안 돌아 본 채로 남는다.
+Most of the verdict code runs only when something is wrong. On a healthy vehicle the NO-GO paths never execute.
 
 ```bash
-# 터미널 A
+# terminal A
 .venv/bin/python tools/preflight/fakefc.py good --port 14999
-#   good fw nogps batt armed vibe — good 만 GO 여야 한다
+#   good fw nogps batt armed vibe; only good should give GO
 
-# 터미널 B
+# terminal B
 ./shade01 test -t 5 --conn udpout:127.0.0.1:14999
 ./shade01 test -t 5 --conn udpout:127.0.0.1:14999 --json | python3 -m json.tool
 ```
 
-`good` 은 GO 를 낸다 (2026-11-16 확인). `BASE_PARAMS` 는 최신 스냅샷
-(`params/px4_params_20261116-1240-post-transsw8.params`)을 따른다 — `EXPECT` 를 바꾸면 여기도 맞춘다.
-`fw` 는 `RC_MAP_TRANS_SW=7`(SC 로 천이가 걸린다) · `VT_ELEV_MC_LOCK=0` · `COM_PREARM_MODE=0` 이라 NO GO 가 나와야 한다.
-`MIS_DIST_1WP`·`CBRK_AIRSPD_CHK` 는 덤프에 없어 PX4 기본값을 넣었다.
+`good` gives GO (confirmed 2026-11-16). `BASE_PARAMS` follows the latest snapshot
+(`params/px4_params_20261116-1240-post-transsw8.params`); when `EXPECT` changes, update it too. `fw` sets
+`RC_MAP_TRANS_SW=7` (transition on SC), `VT_ELEV_MC_LOCK=0` and `COM_PREARM_MODE=0`, and must give NO GO.
+`MIS_DIST_1WP` is not in the dump, so the PX4 default is used.
 
-관련: [`skills/shade01-test/SKILL.md`](../../skills/shade01-test/SKILL.md) 에이전트용 절차 ·
-[`shadex/README.md`](../../shadex/README.md) 앱 · [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) 임계값 근거
+## Files
+
+| File | Purpose |
+|---|---|
+| `preflight.py` | Reference for verdicts. Thresholds (`EXPECT`), checks, groups and progress are all here |
+| `fakefc.py` | Fake FC for running the verdict code without the vehicle |
+
+## References
+
+[`skills/shade01-test/SKILL.md`](../../skills/shade01-test/SKILL.md) procedure ·
+[`shadex/README.md`](../../shadex/README.md) app · [`FC_CHANGELOG.md`](../../FC_CHANGELOG.md) basis for thresholds

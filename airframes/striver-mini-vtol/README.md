@@ -1,313 +1,362 @@
 # Striver Mini VTOL (Makeflyeasy)
 
-2100mm급 4+1 VTOL 고정익 무인기. 항공 측량/매핑용.
+A 2100 mm class 4+1 VTOL fixed-wing UAV built for aerial survey and mapping. This document covers the manufacturer data
+and the configuration of the one airframe operated from this repository.
 
-- 제조사: Makeflyeasy (MFE)
-- 모델명: Striver Mini VTOL 4+1 2100mm
-- 보유 옵션: **PNP** (Plug aNd Play — 비행 플랫폼 + 파워 시스템 포함, 오토파일럿/통신/RC는 미포함)
-- 기술 문서: https://doc.makeflyeasy.com
-- 커뮤니티(QQ): makeflyeasy 항측교류군, 293334316
-
-## 개요
-
-Striver Mini VTOL은 7kg급 수직 이착륙 고정익기로, 4개의 VTOL(수직 이착륙) 모터와 1개의 크루즈(추진) 모터로 구성된 "4+1" 구성을 기본으로 하며, "4+2" 모드(듀얼 크루즈 모터)도 지원한다.
-
-역T 꼬리 배치를 기반으로 공력 형상을 최적화했고, 공구 없이 분해/조립 가능한 구조(날개, 수직/수평 꼬리)로 휴대성을 확보했다.
-
-## 기본 제원 (Basic Parameters)
-
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 재질 | EPO, EVA, 탄소섬유, 엔지니어링 플라스틱 등 |
-| 날개폭 (Wingspan) | 2100mm |
-| 로터 암 길이 | 744mm |
-| 동체 높이 (풋패드 제외) | 156mm |
-| 동체 길이 | 1200mm |
-| 날개 면적 | 59dm² |
-| 순항 속도 | 18–21 m/s |
-| 최대 탑재 하중 | 1kg |
-| 최대 이륙 중량 | < 7.5kg |
-| 최대 이륙 고도 | 3000m (해발) |
-| 실용 상승 고도 | 4500m (해발) |
-| 내풍 등급 | Class 5 (정상 운용 기준) |
-| 이착륙 방식 | 수직 이착륙 (VTOL) |
-| 탑재실(Load compartment) 크기 | 220×150×110mm |
-| 운송박스 크기 | 1.08×0.35×0.48m |
-| 분해/조립 방식 | 공구 없는(tool-less) 퀵 분해 |
+| Manufacturer | Makeflyeasy (MFE) |
+| Model | Striver Mini VTOL 4+1 2100mm |
+| Option owned | **PNP** (Plug aNd Play: flight platform + power system; autopilot, telemetry and RC not included) |
+| Technical documentation | https://doc.makeflyeasy.com |
+| Community (QQ) | makeflyeasy aerial-survey exchange group, 293334316 |
 
-### 항속 성능
+## Overview
 
-| 시나리오 | 시간/거리 | 조건 |
+The Striver Mini VTOL is a 7 kg class vertical take-off and landing fixed-wing aircraft. The default layout is "4+1": four
+VTOL (lift) motors and one cruise (propulsion) motor. A "4+2" mode with two cruise motors is also supported.
+
+The aerodynamic shape is optimised around an inverted-T tail. The wings and the vertical and horizontal tails come apart
+without tools, which keeps the aircraft portable.
+
+## Specifications
+
+| Item | Value |
+|---|---|
+| Materials | EPO, EVA, carbon fibre, engineering plastics, etc. |
+| Wingspan | 2100mm |
+| Rotor arm length | 744mm |
+| Fuselage height (without foot pads) | 156mm |
+| Fuselage length | 1200mm |
+| Wing area | 59dm² |
+| Cruise speed | 18–21 m/s |
+| Max payload | 1kg |
+| Max take-off weight | < 7.5kg |
+| Max take-off altitude | 3000m (above sea level) |
+| Service ceiling | 4500m (above sea level) |
+| Wind resistance | Class 5 (normal operation) |
+| Take-off / landing | Vertical (VTOL) |
+| Load compartment size | 220×150×110mm |
+| Transport box size | 1.08×0.35×0.48m |
+| Assembly | Tool-less quick release |
+
+### Endurance
+
+| Scenario | Time / distance | Conditions |
 |---|---|---|
-| Range 1 | 82min / 95km | 속도 19m/s, 탑재 600g, 배터리 6S@16000mAh([상세: Fullymax 6S 16000mAh](../../components/batteries/fullymax-6s-16000mah/README.md)), 이륙중량 6.5kg, 고도 500m |
-| Range 2 | 112min / 127km | 속도 19m/s, 탑재 600g, 배터리 6S@22000mAh, 이륙중량 7.1kg, 고도 500m |
+| Range 1 | 82min / 95km | Speed 19m/s, payload 600g, battery 6S@16000mAh ([Fullymax 6S 16000mAh](../../components/batteries/fullymax-6s-16000mah/README.md)), take-off weight 6.5kg, altitude 500m |
+| Range 2 | 112min / 127km | Speed 19m/s, payload 600g, battery 6S@22000mAh, take-off weight 7.1kg, altitude 500m |
 
-## 구조/캐빈별 사양
+## Structure and cabins
 
-PNP는 기체(플랫폼) + 파워 시스템(모터/ESC/프로펠러/서보)만 포함. 아래 표의 캐빈 중 **FC/GPS/디지털전송 관련 캐빈은 빈 공간(장착 예정 공간)으로만 제공**되며, 실제 모듈은 별도 구매해 장착해야 한다.
+PNP includes the airframe (platform) and the power system (motors, ESCs, propellers, servos) only. The FC, GPS and
+digital-link cabins in the table below are supplied as empty spaces; the modules must be bought and fitted separately.
 
-| 구역 | 내용 | PNP 상태 |
+| Section | Description | PNP status |
 |---|---|---|
-| 헤드 캐빈(기수) | 모터 베이스: PC 합금 플라스틱, 최대 외경 φ60mm 모터 지원. ESC 내장형, 최대 지원 사이즈 71×38mm | 크루즈 모터+ESC 장착 포함 |
-| 배터리 캐빈 | 크기 260×130×72mm, 최대 6S@30000mAh 배터리 지원. 배터리 홀더는 PC보드 CNC 가공 | 빈 공간 (배터리 별도 구매) |
-| 배전(Distribution) 캐빈 | 사출 성형 엔지니어링 플라스틱. (옵션) 2채널 이중화 비행제어 전원 공급, 서보 전원 1계통, 탑재장비 전원 1계통. 디지털 전송 안테나 홀 예약 | 빈 캐빈 구조물만 포함, 이중화 전원보드는 옵션 별매 |
-| 로드(탑재) 캐빈 | 크기 220×150×110mm. Sony A7R 시리즈 카메라 및 5렌즈 틸트 카메라 탑재 가능. 보조 탄소튜브 퀵릴리즈 구조 | 빈 공간 (카메라/짐벌 별도) |
-| 비행제어(FC) 캐빈 | 개방형 플랫폼 설계, 오픈소스/상용 FC 호환 | **빈 캐빈** — FC 미포함, 별도 구매 필요 (PDB 사진의 Pixsurvey Cube V3는 PIX/PRO/CAN/IND 옵션 예시) |
-| RTK/GPS 캐빈 | 동체 후방 위치, 크기 78×58×37mm. GPS + 컴퍼스 모듈 장착 가능. PPK 안테나 위치는 GPS 캐빈 뒤쪽에 예약됨 | **빈 캐빈** — GPS 모듈 미포함, 별도 구매 필요 |
-| 날개 구조 | 메인 탄소튜브 φ12×900mm, 보조 탄소튜브 φ10×530mm. 날개-동체 연결: 커스텀 산업용 9+2 고전류 커넥터(D-sub 9핀 + 전원 2핀 구조) | 포함 (플랫폼) |
-| VTOL 로터암 | 20mm 탄소섬유 각튜브 사용, **날개의 메인/보조 탄소튜브에 밀착 결합**(동체 직결이 아님), 통째로 탈부착 가능 | 포함 (플랫폼) |
-| 로터암-모터 연결 | 알루미늄 합금 자동 잠금 폴딩 구조 (원터치 접힘 + 회전 잠금) | 포함 (플랫폼) |
-| 멀티로터 모터 베이스 | 알루미늄 합금 CNC 가공, 아노다이징 처리. 최대 외경 φ65mm 모터 지원. ESC 캐빈 크기 67×31×12mm | VTOL 모터+ESC 장착 포함 |
-| 4+2 모드 날개 모터 마운트 | 임베디드 박스 구조, 최대 외경 φ44mm 모터 지원 (4+2 모드 전용) | 구조물만 포함, 4+2용 모터/ESC는 미포함(기본 파워시스템은 4+1 구성) |
-| 어댑터/에일러론 서보 캐빈 | 날개 중앙 위치, ESC/서보 배선 정리용. **배선 단자대**(금속 나사단자 2 = 전력 분배 / 커넥터 블록 S1~S4 = 신호 분배, 상세: [MFE Wing Terminal FDZ Mini](../../components/wiring/mfe-wing-wiring-board/README.md))가 장착되어 날개 커넥터에서 온 전력·신호를 전방/후방 로터와 에일러론 서보로 분배. 에어스피드 센서(피토관) 모듈 장착 가능 | 서보 + **날개 터미널(단자대) 2개 포함** (구성표 "Wing terminal ×2"). 에어스피드 센서는 PNP 미포함(옵션 별매) |
-| 수직 꼬리 | 5점 통합 툴리스 퀵릴리즈 구조, 9핀 금도금 커넥터로 기계/전기 동시 분리 | 포함 (플랫폼) |
-| 수평 꼬리 | 툴리스 퀵릴리즈(원터치 잠금/분리). 좌우 독립 서보 제어 → 한쪽 고장 시에도 귀환 가능 | 서보 장착 포함 |
+| Head cabin (nose) | Motor base: PC alloy plastic, supports motors up to φ60mm outer diameter. Built-in ESC bay, max ESC size 71×38mm | Cruise motor and ESC fitted |
+| Battery cabin | 260×130×72mm, supports batteries up to 6S@30000mAh. Battery holder is CNC-machined PC board | Empty (battery sold separately) |
+| Distribution cabin | Injection-moulded engineering plastic. (Option) dual-channel redundant flight-controller power, one servo power circuit, one payload power circuit. Antenna hole reserved for the digital link | Empty cabin structure only; the redundant power board is an optional extra |
+| Load (payload) cabin | 220×150×110mm. Fits Sony A7R series cameras and 5-lens oblique cameras. Quick-release auxiliary carbon tube | Empty (camera/gimbal separate) |
+| Flight control (FC) cabin | Open platform design, compatible with open-source and commercial FCs | **Empty cabin**; FC not included (the Pixsurvey Cube V3 in the PDB photo is an example from the PIX/PRO/CAN/IND options) |
+| RTK/GPS cabin | Rear of the fuselage, 78×58×37mm. Takes a GPS + compass module. A PPK antenna position is reserved behind the GPS cabin | **Empty cabin**; GPS module not included |
+| Wing structure | Main carbon tube φ12×900mm, auxiliary carbon tube φ10×530mm. Wing-to-fuselage joint: custom industrial 9+2 high-current connector (D-sub 9-pin + 2 power pins) | Included (platform) |
+| VTOL rotor arms | 20mm square carbon-fibre tube, **clamped to the wing's main and auxiliary carbon tubes** (not attached to the fuselage), removable as one unit | Included (platform) |
+| Rotor arm to motor joint | Aluminium-alloy self-locking folding mechanism (one-touch fold + rotary lock) | Included (platform) |
+| Multirotor motor base | CNC-machined, anodised aluminium alloy. Supports motors up to φ65mm outer diameter. ESC bay 67×31×12mm | VTOL motors and ESCs fitted |
+| Wing motor mount (4+2 mode) | Embedded box structure, supports motors up to φ44mm outer diameter (4+2 mode only) | Structure only; 4+2 motors/ESCs not included (the stock power system is 4+1) |
+| Adaptor / aileron servo cabin | Centre of each wing, used to route ESC and servo wiring. A **wing terminal board** (2 metal screw terminals for power distribution, connector block S1–S4 for signal distribution; see [MFE Wing Terminal FDZ Mini](../../components/wiring/mfe-wing-wiring-board/README.md)) distributes power and signals from the wing connector to the front/rear rotors and the aileron servo. An airspeed sensor (pitot) module can be fitted here | Servo + **2 wing terminals included** (configuration list "Wing terminal ×2"). Airspeed sensor not included in PNP (optional extra) |
+| Vertical tail | 5-point integrated tool-less quick release; a 9-pin gold-plated connector separates the mechanical and electrical connections together | Included (platform) |
+| Horizontal tail | Tool-less quick release (one-touch lock/release). Left and right halves have independent servos, so the aircraft can still return if one fails | Servos fitted |
 
-> ⚠️ **VTOL 전력 경로 주의**: VTOL ESC/모터는 로터암(날개에 결합)에 있으므로, 동체의 PDB에서 로터암까지 전선이 직결되지 않는다. 반드시 **날개-동체 9+2 커넥터**(위 "날개 구조" 행)를 거쳐 날개 내부 배선을 통해 로터암까지 전력이 전달된다. 날개를 분리하면 이 커넥터에서 전원/신호가 함께 분리된다.
+> [!WARNING]
+> VTOL power path: the VTOL ESCs and motors sit on the rotor arms, which are attached to the wings. There is no direct
+> wire from the fuselage PDB to the rotor arms. Power always passes through the **wing-to-fuselage 9+2 connector** (see
+> "Wing structure" above) and the wiring inside the wing. Removing a wing disconnects power and signals at this connector.
 
-### 전체 전력 경로 (SHADE 기체 Holybro 구성 기준)
+### Power path (Holybro build)
 
-```
-배터리(6S LiPo)
+```text
+Battery (6S LiPo)
    │
    ▼
-[PM08-CAN]  BAT IN ─션트─► BAT OUT        ← 직렬(in-line), 전압/전류 센싱
+[PM08-CAN]  BAT IN ─shunt─► BAT OUT       ← in-line, voltage/current sensing
    │                          │
-   ├─CAN──► FC CAN1           │            (센싱, JST-GH 4핀)
-   ├─5.2V─► FC Power1         │            (FC 전원, JST-GH 6핀)
-   └─5.2V─► 미사용            │            (6C Mini에 Power2 없음)
+   ├─CAN──► FC CAN1           │            (sensing, JST-GH 4-pin)
+   ├─5.2V─► FC Power1         │            (FC power, JST-GH 6-pin)
+   └─5.2V─► unused            │            (6C Mini has no Power2)
                               ▼
                        [PDB 300A] BAT-IN
                               │
               ┌───────────────┼───────────────┐
               ▼               ▼               ▼
-        크루즈 ESC      날개-동체 9+2 커넥터(좌/우)
-        (기수 캐빈)              │
+        Cruise ESC      Wing-to-fuselage 9+2 connector (left/right)
+        (head cabin)             │
                                  ▼
-                          날개 내부 배선 ──► 로터암 ──► VTOL ESC ×4
+                          Wing wiring ──► rotor arm ──► VTOL ESC ×4
 ```
 
-- **PM08은 배터리와 PDB 사이 직렬**로 들어간다. 배터리를 PDB에 직결하면 전류 측정이 되지 않는다. 상세: [PM08-CAN 전력 경로](../../components/power/holybro-pm08-can/README.md#전력-경로-in-line-passthrough)
-- 시스템 연속 전류 상한은 PM08의 **200A** (PDB는 300A이나 직렬 경로상 PM08이 병목)
-- 커넥터 정격 주의 — XT90은 연속 45A. 주 간선(배터리→PM08→PDB)은 링터미널+8AWG 이상 권장
-- ⚠️ **PM08↔FC 연결에 분기 케이블 필요** — PM08은 전원+CAN 통합 6핀(Molex 2.0mm), 6C Mini는 CAN1 4핀 + Power1 6핀(JST-GH 1.25mm)으로 분리 수용. 상세: [PM08-CAN FC 연결](../../components/power/holybro-pm08-can/README.md#fc-연결-pixhawk-6c-mini)
-- ⚠️ **FC 전원 이중화 불가** — [Pixhawk 6C Mini](../../components/fc/holybro-pixhawk-6c-mini/README.md)에 Power2 포트가 없어 PM08의 5.2V 2계통 중 1개만 사용. 배전 캐빈의 "2채널 이중화 비행제어 전원 공급" 옵션도 FC 입력이 1개이므로 활용 불가
+- The PM08 sits **in series between the battery and the PDB**. Wiring the battery straight to the PDB bypasses current
+  measurement. See [PM08-CAN power path](../../components/power/holybro-pm08-can/README.md#power-path-in-line-passthrough).
+- The system continuous-current limit is the PM08's **200A**. The PDB is rated 300A, but the PM08 is the bottleneck in the
+  series path.
+- Connector ratings: XT90 is 45A continuous. Ring terminals with 8AWG or heavier wire are recommended for the main trunk
+  (battery → PM08 → PDB).
+- The PM08-to-FC connection needs a splitter cable. The PM08 has a combined power + CAN 6-pin connector (Molex 2.0mm); the
+  6C Mini takes CAN1 (4-pin) and Power1 (6-pin) separately (JST-GH 1.25mm). See
+  [PM08-CAN FC connection](../../components/power/holybro-pm08-can/README.md#connection-to-the-fc-pixhawk-6c-mini).
+- FC power cannot be made redundant. The [Pixhawk 6C Mini](../../components/fc/holybro-pixhawk-6c-mini/README.md) has no
+  Power2 port, so only one of the PM08's two 5.2V outputs is used. For the same reason the distribution cabin's
+  "dual-channel redundant flight-controller power" option cannot be used.
 
-### 현재 구성 계통도
+### Current system diagram
 
-전원 계통과 FC 주변장치를 합친 현재 실제 구성. 링크는 **USB · LTE(Pi5) · ELRS** 셋이고 지상국은 rim3 다 — 운용 제한은 [CLAUDE.md](../../CLAUDE.md#지금-걸려-있는-제한).
+Power and FC peripherals as currently installed. There are three links (USB, LTE via the Pi5, ELRS) and the ground station
+is rim3. See [current operating limits](../../CLAUDE.md#지금-걸려-있는-제한).
 
-```
-[배터리 6S 16000mAh]
+```text
+[Battery 6S 16000mAh]
         │
         ▼
    [PM08-CAN] ──CAN1──────────┐
-        │  (전압/전류 센싱)    │
+        │  (voltage/current)  │
         │  ──5.2V(Power1)────┐│
         ▼                    ▼▼
    [PDB 300A]           [Pixhawk 6C Mini]
         │                    │
-   (모터/ESC 전력)           ├── GPS1 ──────► [Holybro M10N GPS]
-                             ├── I2C ───────► [Airspeed 센서] ──► 피토관
-                             ├── TELEM1 ────► [RP4TD-M 수신기] ··ELRS·· [Boxer 조종기] ── 백팩 ──► rim3 shadex-link
+   (motor/ESC power)         ├── GPS1 ──────► [Holybro M10N GPS]
+                             ├── I2C ───────► [Airspeed sensor] ──► pitot tube
+                             ├── TELEM1 ────► [RP4TD-M receiver] ··ELRS·· [Boxer transmitter] ── backpack ──► rim3 shadex-link
                              │  (MAVLink, MAV_0_CONFIG=101)
-                             ├── GPS2 ──────► [Pi5 shade01] ──LTE·Tailscale──► rim3  (+ 카메라 IMX219, 웹 중계)
+                             ├── GPS2 ──────► [Pi5 shade01] ──LTE·Tailscale──► rim3  (+ IMX219 camera, web relay)
                              │  (MAVLink, MAV_1_CONFIG=202, 921600)
-                             └── USB ───────► [rim3] 브리지 → 트래커 → 웹 (지상 작업)
+                             └── USB ───────► [rim3] bridge → tracker → web (ground work)
 ```
 
-- **RC·텔레메트리** — [RP4TD-M 수신기](../../components/receivers/radiomaster-rp4td-m/README.md)는 TELEM1(UART7)에서 **MAVLink**(`MAV_0_CONFIG=101`)로 RC 와 텔레메트리를 함께 나른다. 백팩은 rim3 의 `shadex-link` 가 깨우고 받는다 — [SHADEX 설계](../../shadex/DESIGN.md). 트래커 링크 우선순위는 USB → LTE → ELRS.
-- **LTE** — 기체 탑재 [Pi5](../../pi/README.md)(`shade01`)가 FC GPS2 UART(`MAV_1_CONFIG=202`, 921600)에 붙어 LTE·Tailscale 로 rim3 에 보낸다. 카메라(IMX219) 녹화·웹 중계(`shade-livepush`)도 Pi5 가 한다.
-- **USB** — rim3 직결. 브리지는 rim3 트래커로만 보낸다 — [브리지](../../shade-bridge/README.md).
-- **배터리 잔량** — PM08 의 CAN 센싱값이 FC 를 거쳐 지상까지 도달한다.
-- **TELEM2 사망**(2026-08-31).
-- **펌웨어** — PX4 **v1.17.0** 커스텀 `37e76b278a`, 플래시 89.7% — [빌드](../../docs/firmware/BUILD.md).
-- ESC ×5 / 서보 ×5 출력 배치는 [OPERATIONS.md](../../OPERATIONS.md) · [출력 배치](../../config/SETTINGS.md#2-출력-배치-실측-확정-2026-09-01).
+- **RC and telemetry**: the [RP4TD-M receiver](../../components/receivers/radiomaster-rp4td-m/README.md) carries RC and
+  telemetry together as **MAVLink** on TELEM1 (UART7, `MAV_0_CONFIG=101`). The transmitter backpack is woken and received by
+  `shadex-link` on rim3; see the [SHADEX design](../../shadex/DESIGN.md). Tracker link priority is USB → LTE → ELRS.
+- **LTE**: the onboard [Pi5](../../pi/README.md) (`shade01`) is connected to the FC GPS2 UART (`MAV_1_CONFIG=202`, 921600)
+  and forwards to rim3 over LTE and Tailscale. The Pi5 also records the IMX219 camera and runs the web relay
+  (`shade-livepush`).
+- **USB**: direct connection to rim3. The bridge sends only to the rim3 tracker; see [bridge](../../shade-bridge/README.md).
+- **Battery level**: the PM08 CAN sensing values reach the ground through the FC.
+- **TELEM2**: dead (2026-08-31).
+- **Firmware**: custom PX4 **v1.17.0** `37e76b278a`, flash 89.7%; see [build](../../docs/firmware/BUILD.md).
+- The output assignment of the 5 ESCs and 5 servos is in [OPERATIONS.md](../../OPERATIONS.md) and
+  [output assignment](../../config/SETTINGS.md#2-출력-배치-실측-확정-2026-09-01).
 
-## 부위별 사진 자료
+## Flight modes
 
-원문 PDF에서 추출한 부위별 참고 사진. 각 이미지는 해당 부위의 외부 형상과 내부 구조(캐빈 내부, 배선 등)를 함께 보여준다. FC/GPS 등 PNP 미포함 모듈이 사진에 장착되어 있는 경우 [부품 구성 리스트](#부품-구성-리스트-configuration-list) 기준 미포함 항목임에 유의.
+- **4+1 mode**: 4 VTOL motors + 1 front tractor (pull) cruise motor (default)
+- **4+2 mode**: 4 VTOL motors + 2 wing-mounted cruise motors
 
-| 부위 | 사진 | 비고 |
-|---|---|---|
-| 전체 외형 (Overview) | [01-overview.png](images/01-overview.png) | |
-| 경량/강성 구조 (내부 프레임) | [02-structure-light-stable.png](images/02-structure-light-stable.png) | 탄소섬유 프레임, 내부 박스 구조 |
-| 비행 모드 (4+1 / 4+2) | [03-flight-modes.png](images/03-flight-modes.png) | |
-| 퀵 분해 결합 상태 / 포장 | [04-disassembly.png](images/04-disassembly.png) | 운송박스 내부 배치 포함 |
-| 동체(Fuselage) 단면 | [05-fuselage-section.png](images/05-fuselage-section.png) | 하부 지지대, 배선 슬롯 내부 사진 |
-| 헤드 캐빈(기수) — 외부/내부 | [06-head-cabin.png](images/06-head-cabin.png) | 모터, ESC 그릴, 내장 ESC(내부) |
-| 배터리 캐빈 — 내부 | [07-battery-cabin.png](images/07-battery-cabin.png) | 빈 공간(PNP 기준 배터리 별매) |
-| 배전 캐빈 — 내부 | [08-distribution-cabin.png](images/08-distribution-cabin.png) | 이중화 전원보드는 옵션(사진 예시) |
-| 로드(탑재) 캐빈 — 내부 | [09-load-cabin.png](images/09-load-cabin.png) | 카메라 탑재 예시(PNP 미포함) |
-| 비행제어(FC) 캐빈 — 내부 | [10-flight-control-cabin.png](images/10-flight-control-cabin.png) | Pixsurvey Cube V3 장착 예시(PNP 미포함, 빈 캐빈으로 제공) |
-| RTK/GPS 캐빈 — 외부/내부 | [11-rtk-gps-cabin.png](images/11-rtk-gps-cabin.png) | GPS 모듈 장착 예시(PNP 미포함, 빈 캐빈으로 제공) |
-| 날개 구조 — 내부(탄소튜브) / 커넥터 | [12-wing-structure.png](images/12-wing-structure.png) | 9+2핀 커넥터 클로즈업 포함 |
-| VTOL 로터암 — 외부/내부 | [13-vtol-rotor-arm.png](images/13-vtol-rotor-arm.png) | 3M 보강 스티커, 각튜브 결합부 |
-| VTOL 모터 마운트 상세 | [14-vtol-motor-mount-detail.png](images/14-vtol-motor-mount-detail.png) | 폴딩 결합부, 모터 베이스, ESC 기판(내부) |
-| 4+2 모드 날개 모터 마운트 | [15-wing-motor-mount-4plus2.png](images/15-wing-motor-mount-4plus2.png) | 4+2 모드 전용, 기본 파워시스템 미포함 |
-| 어댑터/에일러론 서보 캐빈 — 내부 | [16-adaptor-aileron-servo-cabin.png](images/16-adaptor-aileron-servo-cabin.png) | 배선 단자대, 서보 캐빈 내부 |
-| 수직 꼬리 — 외부/커넥터 | [17-vertical-tail.png](images/17-vertical-tail.png) | 9핀 커넥터, 서보 결합부 |
-| 수평 꼬리 — 외부/내부(서보) | [18-horizontal-tail.png](images/18-horizontal-tail.png) | 좌우 독립 서보 구조 |
-| 유통 스펙시트 (재질/원산지/연령/용도) | [19-configuration-list-legacy.png](images/19-configuration-list-legacy.png) | 파일명과 달리 부품 구성표가 아니라 [유통 스펙시트 정보](#유통-스펙시트-정보) 섹션과 동일 내용 |
-| 부품 구성표 (최신, 4+1 전 옵션) | [20-configuration-list-4plus1.png](images/20-configuration-list-4plus1.png) | 실제 보유 사양 기준표 |
+## 4+1 wiring reference (Pixsurvey V3 FC)
 
-## 비행 모드
+This diagram comes from the manufacturer PDF and describes the complete aircraft with its FC fitted. The PNP aircraft has
+no FC, so the channel layout below is only a reference pin map for fitting your own FC.
 
-- **4+1 모드**: VTOL 모터 4개 + 전방 견인(pull) 크루즈 모터 1개 (기본)
-- **4+2 모드**: VTOL 모터 4개 + 날개 크루즈 모터 2개
-
-## 4+1 모드 배선 다이어그램 요약 (참고용 — Pixsurvey V3 FC 기준, PNP에는 FC 미포함)
-
-> 이 다이어그램은 PDF 원문 기준 완제품(FC 장착 상태) 참고 자료임. PNP 보유 기체는 FC가 없으므로, 아래 채널 배치는 **직접 FC를 장착할 때 참고할 핀맵**으로만 사용.
-
-| 채널 | 기능 |
+| Channel | Function |
 |---|---|
-| A1 (9) | 우측 전방 모터 |
-| A2 (10) | 좌측 후방 모터 |
-| A3 (11) | 좌측 전방 모터 |
-| A4 (12) | 우측 후방 모터 |
-| A5 (13) | 카메라 셔터 케이블 |
-| M1 | 좌측 에일러론 |
-| M2 | 좌측 수평꼬리 |
-| M3 | 좌측 스로틀(전방 견인 모터) |
-| M4 | 수직꼬리 |
-| M5 | 우측 에일러론 |
-| M6 | 우측 수평꼬리 |
-| M7 | 낙하산(패러슈트) |
-| M8 | 우측 스로틀 |
-| PPM/SBUS | 수신기 입력 |
+| A1 (9) | Right front motor |
+| A2 (10) | Left rear motor |
+| A3 (11) | Left front motor |
+| A4 (12) | Right rear motor |
+| A5 (13) | Camera shutter cable |
+| M1 | Left aileron |
+| M2 | Left horizontal tail |
+| M3 | Left throttle (front tractor motor) |
+| M4 | Vertical tail |
+| M5 | Right aileron |
+| M6 | Right horizontal tail |
+| M7 | Parachute |
+| M8 | Right throttle |
+| PPM/SBUS | Receiver input |
 
-날개 커넥터(좌/우 공용 9핀) 핀맵:
+Wing connector pin map (9-pin, same on left and right):
 
-| 핀 | 기능 |
+| Pin | Function |
 |---|---|
 | 1 | Airspeed− |
 | 2 | Airspeed SDA |
 | 3 | Airspeed SCL |
 | 4 | Airspeed 5V |
-| 5 | ESC A3(좌) / A1(우) |
-| 6 | ESC A2(좌) / A4(우) |
-| 7 | Servo M1(좌) / M5(우) |
+| 5 | ESC A3 (left) / A1 (right) |
+| 6 | ESC A2 (left) / A4 (right) |
+| 7 | Servo M1 (left) / M5 (right) |
 | 8 | Servo 5V |
 | 9 | Servo− |
-| A1/A2 | Power+ / Power− (VTOL 모터 전원) |
+| A1/A2 | Power+ / Power− (VTOL motor power) |
 
-> ⚠️ 주의(원문 경고): 전원 인가 전 커넥터 배선 순서 1:1 대응을 반드시 확인할 것 (단락 방지).
+> [!WARNING]
+> Manufacturer warning: before applying power, confirm that the connector wiring matches 1:1 on both sides, to avoid a
+> short circuit.
 
-## 부품 구성 리스트 (Configuration List)
+## Configuration list
 
-옵션 구분: **KIT**(기체만) / **PNP**(플랫폼+파워시스템) / **PIX**(+PixPilotV3 FC) / **PRO**(+PixPilotV6 Pro FC) / **CAN**(+CAN 버스 FC) / **IND**(완제품, PixSurvey A2 + RC 풀세트)
+Options: **KIT** (airframe only) / **PNP** (platform + power system) / **PIX** (+ PixPilotV3 FC) / **PRO**
+(+ PixPilotV6 Pro FC) / **CAN** (+ CAN bus FC) / **IND** (ready-to-fly, PixSurvey A2 + full RC set).
 
-### 비행 플랫폼 (Flying platform) — 전 옵션 공통
+### Flying platform (all options)
 
-| 부품명 | 사양 | 수량 |
+| Part | Spec | Qty |
 |---|---|---|
-| Striver 좌측 날개 | — | 1 |
-| Striver 우측 날개 | — | 1 |
-| Striver 로터암 | — | 2 |
-| Striver 로터 모터 시트 | — | 4 |
-| Striver 동체 | — | 1 |
-| Striver 동체 부속 | — | 1 |
-| Striver 수직꼬리 | — | 1 |
-| Striver 수평꼬리 | — | 1 |
-| Striver 부속 키트 | — | 1 |
-| Striver 폼 포장케이스 | — | 1 |
+| Striver left wing | — | 1 |
+| Striver right wing | — | 1 |
+| Striver rotor arm | — | 2 |
+| Striver rotor motor seat | — | 4 |
+| Striver fuselage | — | 1 |
+| Striver fuselage accessories | — | 1 |
+| Striver vertical tail | — | 1 |
+| Striver horizontal tail | — | 1 |
+| Striver accessory kit | — | 1 |
+| Striver foam case | — | 1 |
 
-### 파워 시스템 (Power system) — PNP부터 포함
+### Power system (PNP and above)
 
-| 부품명 | 사양 | PNP | PIX | PRO | CAN | IND |
+| Part | Spec | PNP | PIX | PRO | CAN | IND |
 |---|---|---|---|---|---|---|
-| 크루즈 모터 | 4120 KV430 ([상세: MFE X4120 KV430](../../components/motors/mfe-x4120-kv430/README.md)) | 1 | 1 | 1 | 1 | 1 |
-| 크루즈 ESC | 6S 100A ([상세: MFE ESC 6100](../../components/esc/mfe-esc-6s-100a/README.md)) | 1 | 1 | 1 | 1 | 1 |
-| 크루즈 프로펠러 | APC1612 | 1 | 1 | 1 | 1 | 1 |
-| VTOL 모터 | M4112 KV460 ([상세: MFE M4112 KV460](../../components/motors/mfe-m4112-kv460/README.md)) | 4 | 4 | 4 | 4 | 4 |
-| VTOL ESC | 6S 50A ([상세: MFE ESC 650](../../components/esc/mfe-esc-650-50a/README.md)) | 4 | 4 | 4 | 4 | 4 |
-| VTOL 프로펠러 | 1550 (정/역 페어) | 2쌍 | 2쌍 | 2쌍 | 2쌍 | 2쌍 |
-| 서보 | S3054 ([상세: MFE 3054](../../components/servos/mfe-s3054/README.md)) | 5 | 5 | 5 | 5 | 5 |
-| UBEC | 3S–14S, 5.3V 10A ([상세: MFE UBEC](../../components/power/mfe-ubec-3s14s-10a/README.md)) | 1 | 1 | – | – | – |
-| 날개 터미널(커넥터) | ([상세: MFE Wing Terminal FDZ Mini](../../components/wiring/mfe-wing-wiring-board/README.md)) | 2 | 2 | 2 | 2 | 2 |
-| 파워 케이블 팩 | — | 1 | 1 | 1 | 1 | 1 |
+| Cruise motor | 4120 KV430 ([MFE X4120 KV430](../../components/motors/mfe-x4120-kv430/README.md)) | 1 | 1 | 1 | 1 | 1 |
+| Cruise ESC | 6S 100A ([MFE ESC 6100](../../components/esc/mfe-esc-6s-100a/README.md)) | 1 | 1 | 1 | 1 | 1 |
+| Cruise propeller | APC1612 | 1 | 1 | 1 | 1 | 1 |
+| VTOL motor | M4112 KV460 ([MFE M4112 KV460](../../components/motors/mfe-m4112-kv460/README.md)) | 4 | 4 | 4 | 4 | 4 |
+| VTOL ESC | 6S 50A ([MFE ESC 650](../../components/esc/mfe-esc-650-50a/README.md)) | 4 | 4 | 4 | 4 | 4 |
+| VTOL propeller | 1550 (CW/CCW pair) | 2 pairs | 2 pairs | 2 pairs | 2 pairs | 2 pairs |
+| Servo | S3054 ([MFE 3054](../../components/servos/mfe-s3054/README.md)) | 5 | 5 | 5 | 5 | 5 |
+| UBEC | 3S–14S, 5.3V 10A ([MFE UBEC](../../components/power/mfe-ubec-3s14s-10a/README.md)) | 1 | 1 | – | – | – |
+| Wing terminal (connector) | ([MFE Wing Terminal FDZ Mini](../../components/wiring/mfe-wing-wiring-board/README.md)) | 2 | 2 | 2 | 2 | 2 |
+| Power cable pack | — | 1 | 1 | 1 | 1 | 1 |
 
-> 참고: 본 문서 앞부분 PDF 원문(구버전 스펙시트)에는 크루즈 ESC 6S 80A, VTOL 모터 5008 KV380, 프로펠러 1755로 기재되어 있었으나, 최신 4+1 구성표 이미지 기준으로는 크루즈 ESC 6S 100A, VTOL 모터 M4112 KV460, 프로펠러 1550으로 업데이트됨. **실제 구매/보유 사양은 최신 구성표(M4112 KV460 / 6S 100A / 1550) 기준.**
+> [!NOTE]
+> The older spec sheet in the manufacturer PDF lists a 6S 80A cruise ESC, 5008 KV380 VTOL motors and 1755 propellers. The
+> latest 4+1 configuration list replaces these with a 6S 100A cruise ESC, M4112 KV460 VTOL motors and 1550 propellers.
+> The parts actually bought and owned follow the latest list (M4112 KV460 / 6S 100A / 1550).
 
-### 오토파일럿 시스템 (Autopilot systems) — PNP는 미포함
+### Autopilot systems (not in PNP)
 
-| 부품명 | PIX | PRO | CAN | IND |
+| Part | PIX | PRO | CAN | IND |
 |---|---|---|---|---|
-| PixPilotV3 FC 모듈 | 1 | – | – | – |
-| PMU 모듈 | 1 | – | – | – |
-| POS2 모듈 | 1 | 1 | – | – |
-| I2C 에어스피드 센서 | 1 | 1 | – | – |
-| PixPilotV6 Pro FC 모듈 | – | 1 | 1 | – |
-| PDB CAN 파워 매니지먼트 | – | 1 | 1 | – |
-| POS3 CAN GPS 모듈 | – | – | 1 | – |
-| CAN 에어스피드 센서 | – | – | 1 | – |
-| PixSurvey A2 오토파일럿 | – | – | – | 1 |
+| PixPilotV3 FC module | 1 | – | – | – |
+| PMU module | 1 | – | – | – |
+| POS2 module | 1 | 1 | – | – |
+| I2C airspeed sensor | 1 | 1 | – | – |
+| PixPilotV6 Pro FC module | – | 1 | 1 | – |
+| PDB CAN power management | – | 1 | 1 | – |
+| POS3 CAN GPS module | – | – | 1 | – |
+| CAN airspeed sensor | – | – | 1 | – |
+| PixSurvey A2 autopilot | – | – | – | 1 |
 | PixSurvey A2 GPS | – | – | – | 1 |
-| PixSurvey A2 센터플레이트 | – | – | – | 1 |
-| PixSurvey A2 안전스위치 | – | – | – | 1 |
-| PixSurvey A2 파워매니지먼트 | – | – | – | 1 |
-| PixSurvey A2 에어스피드 센서 | – | – | – | 1 |
+| PixSurvey A2 centre plate | – | – | – | 1 |
+| PixSurvey A2 safety switch | – | – | – | 1 |
+| PixSurvey A2 power management | – | – | – | 1 |
+| PixSurvey A2 airspeed sensor | – | – | – | 1 |
 
-### 디지털 전송 시스템 (Digital transmission) — PNP는 미포함
+### Digital transmission (not in PNP)
 
-| 부품명 | PIX | PRO | CAN | IND |
+| Part | PIX | PRO | CAN | IND |
 |---|---|---|---|---|
-| T900 Pro 디지털 전송 (1쌍) | 1 | 1 | 1 | 1 |
-| 접착식(Glue Stick) 안테나 | 2 | 2 | 2 | 2 |
-| 신호 연장 케이블 | 1 | 1 | 1 | 1 |
-| 17dBi 유리섬유 안테나 | – | – | – | 1 |
+| T900 Pro digital link (1 pair) | 1 | 1 | 1 | 1 |
+| Glue-stick antenna | 2 | 2 | 2 | 2 |
+| Signal extension cable | 1 | 1 | 1 | 1 |
+| 17dBi fibreglass antenna | – | – | – | 1 |
 
-### RC 시스템 (Remote control) — IND만 포함
+### Remote control (IND only)
 
-| 부품명 | IND |
+| Part | IND |
 |---|---|
-| ET10 송신기 | 1 |
-| ET10 수신기 & 배선 | 1 |
-| ET10 배터리 | 1 |
+| ET10 transmitter | 1 |
+| ET10 receiver and wiring | 1 |
+| ET10 battery | 1 |
 
-## 보유 사양 메모 (SHADE 기체 — PNP)
+## This aircraft (PNP build)
 
-- **포함**: 비행 플랫폼(동체/날개/로터암/수직·수평꼬리/포장케이스) + 파워 시스템(크루즈·VTOL 모터/ESC/프로펠러/서보/UBEC/날개터미널/파워케이블)
-- **별도 구매/확정 완료** (Makeflyeasy 순정품 대신 Holybro 생태계로 구성):
-  - FC(오토파일럿): [Holybro Pixhawk 6C Mini](../../components/fc/holybro-pixhawk-6c-mini/README.md)
-  - GPS: [Holybro M10N](../../components/gps/holybro-m10n/README.md)
-  - 에어스피드 센서: [Holybro Airspeed](../../components/sensors/holybro-airspeed-dronecan/README.md) (1개, 이중화 미적용) — ✅ **I2C 방식**, FC I2C 포트 연결 + 피토관 물려 **정상 작동 확인 완료**(2026-08-08). 원문 배선도의 날개 커넥터 1~4번 핀(Airspeed−/SDA/SCL/5V)이 그대로 유효
-  - 파워 분배: [Holybro PDB 300A Side Entry](../../components/power/holybro-pdb-300a-side-entry/README.md)
-  - 파워 모듈: [Holybro PM08-CAN (14S, 200A)](../../components/power/holybro-pm08-can/README.md)
-  - 지상국: rim3 의 [SHADEX 앱](../../shadex/README.md) (제어) · QGroundControl (USB 직결 작업용)
-  - RC 수신기: [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) — FC TELEM1(UART7) 결선, ELRS 바인딩(2026-08-19), MAVLink(`MAV_0_CONFIG=101`)
-  - RC 송신기: [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) — ELRS 바인딩은 **Binding Phrase 방식**(송신기 웹UI ↔ 수신기 웹UI에 동일 문구 입력)
-- **미포함 (별도 구매 필요)**:
-  - 디지털 전송(텔레메트리/영상) 시스템 (T900 Pro, 안테나 등) — 대신 Pi5 LTE 링크와 ELRS 를 쓴다
-  - 카메라/짐벌 등 탑재장비 — 현재 Pi5 에 IMX219 카메라 탑재 ([`pi/`](../../pi/README.md))
-- **메인 배터리**: [Fullymax 22.2V 6S 16000mAh 25C (XT90S)](../../components/batteries/fullymax-6s-16000mah/README.md) — Range 1 항속 시나리오와 동일 사양
-- 이 문서의 "구조/캐빈별 사양", "배선 다이어그램" 섹션 중 FC/GPS/디지털전송 관련 부분은 PDF 원문(Makeflyeasy 순정 Pixsurvey V3 기준) 참고 자료이며, 실제 보유 기체는 Holybro Pixhawk 6C Mini로 구성되어 채널 배치가 다를 수 있음 ([Pixhawk 6C Mini 문서](../../components/fc/holybro-pixhawk-6c-mini/README.md)의 "확인 필요" 참조)
+- **Included**: flight platform (fuselage, wings, rotor arms, vertical and horizontal tails, case) and power system (cruise
+  and VTOL motors, ESCs, propellers, servos, UBEC, wing terminals, power cables).
+- **Bought separately** (Holybro ecosystem instead of the Makeflyeasy stock parts):
 
-## 실측 표면 치수 (SHADE 기체 — 2026-08-22 실측)
+  | Function | Part | Notes |
+  |---|---|---|
+  | FC (autopilot) | [Holybro Pixhawk 6C Mini](../../components/fc/holybro-pixhawk-6c-mini/README.md) | |
+  | GPS | [Holybro M10N](../../components/gps/holybro-m10n/README.md) | |
+  | Airspeed sensor | [Holybro Airspeed](../../components/sensors/holybro-airspeed-dronecan/README.md) | One unit, no redundancy. **I2C**, connected to the FC I2C port with the pitot tube fitted; confirmed working on 2026-08-08. Pins 1–4 of the wing connector in the manufacturer diagram (Airspeed−/SDA/SCL/5V) remain valid |
+  | Power distribution | [Holybro PDB 300A Side Entry](../../components/power/holybro-pdb-300a-side-entry/README.md) | |
+  | Power module | [Holybro PM08-CAN (14S, 200A)](../../components/power/holybro-pm08-can/README.md) | |
+  | Ground station | [SHADEX app](../../shadex/README.md) on rim3 (control); QGroundControl (USB ground work) | |
+  | RC receiver | [RadioMaster RP4TD-M](../../components/receivers/radiomaster-rp4td-m/README.md) | Wired to FC TELEM1 (UART7), ELRS bound 2026-08-19, MAVLink (`MAV_0_CONFIG=101`) |
+  | RC transmitter | [RadioMaster Boxer](../../components/transmitters/radiomaster-boxer/README.md) | ELRS bound with a **binding phrase** (same phrase entered in the transmitter and receiver web UIs) |
 
-기체 표면에 표식(신고번호/제작번호 등)을 부착할 때 쓰는 유효 부착면 실측값. 카탈로그 제원(동체 높이 156mm 등)은 단면 전체 기준이라, 곡률·조종면·개구부를 제외한 실제 부착 가능 면적과 다르다.
+- **Not included (bought separately)**:
+  - Digital transmission (telemetry/video) system (T900 Pro, antennas, etc.). The Pi5 LTE link and ELRS are used instead.
+  - Camera/gimbal payload. An IMX219 camera is currently mounted on the Pi5 ([`pi/`](../../pi/README.md)).
+- **Main battery**: [Fullymax 22.2V 6S 16000mAh 25C (XT90S)](../../components/batteries/fullymax-6s-16000mah/README.md),
+  the same spec as the Range 1 endurance scenario.
+- The FC, GPS and digital-link parts of [Structure and cabins](#structure-and-cabins) and
+  [4+1 wiring reference](#41-wiring-reference-pixsurvey-v3-fc) are manufacturer reference material for the stock
+  Pixsurvey V3. This aircraft uses a Holybro Pixhawk 6C Mini, so the channel layout differs; see the
+  [Pixhawk 6C Mini README](../../components/fc/holybro-pixhawk-6c-mini/README.md).
 
-| 부위 | 유효 부착면 (세로 × 가로) | 비고 |
+## Measured surface dimensions (2026-08-22)
+
+Usable flat areas for applying markings (registration number, serial number, etc.), measured on this aircraft. Catalogue
+figures such as the 156mm fuselage height describe the full cross-section and do not account for curvature, control
+surfaces or openings.
+
+| Location | Usable area (height × width) | Notes |
 |---|---|---|
-| 동체 옆면 | **100 × 300mm** | 날개 뿌리 아래 구간. 원통 곡면이라 상하 곡률 시작부 제외. 후방은 테이퍼 콘이라 사용 불가 |
-| 수직꼬리 고정 핀 | **250 × 150mm** | 러더(조종면) 제외한 앞쪽 고정부. 평면이지만 가로 폭이 좁음 |
-| 왼쪽 날개 하면 | **100 × 200mm** | 에일러론(조종면) 제외 |
+| Fuselage side | **100 × 300mm** | Below the wing root. Cylindrical surface, so the start of the upper and lower curvature is excluded. The rear is a tapered cone and cannot be used |
+| Vertical tail fixed fin | **250 × 150mm** | Fixed front part, rudder excluded. Flat but narrow |
+| Left wing underside | **100 × 200mm** | Aileron excluded |
 
-- 동체 높이 156mm는 단면 전체 기준이며, 곡률을 뺀 실제 평면 구간은 **100~110mm**
-- 수직꼬리는 9핀 커넥터로 통째로 탈착되는 구조 → 분리 시 해당 면의 표식도 함께 분리됨
-- 날개/꼬리는 조종면(에일러론·러더)에 표식 부착 불가
+- The 156mm fuselage height is the full cross-section; the flat section without curvature is **100–110mm**.
+- The vertical tail detaches as one piece via its 9-pin connector, so any marking on it comes off with it.
+- Markings cannot go on control surfaces (ailerons, rudder).
 
-## 안전/면책 (원문 요약)
+## Photos
 
-- Makeflyeasy 항측 시리즈 제품은 민감 품목이며, 제조사는 직간접적 사고에 대해 책임지지 않음. 군사적 용도 사용 금지.
-- 어린이 손이 닿지 않는 곳에 보관. 비행 시 군중/위험물로부터 충분히 이격. 음주/피로/정신적 불편 상태에서 비행 금지.
+Reference photos of each section, extracted from the manufacturer PDF. Each image shows the outside and the inside
+(cabin interior, wiring) of that section. Where a photo shows an FC, GPS or other module, that module is not part of PNP
+according to the [configuration list](#configuration-list).
 
-## 유통 스펙시트 정보
+| Section | Photo | Notes |
+|---|---|---|
+| Overview | [01-overview.png](images/01-overview.png) | |
+| Light/rigid structure (internal frame) | [02-structure-light-stable.png](images/02-structure-light-stable.png) | Carbon-fibre frame, internal box structure |
+| Flight modes (4+1 / 4+2) | [03-flight-modes.png](images/03-flight-modes.png) | |
+| Quick-release assembly / packing | [04-disassembly.png](images/04-disassembly.png) | Includes layout inside the transport box |
+| Fuselage section | [05-fuselage-section.png](images/05-fuselage-section.png) | Lower support, inside of the wiring slot |
+| Head cabin (nose), outside/inside | [06-head-cabin.png](images/06-head-cabin.png) | Motor, ESC grille, built-in ESC (inside) |
+| Battery cabin, inside | [07-battery-cabin.png](images/07-battery-cabin.png) | Empty (battery sold separately for PNP) |
+| Distribution cabin, inside | [08-distribution-cabin.png](images/08-distribution-cabin.png) | Redundant power board is an option (shown as example) |
+| Load (payload) cabin, inside | [09-load-cabin.png](images/09-load-cabin.png) | Camera fitted as example (not in PNP) |
+| Flight control (FC) cabin, inside | [10-flight-control-cabin.png](images/10-flight-control-cabin.png) | Pixsurvey Cube V3 fitted as example (not in PNP, supplied as an empty cabin) |
+| RTK/GPS cabin, outside/inside | [11-rtk-gps-cabin.png](images/11-rtk-gps-cabin.png) | GPS module fitted as example (not in PNP, supplied as an empty cabin) |
+| Wing structure, inside (carbon tubes) / connector | [12-wing-structure.png](images/12-wing-structure.png) | Includes close-up of the 9+2 pin connector |
+| VTOL rotor arm, outside/inside | [13-vtol-rotor-arm.png](images/13-vtol-rotor-arm.png) | 3M reinforcement sticker, square-tube joint |
+| VTOL motor mount detail | [14-vtol-motor-mount-detail.png](images/14-vtol-motor-mount-detail.png) | Folding joint, motor base, ESC board (inside) |
+| Wing motor mount, 4+2 mode | [15-wing-motor-mount-4plus2.png](images/15-wing-motor-mount-4plus2.png) | 4+2 mode only, not in the stock power system |
+| Adaptor / aileron servo cabin, inside | [16-adaptor-aileron-servo-cabin.png](images/16-adaptor-aileron-servo-cabin.png) | Wing terminal board, servo cabin interior |
+| Vertical tail, outside/connector | [17-vertical-tail.png](images/17-vertical-tail.png) | 9-pin connector, servo joint |
+| Horizontal tail, outside/inside (servo) | [18-horizontal-tail.png](images/18-horizontal-tail.png) | Independent left/right servos |
+| Distributor spec sheet (material/origin/age/use) | [19-configuration-list-legacy.png](images/19-configuration-list-legacy.png) | Despite the file name this is not a parts list; it has the same content as [Distributor spec sheet](#distributor-spec-sheet) |
+| Configuration list (latest, all 4+1 options) | [20-configuration-list-4plus1.png](images/20-configuration-list-4plus1.png) | Reference for the parts actually owned |
 
-| 항목 | 값 |
+## Safety and disclaimer
+
+Summary of the manufacturer text:
+
+- Makeflyeasy survey-series products are sensitive items. The manufacturer accepts no liability for direct or indirect
+  accidents. Military use is prohibited.
+- Keep out of reach of children. Fly well clear of crowds and hazards. Do not fly when drunk, tired or mentally unwell.
+
+## Distributor spec sheet
+
+| Item | Value |
 |---|---|
-| 재질 | Foam |
-| 원산지 | 중국 본토 |
-| 권장 연령 | 14세 이상 |
-| 용도 | 차량/RC 완구 분류 |
+| Material | Foam |
+| Country of origin | Mainland China |
+| Recommended age | 14+ |
+| Category | Vehicles / RC toys |
+
+## References
+
+- Makeflyeasy technical documentation: https://doc.makeflyeasy.com

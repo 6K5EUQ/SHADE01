@@ -30,7 +30,7 @@ FC ─USB─ shade-bridge ─UDP 14551─► 트래커 (USB)
 - 여럿 들어오면 **USB → LTE → ELRS** 순으로 하나를 쓴다. 우선 경로가 2초 조용하면 아래로 넘어간다 (`LINK_PRIORITY`).
   비행 중엔 촘촘한 LTE, 끊기면 ELRS 가 이어받는다.
 - 백팩 깨우기는 `shadex-link` 가 한다. 포트표·하트비트는 [`shadex/DESIGN.md`](../../shadex/DESIGN.md).
-- 브리지는 rim3 트래커로만 보낸다 — 다른 PC 를 `TARGETS` 에 넣지 마라 ([근거](../../shade-bridge/README.md#중계-대상)).
+- 브리지는 rim3 트래커로만 보낸다 — 다른 PC 를 `TARGETS` 에 넣지 마라 ([근거](../../shade-bridge/README.md#relay-targets)).
 
 ## 상태 읽기
 

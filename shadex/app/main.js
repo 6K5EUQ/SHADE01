@@ -42,7 +42,7 @@ console.log = writeLog;
 app.setName('shadex');
 
 // 원격 디버깅 — 이 PC 의 루프백(127.0.0.1:9222)에만 연다. 다른 PC(gram)는 SSH 터널로 붙어
-// chrome://inspect 로 실제 앱 창의 화면·콘솔·네트워크를 본다 (README 「디버깅」).
+// chrome://inspect 로 실제 앱 창의 화면·콘솔·네트워크를 본다 (README "Debugging").
 app.commandLine.appendSwitch('remote-debugging-port', '9222');
 app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 

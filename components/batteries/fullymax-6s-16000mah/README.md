@@ -1,61 +1,72 @@
-# Fullymax 22.2V 6S 16000mAh 25C 리튬폴리머 배터리 (XT90S)
+# Fullymax 6S 16000mAh 25C LiPo battery (XT90S)
 
-Fullymax(풀리맥스)의 산업용 6S LiPo 배터리. [Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md)의 [배터리 캐빈](../../../airframes/striver-mini-vtol/README.md#부위별-사진-자료)에 장착되는 메인 동력 배터리. 보유·운용 중.
+Fullymax 22.2V 6S industrial LiPo battery. It is the main power battery of the
+[Striver Mini VTOL](../../../airframes/striver-mini-vtol/README.md), carried in the
+[battery cabin](../../../airframes/striver-mini-vtol/README.md#photos). Owned and in service.
 
-- 제조사: Fullymax (풀리맥스)
-- 용도: 메인 추진 전원 — [PM08-CAN](../../power/holybro-pm08-can/README.md) → [PDB 300A](../../power/holybro-pdb-300a-side-entry/README.md) → 각 ESC로 공급
+- Manufacturer: Fullymax
+- Use: main propulsion power, supplied through [PM08-CAN](../../power/holybro-pm08-can/README.md) →
+  [PDB 300A](../../power/holybro-pdb-300a-side-entry/README.md) → each ESC
 
-## 사양
+## Specifications
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 전압 | 22.2V (6S) |
-| 용량 | 16,000mAh |
-| 무게 | 약 2,150g |
-| 방전율(연속) | 25C (400A) |
-| 최대 방전율(순간, 3초) | 50C (800A) |
-| 내부저항 | ≤1.0mΩ |
-| 구성 | 6S1P (LiPo) |
-| 커넥터 | XT90-S (스파크 방지 커넥터) |
-| 길이 | 약 196.5mm |
-| 너비 | 약 89mm |
-| 두께 | 약 59.2mm |
+| Voltage | 22.2V (6S) |
+| Capacity | 16,000mAh |
+| Weight | About 2,150g |
+| Continuous discharge | 25C (400A) |
+| Maximum burst discharge (3 s) | 50C (800A) |
+| Internal resistance | ≤1.0mΩ |
+| Configuration | 6S1P (LiPo) |
+| Connector | XT90-S (anti-spark) |
+| Length | About 196.5mm |
+| Width | About 89mm |
+| Thickness | About 59.2mm |
 
-## Striver Mini VTOL 궁합 확인
+## Installation in this aircraft
 
-| 항목 | 배터리 캐빈 스펙 | 본 배터리 | 적합 여부 |
+Connected to the [Holybro PM08-CAN](../../power/holybro-pm08-can/README.md) BAT IN.
+
+### Fit in the Striver Mini VTOL
+
+| Item | Battery cabin spec | This battery | Result |
 |---|---|---|---|
-| 캐빈 크기 | 260×130×72mm | 196.5×89×59.2mm | ✅ 여유 있게 수납 가능 |
-| 최대 지원 용량 | 6S@30000mAh | 6S@16000mAh | ✅ 지원 범위 내 |
-| [항속 성능 Range 1](../../../airframes/striver-mini-vtol/README.md#항속-성능) 시나리오 | 6S@16000mAh | 일치 | ✅ |
+| Cabin size | 260×130×72mm | 196.5×89×59.2mm | Fits with room to spare |
+| Maximum supported capacity | 6S@30000mAh | 6S@16000mAh | Within range |
+| [Endurance Range 1](../../../airframes/striver-mini-vtol/README.md#endurance) scenario | 6S@16000mAh | Matches | Yes |
 
-## 방전 전류
+### Discharge current
 
-연속 25C × 16Ah = **400A**, 순간 50C = 800A — 배터리는 병목이 아니다. 직렬 경로 상한은 [PM08-CAN](../../power/holybro-pm08-can/README.md#-전류-용량-주의) 200A.
+25C × 16Ah = 400A continuous, 50C = 800A burst. The battery is not the bottleneck; the series path is limited to
+200A by the [PM08-CAN](../../power/holybro-pm08-can/README.md#current-capacity).
 
-## 커넥터 궁합
+### Connector
 
-배터리 출력 커넥터는 **XT90-S**(스파크 방지형) → [PM08-CAN](../../power/holybro-pm08-can/README.md#전력-경로-in-line-passthrough) BAT IN(XT90 암)에 그대로 체결. 🔴 XT90 연속 45A 를 상시 초과 — 교체 필요, 실측은 [OPERATIONS.md](../../../OPERATIONS.md).
+The battery output connector is an XT90-S (anti-spark) and plugs directly into the
+[PM08-CAN](../../power/holybro-pm08-can/README.md#power-path-in-line-passthrough) BAT IN (XT90 female).
 
-### 암수(성별) 대조 — 확인됨 (제품 사진 판독, 2026-08-08)
+> [!WARNING]
+> The XT90 (45A continuous) is exceeded in normal operation and needs replacing. Measurements:
+> [OPERATIONS.md](../../../OPERATIONS.md).
 
-| 쪽 | 커넥터 | 성별 | 판독 근거 |
+#### Connector gender check (from product photos, 2026-08-08)
+
+| Side | Connector | Gender | Evidence |
 |---|---|---|---|
-| 본 배터리 | XT90-S | **수(male, 플러그)** | [images/02-features-and-specs.png](images/02-features-and-specs.png) 스펙표 배터리 사진 — 마감면에 원통형 불릿 핀 2개 돌출, 하우징에 녹색 마킹(스파크 방지형 식별) |
-| [PM08-CAN](../../power/holybro-pm08-can/README.md#전력-경로-in-line-passthrough) BAT IN | XT90 | **암(female, 소켓)** | PM08 제품 사진 — 마감면이 평평하게 닫혀 있고 핀 돌출 없음, 전선 쪽에 수축 슬리브 칼라 |
+| This battery | XT90-S | Male (plug) | Battery photo in the spec sheet [images/02-features-and-specs.png](images/02-features-and-specs.png): two cylindrical bullet pins protrude from the mating face; green marking on the housing (identifies the anti-spark type) |
+| [PM08-CAN](../../power/holybro-pm08-can/README.md#power-path-in-line-passthrough) BAT IN | XT90 | Female (socket) | PM08 product photo: mating face is flat and closed with no pins; heat-shrink collar on the wire side |
 
-**→ 배터리(수) ↔ PM08(암), 그대로 체결 가능.** XT90 계열 관행(배터리=수, 부하 측=암)과 일치하며, 배터리 측 노출 단자가 수가 아닌 구성이므로 단락 위험 측면에서도 정상 방향.
+Battery (male) to PM08 (female) mates directly. This matches the usual XT90 convention (battery male, load side
+female), and it is also the normal orientation for short-circuit risk, since the battery side does not leave bare
+male contacts exposed.
 
-XT90-S의 프리차지 저항은 **수 커넥터 쪽에 내장**되어 있어, 상대가 일반 XT90 암이어도 스파크 방지 기능은 정상 작동함.
+The XT90-S pre-charge resistor is built into the male connector, so the anti-spark function works even when the
+mating part is a plain XT90 female.
 
-## 사진/자료
+## References
 
-| 항목 | 파일 | 비고 |
+| Content | File | Notes |
 |---|---|---|
-| 외형 | [images/01-product-page.png](images/01-product-page.png) | |
-| 상세 스펙표 | [images/02-features-and-specs.png](images/02-features-and-specs.png) | 치수 도면 포함 |
-
-## 보유 수량 (SHADE 기체)
-
-- 보유·운용 중
-- 연결 대상: [Holybro PM08-CAN](../../power/holybro-pm08-can/README.md) BAT IN
+| Exterior | [images/01-product-page.png](images/01-product-page.png) | |
+| Detailed spec sheet | [images/02-features-and-specs.png](images/02-features-and-specs.png) | Includes dimension drawing |

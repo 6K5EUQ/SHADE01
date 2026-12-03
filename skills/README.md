@@ -1,20 +1,22 @@
-# 스킬 — Claude Code 에이전트용
+# Skills
 
-이 리포에서 정의하는 작업 절차. Claude Code 가 `/스킬이름` 으로 호출한다.
+Operating procedures for this aircraft, packaged as Claude Code skills and invoked as `/<skill-name>`.
 
-비행 하나를 시간 순으로 따라가면 넷이 차례로 쓰인다 —
-**전** `shade01-test` → **중** `shade01-live` → **직후** `shade01-sync` → **끝난 뒤** `shade01-log`.
+## Overview
 
-| 스킬 | 용도 |
+Following one flight in time order, the four skills are used in turn: before `shade01-test`, during `shade01-live`,
+right after `shade01-sync`, afterwards `shade01-log`.
+
+| Skill | Purpose |
 |---|---|
-| [shade01-test](shade01-test/SKILL.md) | **비행 전** — FC·미션·GPS·전원·failsafe 를 한 번에 읽고 GO / NO-GO. `./shade01 test` (읽기 전용, 3~7초) |
-| [shade01-log](shade01-log/SKILL.md) | **끝난 비행** — PX4 로그(.ulg) 목록·분석. `./qgc log list`, `./qgc log <번호>` |
-| [shade01-live](shade01-live/SKILL.md) | **지금 이 순간** — rim3 트래커(`localhost:4400`) 상태 읽기·링크 진단 (읽기 전용) |
-| [shade01-sync](shade01-sync/SKILL.md) | **비행 직후** — FC 로그를 받아 웹에 올린다. `./qgc sync` |
+| [shade01-test](shade01-test/SKILL.md) | Before flight: reads FC, mission, GPS, power and failsafe in one pass and gives GO / NO-GO. `./shade01 test` (read-only, 3–6 s) |
+| [shade01-log](shade01-log/SKILL.md) | After flight: PX4 log (`.ulg`) list and analysis. `./qgc log list`, `./qgc log <number>` |
+| [shade01-live](shade01-live/SKILL.md) | Live: reads rim3 tracker (`localhost:4400`) state and diagnoses links (read-only) |
+| [shade01-sync](shade01-sync/SKILL.md) | Right after flight: downloads FC logs and uploads them to the web. `./qgc sync` |
 
-## 설치
+## Installation
 
-Claude Code 는 `~/.claude/skills/` 아래를 읽는다. 심볼릭으로 연결한다:
+Claude Code reads skills from `~/.claude/skills/`. Link them there:
 
 ```bash
 mkdir -p ~/.claude/skills
@@ -23,31 +25,30 @@ for s in shade01-test shade01-log shade01-live shade01-sync; do
 done
 ```
 
-새 PC 에서 한 번 돌린다. 확인은 링크가 아니라 **내용이 읽히는지**로 한다 —
-끊어진 심볼릭도 `ls -l` 에는 멀쩡해 보인다:
+Run this once on each new PC. Verify by checking that the content is readable, not that the link exists; a broken
+symlink still looks fine in `ls -l`:
 
 ```bash
 for s in shade01-test shade01-log shade01-live shade01-sync; do
-  [ -f ~/.claude/skills/$s/SKILL.md ] && echo "✔ $s" || echo "✖ $s"
+  [ -f ~/.claude/skills/$s/SKILL.md ] && echo "ok $s" || echo "MISSING $s"
 done
 ```
 
-### 이름을 바꿨을 때 — 옛 링크를 먼저 지운다 (2026-09-06)
+### After renaming a skill (2026-09-06)
 
-`ln -sfn` 은 **새 이름만 만든다.** 옛 이름의 심볼릭이 그대로 남아 같은 스킬이
-두 이름으로 뜬다. 지우고 걸어야 한다:
+`ln -sfn` only creates the new name. The symlink under the old name remains, and the same skill then appears under two
+names. Remove the old links:
 
 ```bash
 rm -f ~/.claude/skills/{preflight,qgc-live,qgc-log,flight-sync}
 ```
 
-⚠️ **`~/.claude/skills/` 에는 다른 프로젝트 스킬도 산다** (`ku` 에 `bewe-*` 가
-있다). 통째로 비우지 말고 **이름을 짚어** 지워라.
+> [!WARNING]
+> `~/.claude/skills/` also holds other projects' skills (`bewe-*` on `ku`). Do not empty it; remove links by name.
 
-### 다른 PC 에 반영
+### Updating other PCs
 
-푸시한 뒤 각 PC 에서 `git pull` + 링크 재연결이다. **계정명이 호스트마다
-다르다** ([ACCESS.md](../gcs/ACCESS.md)):
+After pushing, run `git pull` on each PC and relink. Account names differ per host ([ACCESS.md](../gcs/ACCESS.md)):
 
 ```bash
 ssh ku@100.99.120.110 'cd ~/SHADE01 && git pull && \
@@ -55,21 +56,21 @@ ssh ku@100.99.120.110 'cd ~/SHADE01 && git pull && \
     ln -sfn ~/SHADE01/skills/$s ~/.claude/skills/$s; done'
 ```
 
-**정본은 이 리포다.** `~/.claude/skills/` 에 사본을 두면 두 곳이 갈라진다 —
-기체 문서·임계값과 함께 버전 관리되어야 하므로 여기가 맞는 위치다.
+This repository is the reference copy. A copy placed in `~/.claude/skills/` would diverge; the skills must be versioned
+together with the aircraft documentation and thresholds.
 
-## 왜 여기 있나
+## Why the skills live here
 
-`shade01-log` 의 판정 임계값(전류 45A, 진동 10/30 등)은 **이 기체에 묶여 있다**.
-45A 는 [PM08 의 XT90 병목](../components/power/holybro-pm08-can/README.md#-전류-용량-주의)에서 온 값이고,
-다른 기체에서는 틀린 값이다. 스킬과 기체 문서가 같이 움직여야 한다.
+The thresholds in `shade01-log` (current 45 A, vibration 10/30, etc.) are specific to this aircraft. 45 A comes from the
+[PM08 XT90 bottleneck](../components/power/holybro-pm08-can/README.md#current-capacity) and is wrong for any other
+aircraft. Skills and aircraft documentation have to change together.
 
-`shade01-live` 도 마찬가지다 — 트래커 포트(USB 14551 · ELRS 14552 · LTE 14553), 상행이
-막혀 있다는 보장, NaN 함정이 전부 이 리포의 구현에 묶여 있다.
+The same applies to `shade01-live`: the tracker ports (USB 14551 · ELRS 14552 · LTE 14553), the guarantee that uplink is
+blocked, and the NaN pitfall all depend on this repository's implementation.
 
-`shade01-sync` 의 1MB 크기 문턱과 재연결 7.7초는 **이 FC 의 MAVFTP 실측치**다
-([FLIGHT-SYNC.md](../FLIGHT-SYNC.md)). 브리지 유닛 이름도 이 기체의 PC 구성에서 온다.
+The 1 MB size threshold and the 7.7 s reconnect in `shade01-sync` are MAVFTP measurements on this FC
+([FLIGHT-SYNC.md](../FLIGHT-SYNC.md)). The bridge unit name also comes from this aircraft's PC setup.
 
-`shade01-test` 의 기대값은 전부 [FC_CHANGELOG.md](../FC_CHANGELOG.md) 에서 왔다 —
-`GF_*=0`(지오펜스를 **일부러** 껐다), `RC_MAP_TRANS_SW=8`(SD=CH8, 2026-11-16 실기 확인),
-`VT_ARSP_TRANS=15`, `MPC_THR_HOVER=0.65`. 다른 기체에서는 전부 틀린 값이다.
+The expected values in `shade01-test` all come from [FC_CHANGELOG.md](../FC_CHANGELOG.md): `GF_*=0` (geofence
+deliberately disabled), `RC_MAP_TRANS_SW=8` (SD = CH8, confirmed on the vehicle 2026-11-16), `VT_ARSP_TRANS=17`,
+`MPC_THR_HOVER=0.65`. All of these are wrong for any other aircraft.
