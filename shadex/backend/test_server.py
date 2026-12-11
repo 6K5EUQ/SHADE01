@@ -1045,12 +1045,21 @@ def test_camrec_viewer_fetches_once_then_serves_range(env, pisvc):
     code, body, _ = _rget(env.base + '/api/cam/recs')
     assert code == 200 and json.loads(body)[0]['t0'] == 10.0
     pisvc['gate'].clear()
-    code, body, _ = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=0-0')
-    assert code == 202 and json.loads(body)['state'] == 'fetching'
-    assert wait_until(lambda: json.loads(_rget(env.base + '/api/cam/rec/' + REC)[1]) ==
-                      {'state': 'fetching', 'got': 100, 'size': len(REC_BODY)})        # 받는 동안은 진행만
+    code, body, h = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=0-0')         # 받는 중에도 바로 Range 로 나간다
+    assert code == 206 and body == REC_BODY[:1] and h['Content-Range'] == 'bytes 0-0/16384'
+    assert wait_until(lambda: (env.tmp / 'camrec' / (REC + '.part')).exists() and
+                      env.ctx.reccache.job(REC)['got'] == 100)
+    code, body, _ = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=0-99')         # 받아 둔 앞부분
+    assert code == 206 and body == REC_BODY[:100]
     assert (env.tmp / 'camrec' / (REC + '.part')).exists() and not (env.tmp / 'camrec' / REC).exists()
+    got = {}
+    t = threading.Thread(target=lambda: got.update(r=_rget(env.base + '/api/cam/rec/' + REC, 'bytes=50-')), daemon=True)
+    t.start()                                                      # 못 받은 곳까지 읽는 요청은 받아질 때까지 기다린다
+    time.sleep(0.3)
+    assert 'r' not in got
     pisvc['gate'].set()
+    t.join(10)
+    assert got['r'][0] == 206 and got['r'][1] == REC_BODY[50:]
     assert wait_until(lambda: (env.tmp / 'camrec' / REC).exists())
     code, body, h = _rget(env.base + '/api/cam/rec/' + REC, 'bytes=1000-1009')
     assert code == 206 and body == REC_BODY[1000:1010] and h['Content-Range'] == 'bytes 1000-1009/16384'
@@ -1067,7 +1076,7 @@ def test_camrec_viewer_fetches_once_then_serves_range(env, pisvc):
 def test_camrec_viewer_missing_and_retry(env, pisvc):
     env.ctx.share_via = pisvc['url']
     other = '20261108_130000.mp4'
-    assert _rget(env.base + '/api/cam/rec/' + other)[0] == 202
+    assert wait_until(lambda: _rget(env.base + '/api/cam/rec/' + other)[0] in (202, 404))
     assert wait_until(lambda: _rget(env.base + '/api/cam/rec/' + other)[0] == 404)    # Pi5 에 없다 — 그대로 404
     n = len(pisvc['gets'])
     assert _rget(env.base + '/api/cam/rec/' + other)[0] == 404 and len(pisvc['gets']) == n   # 10초 안엔 다시 안 묻는다
@@ -1089,7 +1098,6 @@ def test_camrec_remote_app_goes_to_master(env, pisvc, tmp_path):
     rb = f'http://127.0.0.1:{rsrv.server_address[1]}'
     try:
         assert json.loads(_rget(rb + '/api/cam/recs')[1])[0]['name'] == REC
-        assert _rget(rb + '/api/cam/rec/' + REC, 'bytes=0-0')[0] == 202
         assert wait_until(lambda: _rget(rb + '/api/cam/rec/' + REC, 'bytes=0-0')[0] == 206)
         assert (tmp_path / 'r' / 'camrec' / REC).read_bytes() == REC_BODY
         assert _rget(rb + '/api/cam/rec/x.mp4')[0] == 404

@@ -767,6 +767,11 @@ class RecCache:
                 threading.Thread(target=self._get, args=(name, url, j), daemon=True).start()
             return None, dict(j)
 
+    def job(self, name):
+        """받는 중인 일 (공유 dict) — 없으면 None. 복사본이 아니라 진행이 계속 갱신된다."""
+        with self.lock:
+            return self.jobs.get(name)
+
     def _get(self, name, url, j):
         part = self.d / (name + '.part')
         try:
@@ -780,11 +785,13 @@ class RecCache:
                     if not b:
                         break
                     fh.write(b)
+                    fh.flush()               # 받는 중 재생이 읽을 수 있게
                     j['got'] += len(b)
             if j['size'] is not None and j['got'] != j['size']:
                 raise OSError('short read %d/%d' % (j['got'], j['size']))
             os.replace(part, self.d / name)
             with self.lock:
+                j['state'] = 'done'
                 self.jobs.pop(name, None)
             self.trim(keep=name)
         except Exception as e:
@@ -1185,18 +1192,28 @@ def make_handler(ctx, peer=False):
             """보는 PC: 이 PC 캐시에 있으면 Range 로 낸다. 없으면 Pi5(base)에서 받기 시작하고 202 {state, got, size}."""
             f, j = ctx.reccache.want(name, base + '/api/cam/rec/' + name)
             if f is None:
-                if j['state'] == 'error':
-                    return self._send(j.get('code') or 502, {'state': 'error'})
-                return self._send(202, {'state': 'fetching', 'got': j['got'], 'size': j['size']})
+                live = ctx.reccache.job(name)
+                end = time.monotonic() + 10
+                while live and live['state'] == 'fetching' and live['size'] is None and time.monotonic() < end:
+                    time.sleep(0.05)       # 크기(Content-Length)를 알아야 Range 응답을 낸다
+                if live is None:           # 그새 다 받았다
+                    f = ctx.reccache.file(name)
+                    return self._file(f) if f else self._send(502, {'state': 'error'})
+                if live['state'] == 'error':
+                    return self._send(live.get('code') or 502, {'state': 'error'})
+                if live['size'] is None:
+                    return self._send(202, {'state': 'fetching', 'got': live['got'], 'size': None})
+                # 받는 중인 파일을 그대로 낸다 — 받아진 곳까지 바로 재생, 못 받은 곳은 받아질 때까지 기다린다
+                return self._file(ctx.reccache.d / (name + '.part'), live)
             return self._file(f)
 
-        def _file(self, f):
+        def _file(self, f, live=None):
             try:
                 fh = open(f, 'rb')
             except OSError:
                 return self._send(404, {'error': 'not found'})
             with fh:
-                size = os.fstat(fh.fileno()).st_size
+                size = live['size'] if live else os.fstat(fh.fileno()).st_size
                 try:
                     os.utime(f)                    # 캐시 정리는 오래 안 본 것부터
                 except OSError:
@@ -1217,12 +1234,23 @@ def make_handler(ctx, peer=False):
                 if self.command == 'HEAD':
                     return
                 fh.seek(a)
+                pos, stall = a, time.monotonic()
                 try:
                     while n > 0:
-                        chunk = fh.read(min(REC_CHUNK, n))
+                        lim = n
+                        if live and live['state'] == 'fetching':
+                            lim = min(n, live['got'] - pos)
+                        if lim <= 0:
+                            if live['state'] != 'fetching' and live['state'] != 'done' or time.monotonic() - stall > 60:
+                                break
+                            time.sleep(0.05)   # 아직 못 받은 곳 — 받아질 때까지
+                            continue
+                        chunk = fh.read(min(REC_CHUNK, lim))
                         if not chunk:
                             break
+                        stall = time.monotonic()
                         self.wfile.write(chunk)
+                        pos += len(chunk)
                         n -= len(chunk)
                 except OSError:
                     self.close_connection = True
