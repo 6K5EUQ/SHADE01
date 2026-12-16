@@ -6,6 +6,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."          # 리포 루트
+# 공개 주소로 묻는 healthcheck 에 Cloudflare Access 서비스 토큰 헤더를 붙인다 — 토큰이 없으면 그냥 curl
+# shellcheck source=../../tools/access/cf-access.sh
+. tools/access/cf-access.sh
 OLD=$(git rev-parse --short HEAD)
 
 git fetch --quiet
@@ -31,7 +34,7 @@ systemctl --user is-active shade-playback 2>/dev/null || true
 #    붙을 곳이 없어 502 다 — 실패가 아니라 아직 준비 중인 것이다.
 echo -n "healthcheck "
 for i in $(seq 1 20); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "https://shade01.shade-signals.com/api/health" || true)
+  code=$(cf_access_curl -s -o /dev/null -w '%{http_code}' "https://shade01.shade-signals.com/api/health" || true)
   [ "$code" = "200" ] && break
   echo -n "."
   sleep 3
@@ -43,5 +46,5 @@ echo " $code"
   tail -20 /home/ku/shade01-data/server.log || true
   exit 1
 }
-curl -s https://shade01.shade-signals.com/api/health
+cf_access_curl -s https://shade01.shade-signals.com/api/health
 echo

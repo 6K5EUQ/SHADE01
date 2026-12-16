@@ -22,6 +22,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# 웹(PUBLIC_URL)에 물을 때 Cloudflare Access 서비스 토큰 헤더를 붙인다 — 토큰이 없으면 그냥 curl
+# shellcheck source=../access/cf-access.sh
+. "$REPO/tools/access/cf-access.sh"
 LOCAL="$REPO/logs"
 # 중간 산물 자리. 리포를 더럽히지 않는다.
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/shade-sync.XXXXXX")"
@@ -705,7 +708,7 @@ fi
 step "서버 반영"
 "${SSH[@]}" "$SERVER" "sudo systemctl restart $SERVER_UNIT" || fail "서비스 재시작 실패"
 for _ in $(seq 1 15); do
-  h=$(curl -s --max-time 20 "$PUBLIC_URL/api/health" 2>/dev/null)
+  h=$(cf_access_curl -s --max-time 20 "$PUBLIC_URL/api/health" 2>/dev/null)
   case "$h" in *'"ok":true'*) say "  $h"; break ;; esac
   sleep 4
 done

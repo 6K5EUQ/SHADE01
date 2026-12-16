@@ -30,6 +30,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(os.environ.get('SHADE01_ROOT') or Path(__file__).resolve().parents[2]).expanduser()
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'access'))
+import cf_access  # noqa: E402 — PUBLIC_URL(웹)로 가는 요청에 Cloudflare Access 서비스 토큰 헤더 (토큰이 없으면 그대로)
 CONF = ROOT / 'web' / 'tools' / 'hosts.conf'
 QGCLOG = ROOT / 'tools' / 'qgclog'
 BRIDGE_UNIT = 'shade-bridge.service'
@@ -235,7 +237,7 @@ class Transport:
         if not url:
             return None
         try:
-            req = urllib.request.Request(url.rstrip('/') + '/api/logs?all=1', headers={'User-Agent': 'shadex-logsync'})
+            req = cf_access.apply(urllib.request.Request(url.rstrip('/') + '/api/logs?all=1', headers={'User-Agent': 'shadex-logsync'}))
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read())
         except Exception:
@@ -246,7 +248,8 @@ class Transport:
         if not url:
             return True
         try:
-            with urllib.request.urlopen(url.rstrip('/') + '/api/health', timeout=20) as r:
+            req = cf_access.apply(urllib.request.Request(url.rstrip('/') + '/api/health'))
+            with urllib.request.urlopen(req, timeout=20) as r:
                 return b'"ok":true' in r.read().replace(b' ', b'')
         except Exception:
             return False

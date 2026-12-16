@@ -119,5 +119,6 @@ shows the real app window's screen, console and network.
 ```bash
 .venv/bin/python -m pytest shadex/backend -q
 .venv/bin/python -m pytest shadex/cli -q
+.venv/bin/python -m pytest tools/access -q    # Cloudflare Access service token (web host only)
 .venv/bin/python shadex/tools/prefetch_tiles.py --lat 35.1811 --lon 128.5538 --radius-km 2 --zoom 14-19 --dry
 ```

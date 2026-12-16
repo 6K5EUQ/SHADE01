@@ -7,7 +7,7 @@
 
 ```bash
 # 1. 웹 카탈로그로 무엇이 있는지 본다 (UA 를 바꿔야 한다 — Cloudflare 가 기본 UA 를 막는다)
-curl -s -A 'Mozilla/5.0' 'https://shade01.shade-signals.com/api/logs?all=1' | python3 -m json.tool | head -40
+tools/access/cfcurl -s -A 'Mozilla/5.0' 'https://shade01.shade-signals.com/api/logs?all=1' | python3 -m json.tool | head -40
 
 # 2. 랩서버에서 바로 받는다
 scp 'ku@100.86.239.31:~/shade01-data/logs/*2026-9-11*.ulg' /tmp/analyze/

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, session } = require('electron');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -346,6 +346,11 @@ app.whenReady().then(async () => {
     return;
   }
   role = r.role || 'master';
+  // 창이 웹(shade01.shade-signals.com)에서 직접 불러오는 것에만 Cloudflare Access 서비스 토큰 헤더를 붙인다.
+  // 지금 콕핏은 전부 백엔드(127.0.0.1:4500)를 거치므로 걸리는 요청이 없다 — 웹 주소를 직접 여는 경우의 대비다. 토큰이 없으면 그대로.
+  try {
+    require(path.resolve(__dirname, '..', '..', 'tools', 'access', 'cf_access.js')).installOnSession(session.defaultSession);
+  } catch (e) { console.error(`SHADEX: cf_access 못 붙임 (${e.message})`); }
   createWindow();
   setInterval(sendAlive, 1000);
   setInterval(watchCockpit, 1000);

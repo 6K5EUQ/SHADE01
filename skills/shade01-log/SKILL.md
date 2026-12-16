@@ -200,7 +200,7 @@ CLI 는 시간축을 못 보여준다. 지도 위 궤적과 시계열이 **동�
 조종자에게 특정 순간을 짚어 줄 때 **`?t=` 를 붙여라** — 그 시각으로 바로 열린다:
 `.../log/<id>?t=155` (#184 의 "스로틀 -1.00 인데 안 내려가는" 구간).
 
-`<id>` 는 `curl -s https://shade01.shade-signals.com/api/logs` 로 파일명과 함께 나온다.
+`<id>` 는 `tools/access/cfcurl -s https://shade01.shade-signals.com/api/logs` 로 파일명과 함께 나온다.
 
 로그를 올리려면 `./shade01 sync` ([shade01-sync](../shade01-sync/SKILL.md)). 업로드에는 공유 암호가
 필요하다 — 서버 `web/.env` 에만 있고 커밋되지 않는다.

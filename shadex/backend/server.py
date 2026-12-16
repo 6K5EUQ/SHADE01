@@ -23,6 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(os.environ.get('SHADE01_ROOT') or Path(__file__).resolve().parents[2]).expanduser()   # SHADE01 저장소
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'access'))
+import cf_access  # noqa: E402 — 웹(랩서버)으로 가는 요청에만 Cloudflare Access 서비스 토큰 헤더를 붙인다 (토큰이 없으면 그대로)
 DEFAULT_STATIC = ROOT / 'web' / 'public'   # 웹과 같은 콕핏 — ?app=1 이면 앱 기능이 켜진다
 DEFAULT_CACHE = Path.home() / '.cache' / 'shadex' / 'tiles'
 # 공간 탭 — 브이월드 위성(api)·3D 건물(cdn). 받은 것은 Path(cache).parent / 'vworld' 에 두고 계속 쓴다 (오프라인)
@@ -1260,7 +1262,7 @@ def make_handler(ctx, peer=False):
             hdr = {'Accept-Encoding': 'gzip', **(extra or {})}
             if body is not None:
                 hdr['Content-Type'] = 'application/json'
-            req = urllib.request.Request(base + pathq, data=body, method=method, headers=hdr)
+            req = cf_access.apply(urllib.request.Request(base + pathq, data=body, method=method, headers=hdr))   # 웹일 때만 붙는다 (Pi5 로는 안 간다)
             try:
                 r = urllib.request.urlopen(req, timeout=timeout)
             except urllib.error.HTTPError as e:
@@ -1631,7 +1633,7 @@ def _web_log_fetch(ctx, names=()):
         return _web_logs['info']
     _web_logs['at'] = now
     try:
-        req = urllib.request.Request(ctx.web + '/api/logs', headers={'User-Agent': 'Mozilla/5.0 (SHADEX)', 'Accept-Encoding': 'gzip'})
+        req = cf_access.apply(urllib.request.Request(ctx.web + '/api/logs', headers={'User-Agent': 'Mozilla/5.0 (SHADEX)', 'Accept-Encoding': 'gzip'}))
         with urllib.request.urlopen(req, timeout=8) as r:
             data = r.read()
             if (r.headers.get('Content-Encoding') or '') == 'gzip':

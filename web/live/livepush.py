@@ -32,6 +32,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'access'))
+import cf_access  # noqa: E402 — Cloudflare Access 서비스 토큰 (웹 호스트로 올릴 때만, 토큰이 없으면 그대로)
+
 # 서버로 올리는 주기.
 #
 # 🔴 1.0 → 0.1 (2026-09-11). 공개 화면이 1Hz 로 갱신돼 기체를 90° 꺾으면
@@ -111,6 +114,8 @@ def _push(to, key, payload):
                'Content-Encoding': 'gzip',
                'User-Agent': USER_AGENT,
                'X-Live-Key': key}
+    # 웹 호스트일 때만 붙는다 — 로컬 트래커(_get_local)로는 안 간다. 연결은 늘 HTTPS 다 (_conn_get).
+    headers.update(cf_access.headers('https://' + (urllib.parse.urlsplit(to).netloc or to)))
     for attempt in (0, 1):
         try:
             c = _conn_get(to)
