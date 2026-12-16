@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# curl for the public web host with the Cloudflare Access service token, when one is configured.
+#   tools/access/cfcurl -s 'https://shade01.shade-signals.com/api/logs?all=1'
+# See cf-access.sh.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cf-access.sh"
+cf_access_curl "$@"
